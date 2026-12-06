@@ -6,7 +6,28 @@ COPY . .
 RUN dotnet publish -c Release -o /app --no-restore
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+
+# ffmpeg powers the camera stream (onboard and RTSP); curl is only used by the healthcheck.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg curl \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 COPY --from=build /app .
-EXPOSE 8080
+
+# Settings (and later the print queue) live in /app/data, which is the mounted volume.
+# HttpPort keeps the app's own default (8899) so the docs and the container agree.
+ENV KOBRA_LAN_MONITOR_DATA_DIR=/app/data \
+    FfmpegPath=/usr/bin/ffmpeg \
+    HttpPort=8899
+
+RUN mkdir -p /app/data && chown -R $APP_UID /app/data
+USER $APP_UID
+
+VOLUME /app/data
+EXPOSE 8899
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD curl -fsS http://localhost:8899/healthz || exit 1
+
 ENTRYPOINT ["dotnet", "KobraLanMonitor.dll"]

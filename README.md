@@ -91,6 +91,19 @@ Settings are stored under `%LOCALAPPDATA%\KobraLanMonitor\settings.json` — out
 
 **Running a second, isolated instance** (e.g. to test against a different/emulated printer without touching your real one's config): set the `KOBRA_LAN_MONITOR_DATA_DIR` environment variable before launching that instance to point it at its own settings folder instead of the shared default, and give it a different `--HttpPort`. Two instances never share state unless you point them at the same folder on purpose.
 
+## Running with Docker (Linux, NAS, Raspberry Pi)
+
+```
+docker compose up -d
+```
+
+Then open `http://<host-ip>:8899` and complete the same one-time setup form as above.
+
+- The image bundles Linux ffmpeg, so the camera stream works out of the box. No `ffmpeg.exe` is needed.
+- Settings are stored in the `kobra-data` named volume (mounted at `/app/data`), so they survive `docker compose down`/`up` and image upgrades. `docker compose down -v` deletes them.
+- The container runs as a non-root user and exposes a `/healthz` endpoint used by its built-in healthcheck.
+- The app only makes outgoing connections to the printer (HTTP + MQTT on your LAN), so the default bridge network is fine. No `network_mode: host` is needed.
+
 ## Known limitations
 
 - Currently Windows-only, due to the bundled `ffmpeg.exe` dependency for the camera stream. A Linux build would need its own ffmpeg binary and a small path change in `CameraStreamHandler.cs`.

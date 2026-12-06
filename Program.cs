@@ -29,7 +29,9 @@ var app = builder.Build();
 app.Use(async (context, next) =>
 {
     var path = context.Request.Path;
-    var isPublicPath = path.StartsWithSegments("/setup") || path.StartsWithSegments("/login");
+    // /healthz is public so container/Kubernetes health probes work before and after setup.
+    var isPublicPath = path.StartsWithSegments("/setup") || path.StartsWithSegments("/login")
+        || path.StartsWithSegments("/healthz");
 
     if (!appSettings.IsConfigured)
     {
@@ -54,6 +56,8 @@ app.Use(async (context, next) =>
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
+
+app.MapGet("/healthz", () => Results.Ok(new { status = "ok" }));
 
 app.MapGet("/setup", () =>
 {
