@@ -101,6 +101,13 @@
     min-width: 48px; min-height: 48px; font-size: 1.1rem; cursor: pointer; flex-shrink: 0;
   }
   .empty { color: var(--muted); text-align: center; padding: 16px 0; }
+  .job-thumb {
+    width: 56px; height: 56px; border-radius: 8px; object-fit: contain; flex-shrink: 0;
+    background: var(--bg); border: 1px solid var(--border);
+  }
+  .job-thumb.none { display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 1.3rem; }
+  .job-facts { color: var(--muted); font-size: 0.8rem; margin-top: 2px; }
+  .swatch { display: inline-block; width: 0.8em; height: 0.8em; border-radius: 50%; border: 1px solid var(--border); vertical-align: -1px; margin-right: 3px; }
   .list-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
   .list-head h2 { font-size: 1rem; margin: 0; }
   button.secondary.small { min-height: 40px; font-size: 0.85rem; }
@@ -303,9 +310,11 @@ function render(view) {
         </span>` : '';
     return `<li class="job">
       <div class="job-pos">${j.status === 'Queued' ? pos : ''}</div>
+      ${jobThumb(j)}
       <div class="job-main">
         <div class="job-name">${esc(j.fileName)}</div>
         <div class="job-meta"><span class="badge ${esc(j.status)}">${esc(STATUS_LABELS[j.status] || j.status)}</span>${esc(meta)}</div>
+        ${jobFacts(j)}
       </div>
       <div class="job-controls">
         ${j.status === 'Held' ? `<button class="release-btn" onclick="releaseJob('${id}')">Release</button>` : ''}
@@ -321,9 +330,11 @@ function render(view) {
     const meta = [j.copies > 1 ? `${j.copiesDone}/${j.copies} copies` : '', fmtTime(j.finishedAt),
       fmtDuration(j.startedAt, j.finishedAt)].filter(Boolean).join(' · ');
     return `<li class="job">
+      ${jobThumb(j)}
       <div class="job-main">
         <div class="job-name">${esc(j.fileName)}</div>
         <div class="job-meta"><span class="badge ${esc(j.status)}">${esc(STATUS_LABELS[j.status] || j.status)}</span>${esc(meta)}</div>
+        ${jobFacts(j)}
         ${j.error ? `<div class="job-error">${esc(j.error)}</div>` : ''}
       </div>
       <div class="job-controls">
@@ -332,6 +343,36 @@ function render(view) {
       </div>
     </li>`;
   }).join('') : '<li class="empty">No finished jobs yet.</li>';
+}
+
+function fmtSeconds(sec) {
+  if (sec == null) return '';
+  const h = Math.floor(sec / 3600), m = Math.round((sec % 3600) / 60);
+  return h ? `${h}h ${m}m` : `${Math.max(1, m)} min`;
+}
+
+// What the slicer said: "16 min · 3.1 g · ● PLA · 100 layers"
+function jobFacts(j) {
+  const m = j.metadata;
+  if (!m) return '';
+  const parts = [];
+  if (m.estimatedSeconds != null) parts.push(esc(fmtSeconds(m.estimatedSeconds)));
+  if (m.filamentGrams != null) parts.push(esc(m.filamentGrams.toFixed(1)) + ' g');
+  if (m.filamentTypes?.length) {
+    parts.push(m.filamentTypes.map((t, i) => {
+      const c = m.filamentColours?.[i];
+      const sw = c && /^#[0-9a-f]{3,8}$/i.test(c) ? `<span class="swatch" style="background:${c}"></span>` : '';
+      return sw + esc(t);
+    }).join(' '));
+  }
+  if (m.layerCount != null) parts.push(esc(m.layerCount) + ' layers');
+  return parts.length ? `<div class="job-facts">${parts.join(' · ')}</div>` : '';
+}
+
+function jobThumb(j) {
+  return j.metadata?.thumbnailContentType
+    ? `<img class="job-thumb" loading="lazy" alt="" src="/api/queue/${encodeURIComponent(j.id)}/thumbnail">`
+    : '<div class="job-thumb none" aria-hidden="true">▦</div>';
 }
 
 function fmtDuration(from, to) {

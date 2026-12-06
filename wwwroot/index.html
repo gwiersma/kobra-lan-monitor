@@ -363,7 +363,9 @@
   }
   .queue-banner[hidden] { display: none; }
   .queue-banner.paused { border-left-color: var(--bad); }
-  .queue-banner-text { flex: 1 1 260px; min-width: 0; }
+  .queue-banner-text { flex: 1 1 200px; min-width: 0; }
+  .queue-banner-thumb { width: 56px; height: 56px; border-radius: 8px; object-fit: contain; background: var(--bg); flex-shrink: 0; }
+  .queue-banner-thumb[hidden] { display: none; }
   .queue-banner-text strong { display: block; }
   .queue-banner-text span { color: var(--muted); font-size: 0.88rem; overflow-wrap: anywhere; }
   .queue-banner-btn {
@@ -458,6 +460,7 @@
 
   <!-- Print queue banner (#8): shown only when the queue is waiting on the user. -->
   <div class="queue-banner" id="queueBanner" hidden>
+    <img class="queue-banner-thumb" id="queueBannerThumb" alt="" hidden>
     <div class="queue-banner-text">
       <strong id="queueBannerTitle"></strong>
       <span id="queueBannerHint"></span>
@@ -1363,6 +1366,7 @@
       const btn = document.getElementById('queueBannerBtn');
       const queued = view.jobs.filter(j => j.status === 'Queued');
       const next = queued[0];
+      const thumb = document.getElementById('queueBannerThumb');
 
       if (view.paused && view.jobs.some(j => j.status === 'Queued' || j.status === 'Failed')) {
         const failed = view.jobs.filter(j => j.status === 'Failed').sort((a, b) => new Date(b.finishedAt) - new Date(a.finishedAt))[0];
@@ -1372,13 +1376,19 @@
         btn.textContent = 'Open queue';
         btn.disabled = false;
         btn.onclick = () => { location.href = '/queue.html'; };
+        thumb.hidden = true;
         banner.hidden = false;
       } else if (view.printerIdle && !view.plateClear && next) {
         const copy = next.copies > 1 ? ` (copy ${next.copiesDone + 1}/${next.copies})` : '';
         const more = queued.length > 1 ? `, then ${queued.length - 1} more` : '';
+        const est = next.metadata?.estimatedSeconds;
+        const time = est != null ? ` · about ${est >= 3600 ? Math.floor(est / 3600) + 'h ' : ''}${Math.max(1, Math.round((est % 3600) / 60))} min` : '';
         banner.className = 'queue-banner';
         title.textContent = 'Clear the build plate to start the next print';
-        hint.textContent = `Next: ${next.fileName}${copy}${more}`;
+        hint.textContent = `Next: ${next.fileName}${copy}${time}${more}`;
+        const src = next.metadata?.thumbnailContentType ? `/api/queue/${encodeURIComponent(next.id)}/thumbnail` : null;
+        if (src && thumb.getAttribute('src') !== src) thumb.src = src;
+        thumb.hidden = !src;
         btn.textContent = 'Plate is clear';
         btn.disabled = false;
         btn.onclick = confirmPlateFromDashboard;
