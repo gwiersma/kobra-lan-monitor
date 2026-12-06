@@ -194,14 +194,20 @@ public class PrintQueueTests
         {
             var store = new PrintQueueStore(dir);
             var job = Job("a");
-            job.Status = QueueJobStatus.Failed;
-            job.Error = "boom";
-            store.Save([job]);
+            job.Copies = 3;
+            job.CopiesDone = 1;
+            var q = new PrintQueue([job]);
+            q.MarkFailed(job, "boom", T0);
+            store.Save(q);
 
-            var loaded = Assert.Single(store.Load());
+            var (jobs, paused) = store.Load();
+            var loaded = Assert.Single(jobs);
             Assert.Equal("a", loaded.Id);
             Assert.Equal(QueueJobStatus.Failed, loaded.Status);
             Assert.Equal("boom", loaded.Error);
+            Assert.Equal(3, loaded.Copies);
+            Assert.Equal(1, loaded.CopiesDone);
+            Assert.Equal([Printer], paused);
         }
         finally
         {
@@ -260,5 +266,189 @@ public class ApiKeyTests
         Assert.False(ApiKeys.Verify(key, null));
         Assert.False(ApiKeys.Verify("", hash));
         Assert.False(ApiKeys.Verify(null, hash));
+    }
+}
+
+public class QueueManagementTests
+{
+    private const string Printer = "p1";
+    private static readonly DateTimeOffset T0 = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
+    private static readonly PrinterObservation Idle = new(true, "free", true);
+    private static readonly PrinterObservation Finished = new(true, "finished", true);
+    private static readonly PrinterObservation Printing = new(true, "printing", true);
+
+    private static QueueJob Job(string id, string printer = Printer) => new()
+    {
+        Id = id, PrinterId = printer, FileName = id + ".gcode", AddedAt = T0,
+    };
+
+    /// <summary>Confirms the plate, starts the next job and drives it to the given end state.</summary>
+    private static QueueJob RunOne(PrintQueue q, PrinterObservation end)
+    {
+        Assert.True(q.ConfirmPlateClear(Printer, Idle));
+        var job = q.Observe(Printer, Idle, T0, out _)!;
+        q.MarkStartSent(job, T0);
+        q.Observe(Printer, Printing, T0, out _);
+        q.Observe(Printer, end, T0.AddHours(1), out _);
+        return job;
+    }
+
+    private static string[] PendingOrder(PrintQueue q) =>
+        q.JobsFor(Printer).Where(j => j.IsPending).Select(j => j.Id).ToArray();
+
+    [Fact]
+    public void Failed_print_pauses_the_queue_until_resumed()
+    {
+        var q = new PrintQueue([Job("a"), Job("b")]);
+        var a = RunOne(q, new PrinterObservation(true, "failed", true));
+
+        Assert.Equal(QueueJobStatus.Failed, a.Status);
+        Assert.True(q.IsPaused(Printer));
+
+        // Even with a confirmed plate, a paused queue starts nothing.
+        q.ConfirmPlateClear(Printer, Idle);
+        Assert.Null(q.Observe(Printer, Idle, T0, out _));
+
+        q.Resume(Printer);
+        Assert.Equal("b", q.Observe(Printer, Idle, T0, out _)!.Id);
+    }
+
+    [Fact]
+    public void Failed_start_pauses_the_queue()
+    {
+        var q = new PrintQueue([Job("a")]);
+        q.ConfirmPlateClear(Printer, Idle);
+        var a = q.Observe(Printer, Idle, T0, out _)!;
+
+        q.MarkFailed(a, "Upload failed", T0);
+
+        Assert.True(q.IsPaused(Printer));
+    }
+
+    [Fact]
+    public void Manual_pause_blocks_starts()
+    {
+        var q = new PrintQueue([Job("a")]);
+        q.Pause(Printer);
+        q.ConfirmPlateClear(Printer, Idle);
+
+        Assert.Null(q.Observe(Printer, Idle, T0, out _));
+        Assert.True(q.IsPlateClear(Printer)); // confirmation kept for when it's resumed
+    }
+
+    [Fact]
+    public void Copies_each_need_their_own_plate_confirmation()
+    {
+        var a = Job("a");
+        a.Copies = 2;
+        var q = new PrintQueue([a, Job("b")]);
+
+        RunOne(q, Finished);
+        Assert.Equal(QueueJobStatus.Queued, a.Status);
+        Assert.Equal(1, a.CopiesDone);
+        Assert.Null(q.Observe(Printer, Finished, T0, out _)); // waits for the plate
+
+        var second = RunOne(q, Finished);
+        Assert.Same(a, second); // the second copy comes before "b"
+        Assert.Equal(QueueJobStatus.Completed, a.Status);
+        Assert.Equal(2, a.CopiesDone);
+        Assert.Equal(T0, a.StartedAt); // duration covers both copies
+    }
+
+    [Fact]
+    public void Copies_cannot_go_below_what_is_printed_or_in_progress()
+    {
+        var a = Job("a");
+        a.Copies = 3;
+        var q = new PrintQueue([a]);
+        RunOne(q, Finished); // 1 done
+
+        Assert.False(q.SetCopies("a", 1));
+        Assert.True(q.SetCopies("a", 2));
+        Assert.False(q.SetCopies("a", 0));
+        Assert.False(q.SetCopies("a", PrintQueue.MaxCopies + 1));
+    }
+
+    [Fact]
+    public void Move_reorders_pending_jobs_only()
+    {
+        var q = new PrintQueue([Job("a"), Job("b"), Job("c")]);
+
+        Assert.True(q.Move("c", -1));
+        Assert.Equal(["a", "c", "b"], PendingOrder(q));
+        Assert.False(q.Move("a", -1)); // already first
+        Assert.False(q.Move("b", 1));  // already last
+        Assert.True(q.Move("a", 1));
+        Assert.Equal(["c", "a", "b"], PendingOrder(q));
+
+        // The next start follows the new order.
+        q.ConfirmPlateClear(Printer, Idle);
+        Assert.Equal("c", q.Observe(Printer, Idle, T0, out _)!.Id);
+        Assert.False(q.Move("c", 1)); // running jobs don't move
+    }
+
+    [Fact]
+    public void Move_ignores_other_printers_jobs()
+    {
+        var q = new PrintQueue([Job("a"), Job("x", printer: "p2"), Job("b")]);
+
+        Assert.True(q.Move("b", -1));
+
+        Assert.Equal(["b", "a"], PendingOrder(q));
+        Assert.False(q.Move("x", -1));
+    }
+
+    [Fact]
+    public void Retry_puts_a_failed_job_first_and_keeps_its_done_copies()
+    {
+        var a = Job("a");
+        a.Copies = 3;
+        var q = new PrintQueue([a, Job("b")]);
+        RunOne(q, Finished);                                   // copy 1 ok
+        RunOne(q, new PrinterObservation(true, "stoped", true)); // copy 2 cancelled
+
+        Assert.True(q.Requeue("a"));
+
+        Assert.Equal(["a", "b"], PendingOrder(q));
+        Assert.Equal(QueueJobStatus.Queued, a.Status);
+        Assert.Equal(1, a.CopiesDone);
+        Assert.Null(a.Error);
+        Assert.True(q.IsPaused(Printer)); // retrying doesn't resume by itself
+    }
+
+    [Fact]
+    public void Print_again_puts_a_completed_job_last_from_scratch()
+    {
+        var q = new PrintQueue([Job("a"), Job("b")]);
+        var a = RunOne(q, Finished);
+
+        Assert.True(q.Requeue("a"));
+
+        Assert.Equal(["b", "a"], PendingOrder(q));
+        Assert.Equal(0, a.CopiesDone);
+        Assert.Null(a.FinishedAt);
+        Assert.False(q.Requeue("b")); // not finished
+    }
+
+    [Fact]
+    public void Store_reads_the_original_array_format()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "kobra-queue-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "queue.json"),
+                """[{"Id":"a","PrinterId":"p1","FileName":"a.gcode","SizeBytes":1,"AddedAt":"2026-12-06T12:00:00+00:00","Status":"Queued"}]""");
+
+            var (jobs, paused) = new PrintQueueStore(dir).Load();
+
+            Assert.Equal("a", Assert.Single(jobs).Id);
+            Assert.Equal(1, jobs[0].Copies);
+            Assert.Empty(paused);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
     }
 }
