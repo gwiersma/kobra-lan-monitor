@@ -53,6 +53,12 @@ helm install kobra charts/kobra-lan-monitor -n kobra --create-namespace \
 | `persistence.size` | `2Gi` | PVC size, which also holds queued G-code |
 | `service.type` / `service.port` | `ClusterIP` / `8899` | Service |
 | `ingress.*` | disabled | Standard Ingress settings |
+| `auth.mode` | `""` | `local`, `basic`, `oidc` or `none`; empty = what was chosen in the setup form |
+| `auth.publicUrl` | `""` | External URL, used for the OIDC redirect URI |
+| `auth.forceLocal` | `false` | Recovery: force the local login form |
+| `auth.oidc.authority` / `clientId` | `""` | OIDC provider |
+| `auth.oidc.existingSecret` / `existingSecretKey` | `""` / `client-secret` | Secret holding the OIDC client secret |
+| `auth.oidc.scopes` / `requiredClaim` / `displayName` / `allowLocalLogin` | `""` | See the main README, "Login options" |
 | `resources` | `{}` | Pod resources |
 | `podSecurityContext` / `securityContext` | non-root, read-only root FS | Security settings |
 | `nodeSelector`, `tolerations`, `affinity` | empty | Scheduling |

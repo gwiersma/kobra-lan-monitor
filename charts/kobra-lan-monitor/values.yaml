@@ -11,6 +11,26 @@ fullnameOverride: ""
 # App settings as environment variables (same names as in appsettings.json / docker-compose).
 env:
   QueryIntervalSeconds: "2"
+# Web UI login. Empty values leave it to the setup form / settings page; anything set here wins
+# over what's saved in the app (and shows as "set by environment" in the UI).
+auth:
+  # local | basic | oidc | none
+  mode: ""
+  # External URL when behind an Ingress, used for the OIDC redirect URI.
+  publicUrl: ""
+  # Recovery: force the local login form, e.g. when the OIDC provider is broken.
+  forceLocal: false
+  oidc:
+    authority: ""      # e.g. https://auth.example.com/application/o/kobra/
+    clientId: ""
+    # The client secret comes from a Secret, never from values.
+    existingSecret: ""
+    existingSecretKey: client-secret
+    scopes: ""         # default "openid profile email"
+    requiredClaim: ""  # e.g. groups=kobra
+    displayName: ""    # text on the login button
+    allowLocalLogin: "" # "true"/"false"; empty = keep the app setting
+
 # Extra env entries in Kubernetes form, e.g. values from a Secret.
 extraEnv: []
 #  - name: SOME_SETTING

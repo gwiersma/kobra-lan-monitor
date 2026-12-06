@@ -50,6 +50,35 @@ spec:
             - name: {{ $name }}
               value: {{ $value | quote }}
             {{- end }}
+            {{- with .Values.auth }}
+            {{- if .mode }}
+            - name: Auth__Mode
+              value: {{ .mode | quote }}
+            {{- end }}
+            {{- if .publicUrl }}
+            - name: Auth__PublicUrl
+              value: {{ .publicUrl | quote }}
+            {{- end }}
+            {{- if .forceLocal }}
+            - name: Auth__ForceLocal
+              value: "true"
+            {{- end }}
+            {{- with .oidc }}
+            {{- range $key, $name := dict "authority" "Authority" "clientId" "ClientId" "scopes" "Scopes" "requiredClaim" "RequiredClaim" "displayName" "DisplayName" "allowLocalLogin" "AllowLocalLogin" }}
+            {{- with index $.Values.auth.oidc $key }}
+            - name: Auth__Oidc__{{ $name }}
+              value: {{ . | toString | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if .existingSecret }}
+            - name: Auth__Oidc__ClientSecret
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .existingSecret }}
+                  key: {{ .existingSecretKey }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

@@ -43,6 +43,10 @@ public class AppSettings
     public string? AuthUsername { get; set; }
     public string? AuthPasswordHash { get; set; }
 
+    // How people log in to the web UI (local form, HTTP Basic, OIDC or none). Environment
+    // variables (Auth__*) override these, see EffectiveAuth.
+    public AuthSettings Auth { get; set; } = new();
+
     // SHA-256 of the slicer API key (OctoPrint-compatible upload). Null = slicer API disabled.
     public string? SlicerApiKeyHash { get; set; }
 
@@ -119,8 +123,5 @@ public class AppSettings
     public PrinterProfile? ActivePrinter => Printers.FirstOrDefault(p => p.Id == ActivePrinterId);
 
     [JsonIgnore]
-    public bool IsConfigured => Printers.Count > 0
-        && ActivePrinter != null
-        && !string.IsNullOrEmpty(AuthUsername)
-        && !string.IsNullOrEmpty(AuthPasswordHash);
+    public bool HasLocalCredentials => !string.IsNullOrEmpty(AuthUsername) && !string.IsNullOrEmpty(AuthPasswordHash);
 }
