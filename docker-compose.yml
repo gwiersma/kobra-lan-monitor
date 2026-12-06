@@ -4,8 +4,14 @@ services:
     container_name: kobra-lan-monitor
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "8899:8899"
     environment:
       QueryIntervalSeconds: "2"
     volumes:
-      - ./data:/app/data
+      # Named volume rather than a ./data bind mount: the container runs as a non-root user,
+      # and a named volume inherits the image's ownership of /app/data, so it's writable
+      # without any host-side chown.
+      - kobra-data:/app/data
+
+volumes:
+  kobra-data:
