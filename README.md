@@ -133,7 +133,18 @@ Settings are stored under `%LOCALAPPDATA%\KobraLanMonitor\settings.json` — out
 docker compose up -d
 ```
 
-Then open `http://<host-ip>:8899` and complete the same one-time setup form as above.
+This pulls the prebuilt image `ghcr.io/gwiersma/kobra-lan-monitor` (linux/amd64 and linux/arm64, so it also runs on a Raspberry Pi). Then open `http://<host-ip>:8899` and complete the same one-time setup form as above.
+
+Image tags:
+- `latest`: the newest release.
+- `1.2.3` / `1.2`: a specific release.
+- `edge`: the current `master` branch.
+
+To build the image yourself instead, uncomment `build: .` in `docker-compose.yml` and run `docker compose up -d --build`. Without compose:
+
+```
+docker run -d --name kobra-lan-monitor -p 8899:8899 -v kobra-data:/app/data ghcr.io/gwiersma/kobra-lan-monitor:latest
+```
 
 - The image bundles Linux ffmpeg, so the camera stream works out of the box. No `ffmpeg.exe` is needed.
 - Settings are stored in the `kobra-data` named volume (mounted at `/app/data`), so they survive `docker compose down`/`up` and image upgrades. `docker compose down -v` deletes them.

@@ -1,6 +1,10 @@
 services:
   kobra-lan-monitor:
-    build: .
+    # Published for linux/amd64 and linux/arm64 (Raspberry Pi). Use a version tag (e.g. :1.1.0)
+    # to pin, :latest for the newest release, or :edge for the current master branch.
+    image: ghcr.io/gwiersma/kobra-lan-monitor:latest
+    # To build from this checkout instead, uncomment the next line and run `docker compose up --build`.
+    # build: .
     container_name: kobra-lan-monitor
     restart: unless-stopped
     ports:
