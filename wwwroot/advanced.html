@@ -345,6 +345,27 @@
       </div>
     </div>
   </div>
+
+  <div class="card" id="home-assistant">
+    <h2>Home Assistant (MQTT)</h2>
+    <div class="feature">
+      <div class="feature-line">Publishes the printer and queue to your MQTT broker (e.g. the Mosquitto add-on), so Home Assistant creates a device with sensors, buttons and a light switch automatically.</div>
+      <div class="feature-line" id="haStatus">Loading…</div>
+      <div class="auth-form">
+        <label class="check"><input type="checkbox" id="haEnabled"> Enabled</label>
+        <label>Broker host <input type="text" id="haHost" placeholder="homeassistant.local"></label>
+        <label>Port <input type="number" id="haPort" min="1" max="65535"></label>
+        <label>Username <input type="text" id="haUsername" autocomplete="off"></label>
+        <label>Password <input type="password" id="haPassword" autocomplete="new-password"></label>
+        <label class="check"><input type="checkbox" id="haTls"> Use TLS</label>
+        <label>Discovery prefix <input type="text" id="haPrefix"></label>
+        <label>Base topic <input type="text" id="haBase"></label>
+        <div class="feature-line" id="haEnvNote" hidden></div>
+        <div class="feature-controls"><button class="apply-btn" onclick="saveHa()">Save</button></div>
+        <div class="control-status" id="haSaveStatus"></div>
+      </div>
+    </div>
+  </div>
 </div>
 
 <div class="section-header">
@@ -1048,6 +1069,45 @@ fetch('/api/auth/info', { cache: 'no-store' }).then(r => r.ok ? r.json() : null)
 });
 document.getElementById('authPublicUrl').addEventListener('input', renderAuthForm);
 loadAuth();
+</script>
+<script>
+let haHasPassword = false;
+async function loadHa() {
+  const res = await fetch('/api/settings/home-assistant', { cache: 'no-store' });
+  if (!res.ok) return;
+  const h = await res.json();
+  const set = (id, v) => { const el = document.getElementById(id); if (document.activeElement !== el) el.value = v ?? ''; };
+  document.getElementById('haEnabled').checked = h.enabled;
+  set('haHost', h.host); set('haPort', h.port); set('haUsername', h.username);
+  set('haPrefix', h.discoveryPrefix); set('haBase', h.baseTopic);
+  document.getElementById('haTls').checked = h.useTls;
+  haHasPassword = h.hasPassword;
+  document.getElementById('haPassword').placeholder = h.hasPassword ? 'set (leave empty to keep)' : '';
+  const st = document.getElementById('haStatus');
+  st.textContent = !h.enabled ? 'Off.'
+    : h.status.connected ? 'Connected to the broker.'
+    : 'Not connected' + (h.status.lastError ? ': ' + h.status.lastError : '') + '. Retrying automatically.';
+  st.style.color = h.enabled && !h.status.connected ? 'var(--bad, #dc2626)' : '';
+  const env = document.getElementById('haEnvNote');
+  env.hidden = h.fromEnvironment.length === 0;
+  env.textContent = 'Set by environment variables: ' + h.fromEnvironment.map(k => 'HomeAssistant__' + k).join(', ');
+}
+async function saveHa() {
+  const v = id => document.getElementById(id).value;
+  const body = {
+    enabled: document.getElementById('haEnabled').checked, host: v('haHost'), port: parseInt(v('haPort'), 10) || 1883,
+    username: v('haUsername'), password: v('haPassword'), clearPassword: haHasPassword && !v('haUsername'),
+    useTls: document.getElementById('haTls').checked, discoveryPrefix: v('haPrefix'), baseTopic: v('haBase'),
+  };
+  const out = document.getElementById('haSaveStatus');
+  const res = await fetch('/api/settings/home-assistant', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const r = await res.json().catch(() => ({}));
+  out.textContent = res.ok ? 'Saved.' : (r.error || 'Could not save.');
+  document.getElementById('haPassword').value = '';
+  setTimeout(loadHa, 1500);
+}
+loadHa();
+setInterval(loadHa, 10000);
 </script>
 <script src="/auth.js"></script>
 </body>

@@ -47,6 +47,9 @@ public class AppSettings
     // variables (Auth__*) override these, see EffectiveAuth.
     public AuthSettings Auth { get; set; } = new();
 
+    // Optional Home Assistant integration over the user's own MQTT broker (off by default).
+    public HomeAssistantSettings HomeAssistant { get; set; } = new();
+
     // SHA-256 of the slicer API key (OctoPrint-compatible upload). Null = slicer API disabled.
     public string? SlicerApiKeyHash { get; set; }
 
