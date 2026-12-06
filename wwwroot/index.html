@@ -59,6 +59,8 @@
   }
   .theme-toggle:hover { background: var(--bg); }
   * { box-sizing: border-box; }
+  /* Form controls don't inherit the page font by default (they showed a serif face). */
+  button, input, select, textarea { font-family: inherit; }
   body {
     margin: 0;
     font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif;
@@ -353,6 +355,64 @@
   .printer-add-row input {
     padding: 7px 9px; border-radius: 6px; border: 1px solid var(--border);
     background: var(--bg); color: var(--text); font-size: 0.85rem;
+  }
+  /* --- Responsive (issue #5) ---
+     The desktop layout is three fixed 420px/1fr/420px columns. Below that width the columns
+     reflow: two columns on tablets, one on phones, with the camera keeping a 16:9 box instead
+     of stretching to match the tallest column. Touch targets grow to ~44px on phones. */
+  @media (max-width: 1250px) {
+    .layout { grid-template-columns: 1fr 1fr; }
+    .col-right { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .col-right .card { margin-bottom: 0; }
+  }
+  @media (max-width: 760px) {
+    body { padding: 12px; }
+    .tab-bar {
+      grid-template-columns: 1fr auto; gap: 8px; margin: -12px -12px 14px; padding: 8px 10px 0;
+      position: sticky; top: 0; z-index: 50;
+    }
+    .tab-links { grid-column: 1 / -1; grid-row: 2; }
+    .tab-links a { padding: 12px 14px; }
+    .tab-actions { align-items: flex-end; flex-direction: column; gap: 0; }
+    .stop-btn { padding: 10px 12px; font-size: 0.8rem; min-height: 44px; }
+    .stop-status:empty { display: none; }
+    .theme-toggle, .printer-manage-btn { width: 44px; height: 44px; }
+    .printer-select { min-height: 44px; max-width: 130px; }
+    h1 { font-size: 1.15rem; }
+    .sub { margin-bottom: 12px; }
+
+    .layout, .col-right { grid-template-columns: 1fr; display: flex; flex-direction: column; gap: 12px; }
+    .col-left .card:last-child, .col-mid .card:last-child, .col-right .card:last-child { margin-bottom: 0; }
+    .col-left, .col-mid { gap: 0; }
+    .col-mid .camera-frame { flex: none; aspect-ratio: 16 / 9; }
+    .card { padding: 14px; }
+    .card-header-row { height: auto; min-height: 28px; flex-wrap: wrap; gap: 8px; }
+
+    .reconnect-btn, .toggle-btn, .apply-btn, .speed-btn, .file-tab, .file-print-btn, .file-delete-btn,
+    .file-preview-btn, .camera-source-switch button, .printer-row .printer-actions button {
+      min-height: 44px; padding: 0 12px; font-size: 0.85rem;
+    }
+    .reconnect-btn { margin-bottom: 0; }
+    .camera-source-switch { margin-bottom: 0; }
+
+    .control-row { flex-wrap: wrap; }
+    .control-row input[type="number"] { min-height: 44px; width: 90px; }
+    .control-row input[type="range"] { min-width: 140px; }
+
+    .file-list { max-height: 360px; }
+    .file-row { flex-wrap: wrap; }
+    .file-info { flex: 1 1 100%; }
+    .file-actions { flex: 1 1 100%; justify-content: flex-end; }
+    .upload-row { flex-wrap: wrap; }
+    .upload-row input[type="file"] { flex: 1 1 100%; }
+
+    .modal-backdrop { padding: 12px; }
+    .modal-close { top: 4px; right: 4px; width: 44px; height: 44px; }
+    .printer-add-row input { min-height: 44px; font-size: 1rem; }
+  }
+  @media (max-width: 400px) {
+    .stats-grid { grid-template-columns: 1fr 1fr; }
+    .spool-grid { gap: 8px; }
   }
 </style>
 </head>
