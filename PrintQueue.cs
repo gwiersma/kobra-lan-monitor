@@ -1,0 +1,275 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace KobraLanMonitor;
+
+[JsonConverter(typeof(JsonStringEnumConverter<QueueJobStatus>))]
+public enum QueueJobStatus
+{
+    Queued,     // waiting for its turn
+    Uploading,  // being sent to the printer's storage
+    Starting,   // start command sent, waiting for the printer to report a busy state
+    Printing,   // printer confirmed it's busy with this job
+    Completed,
+    Failed,
+}
+
+public class QueueJob
+{
+    public required string Id { get; init; }
+    public required string PrinterId { get; init; }
+    public required string FileName { get; init; }
+    public long SizeBytes { get; init; }
+    public DateTimeOffset AddedAt { get; init; }
+    public QueueJobStatus Status { get; set; } = QueueJobStatus.Queued;
+    public DateTimeOffset? StartedAt { get; set; }
+    public DateTimeOffset? FinishedAt { get; set; }
+    public string? Error { get; set; }
+
+    [JsonIgnore]
+    public bool IsActive => Status is QueueJobStatus.Uploading or QueueJobStatus.Starting or QueueJobStatus.Printing;
+
+    [JsonIgnore]
+    public bool IsFinished => Status is QueueJobStatus.Completed or QueueJobStatus.Failed;
+}
+
+/// <summary>
+/// The printer's own state strings aren't documented. These sets are what's been seen in real
+/// captures and in the community references (rvanderp3/kobra-connect, ha-anycubic-kobra-x-lan).
+/// The queue only ever starts a print from a state it positively knows is idle -- an unknown state
+/// blocks the queue (and is logged) rather than risking a start on a busy printer.
+/// </summary>
+public static class PrinterStates
+{
+    public static readonly HashSet<string> Busy = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "printing", "paused", "pausing", "resuming", "stopping", "preheating", "downloading",
+        "checking", "busy", "auto_leveling", "leveling", "updating",
+    };
+
+    public static readonly HashSet<string> FinishedOk = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "finished", "finish", "done", "complete", "completed",
+    };
+
+    public static readonly HashSet<string> FinishedFailed = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "failed", "stoped", "stopped", "canceled", "cancelled",
+    };
+
+    public static readonly HashSet<string> PlainIdle = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "free", "idle", "ready", "standby",
+    };
+
+    public static bool IsBusy(string? state) => state != null && Busy.Contains(state);
+
+    public static bool IsIdle(string? state) =>
+        state != null && (PlainIdle.Contains(state) || FinishedOk.Contains(state) || FinishedFailed.Contains(state));
+
+    public static bool IsKnown(string? state) => IsBusy(state) || IsIdle(state);
+}
+
+/// <summary>What the printer looks like right now, as far as the queue cares.</summary>
+public record PrinterObservation(bool Connected, string? State, bool CanUpload);
+
+/// <summary>
+/// Pure queue rules: holds the jobs and the per-printer "plate is clear" flag, and decides what
+/// should happen next for a given printer observation. No I/O -- the hosted service does the
+/// upload/MQTT side effects and persistence, which keeps this part fully unit-testable.
+///
+/// The one hard rule: a queued job is never started unless the user has confirmed the build plate
+/// is clear since the last print started. The flag is in-memory only, so after an app restart it's
+/// "not clear" (unknown) until someone confirms it.
+/// </summary>
+public class PrintQueue
+{
+    public static readonly TimeSpan StartTimeout = TimeSpan.FromMinutes(2);
+
+    private readonly List<QueueJob> _jobs;
+    private readonly HashSet<string> _plateClear = new();
+    private readonly Dictionary<string, string?> _lastState = new();
+
+    public PrintQueue(IEnumerable<QueueJob>? jobs = null)
+    {
+        _jobs = jobs?.ToList() ?? new List<QueueJob>();
+
+        // Anything mid-upload when the app stopped never reached the printer -- back in line.
+        // Starting/Printing jobs may well be running on the printer; keep tracking them.
+        foreach (var job in _jobs.Where(j => j.Status == QueueJobStatus.Uploading))
+            job.Status = QueueJobStatus.Queued;
+    }
+
+    public IReadOnlyList<QueueJob> Jobs => _jobs;
+
+    public IReadOnlyList<QueueJob> JobsFor(string printerId) => _jobs.Where(j => j.PrinterId == printerId).ToList();
+
+    public QueueJob? Find(string jobId) => _jobs.FirstOrDefault(j => j.Id == jobId);
+
+    public bool IsPlateClear(string printerId) => _plateClear.Contains(printerId);
+
+    public void Add(QueueJob job) => _jobs.Add(job);
+
+    public enum RemoveResult { Removed, NotFound, Active }
+
+    public RemoveResult Remove(string jobId)
+    {
+        var job = Find(jobId);
+        if (job == null) return RemoveResult.NotFound;
+        if (job.IsActive) return RemoveResult.Active;
+        _jobs.Remove(job);
+        return RemoveResult.Removed;
+    }
+
+    /// <summary>The user confirms the plate is empty. Refused while the printer is busy.</summary>
+    public bool ConfirmPlateClear(string printerId, PrinterObservation printer)
+    {
+        if (!printer.Connected || PrinterStates.IsBusy(printer.State)) return false;
+        _plateClear.Add(printerId);
+        return true;
+    }
+
+    public QueueJob? NextQueued(string printerId) =>
+        _jobs.FirstOrDefault(j => j.PrinterId == printerId && j.Status == QueueJobStatus.Queued);
+
+    /// <summary>
+    /// Feed the latest observation of the active printer. Updates job statuses from the printer's
+    /// state and returns the job that should be uploaded and started now, if any (already marked
+    /// Uploading). Returns true in <paramref name="changed"/> when anything needs persisting.
+    /// </summary>
+    public QueueJob? Observe(string printerId, PrinterObservation printer, DateTimeOffset now, out bool changed)
+    {
+        changed = false;
+        var state = printer.State;
+        _lastState.TryGetValue(printerId, out var previous);
+        _lastState[printerId] = state;
+
+        // Any print starting -- from the queue or from outside it (file browser, slicer) -- means
+        // something is on the plate again.
+        if (PrinterStates.IsBusy(state) && !PrinterStates.IsBusy(previous))
+            _plateClear.Remove(printerId);
+
+        var active = _jobs.FirstOrDefault(j => j.PrinterId == printerId && j.IsActive);
+        if (active != null)
+        {
+            changed |= Track(active, printer, now);
+            return null; // one job at a time
+        }
+
+        if (!printer.Connected || !printer.CanUpload) return null;
+        if (!PrinterStates.IsIdle(state)) return null;
+        if (!_plateClear.Contains(printerId)) return null;
+
+        var next = NextQueued(printerId);
+        if (next == null) return null;
+
+        next.Status = QueueJobStatus.Uploading;
+        next.Error = null;
+        _plateClear.Remove(printerId); // consumed: the next print needs a fresh confirmation
+        changed = true;
+        return next;
+    }
+
+    /// <summary>Called by the service after the upload + start command went out.</summary>
+    public void MarkStartSent(QueueJob job, DateTimeOffset now)
+    {
+        job.Status = QueueJobStatus.Starting;
+        job.StartedAt = now;
+    }
+
+    /// <summary>Called by the service when the upload or start command failed.</summary>
+    public void MarkFailed(QueueJob job, string error, DateTimeOffset now)
+    {
+        job.Status = QueueJobStatus.Failed;
+        job.Error = error;
+        job.FinishedAt = now;
+    }
+
+    private bool Track(QueueJob job, PrinterObservation printer, DateTimeOffset now)
+    {
+        // A dropped connection says nothing about the print itself -- just wait.
+        if (!printer.Connected) return false;
+        var state = printer.State;
+
+        switch (job.Status)
+        {
+            case QueueJobStatus.Starting:
+                // The printer may still show the previous print's "finished" until the new one
+                // begins, so only a busy state counts here -- never a finished one.
+                if (PrinterStates.IsBusy(state))
+                {
+                    job.Status = QueueJobStatus.Printing;
+                    return true;
+                }
+                if (job.StartedAt is { } started && now - started > StartTimeout)
+                {
+                    MarkFailed(job, "Printer did not start the print", now);
+                    return true;
+                }
+                return false;
+
+            case QueueJobStatus.Printing:
+                if (state != null && PrinterStates.FinishedOk.Contains(state))
+                {
+                    job.Status = QueueJobStatus.Completed;
+                    job.FinishedAt = now;
+                    return true;
+                }
+                if (state != null && PrinterStates.FinishedFailed.Contains(state))
+                {
+                    MarkFailed(job, $"Print ended as '{state}'", now);
+                    return true;
+                }
+                if (state != null && PrinterStates.PlainIdle.Contains(state))
+                {
+                    // We never saw how it ended (e.g. the app was down at the time).
+                    MarkFailed(job, "Print outcome unknown", now);
+                    return true;
+                }
+                return false;
+
+            default:
+                return false; // Uploading is driven by the service itself
+        }
+    }
+}
+
+/// <summary>Persists the queue as queue.json plus one stored G-code file per job in the data dir.</summary>
+public class PrintQueueStore(string dataDirectory)
+{
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+
+    private string QueueFile => Path.Combine(dataDirectory, "queue.json");
+    public string FilesDirectory => Path.Combine(dataDirectory, "queue-files");
+
+    public string PathFor(string jobId) => Path.Combine(FilesDirectory, jobId + ".gcode");
+
+    public List<QueueJob> Load()
+    {
+        try
+        {
+            if (!File.Exists(QueueFile)) return new();
+            return JsonSerializer.Deserialize<List<QueueJob>>(File.ReadAllText(QueueFile), JsonOptions) ?? new();
+        }
+        catch (JsonException)
+        {
+            // Keep the broken file for inspection instead of silently overwriting it.
+            File.Copy(QueueFile, QueueFile + ".broken", overwrite: true);
+            return new();
+        }
+    }
+
+    public void Save(IEnumerable<QueueJob> jobs)
+    {
+        Directory.CreateDirectory(dataDirectory);
+        var tmp = QueueFile + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(jobs, JsonOptions));
+        File.Move(tmp, QueueFile, overwrite: true);
+    }
+
+    public void DeleteFile(string jobId)
+    {
+        var path = PathFor(jobId);
+        if (File.Exists(path)) File.Delete(path);
+    }
+}

@@ -1,0 +1,200 @@
+namespace KobraLanMonitor;
+
+public record QueueView(
+    string? PrinterId,
+    string? PrinterName,
+    bool PlateClear,
+    string? PrinterState,
+    bool PrinterConnected,
+    bool PrinterStateKnown,
+    IReadOnlyList<QueueJob> Jobs);
+
+/// <summary>
+/// Runs the print queue against the active printer: every few seconds (and right after the user
+/// confirms the plate is clear) it feeds the printer's state into <see cref="PrintQueue"/>, and
+/// when that says a job is up, uploads the stored G-code to the printer and sends the start command.
+/// </summary>
+public class PrintQueueService(
+    PrinterState printerState,
+    AppSettings appSettings,
+    MqttMonitorService mqtt,
+    ILogger<PrintQueueService> logger) : BackgroundService
+{
+    private static readonly string[] AllowedExtensions = [".gcode"];
+
+    private readonly PrintQueueStore _store = new(AppSettings.DataDirectory);
+    private readonly Lock _lock = new();
+    private readonly SemaphoreSlim _wake = new(0);
+    private PrintQueue? _queue;
+    private string? _lastUnknownState;
+
+    private PrintQueue Queue
+    {
+        get
+        {
+            if (_queue != null) return _queue;
+            lock (_lock) return _queue ??= new PrintQueue(_store.Load());
+        }
+    }
+
+    public static bool IsAllowedFile(string fileName) =>
+        AllowedExtensions.Contains(Path.GetExtension(fileName), StringComparer.OrdinalIgnoreCase);
+
+    private PrinterObservation Observation() => new(
+        printerState.ConnectionStatus == "connected",
+        printerState.State,
+        !string.IsNullOrEmpty(printerState.FileUploadUrl));
+
+    public QueueView View()
+    {
+        var printer = appSettings.ActivePrinter;
+        var obs = Observation();
+        lock (_lock)
+        {
+            var jobs = printer == null ? [] : Queue.JobsFor(printer.Id);
+            return new QueueView(printer?.Id, printer?.Name,
+                printer != null && Queue.IsPlateClear(printer.Id),
+                obs.State, obs.Connected, PrinterStates.IsKnown(obs.State), jobs);
+        }
+    }
+
+    /// <summary>Stores the upload and appends it to the active printer's queue.</summary>
+    public async Task<QueueJob?> AddAsync(string fileName, Stream content, CancellationToken ct)
+    {
+        var printer = appSettings.ActivePrinter;
+        if (printer == null) return null;
+
+        var id = Guid.NewGuid().ToString("N");
+        Directory.CreateDirectory(_store.FilesDirectory);
+        var path = _store.PathFor(id);
+        long size;
+        try
+        {
+            await using var file = File.Create(path);
+            await content.CopyToAsync(file, ct);
+            size = file.Length;
+        }
+        catch
+        {
+            File.Delete(path);
+            throw;
+        }
+
+        var stored = new QueueJob
+        {
+            Id = id,
+            PrinterId = printer.Id,
+            FileName = Path.GetFileName(fileName),
+            AddedAt = DateTimeOffset.UtcNow,
+            SizeBytes = size,
+        };
+        lock (_lock)
+        {
+            Queue.Add(stored);
+            _store.Save(Queue.Jobs);
+        }
+        logger.LogInformation("Queued {FileName} ({Size} bytes) for printer {Printer}", stored.FileName, size, printer.Name);
+        _wake.Release();
+        return stored;
+    }
+
+    public PrintQueue.RemoveResult Remove(string jobId)
+    {
+        PrintQueue.RemoveResult result;
+        lock (_lock)
+        {
+            result = Queue.Remove(jobId);
+            if (result == PrintQueue.RemoveResult.Removed) _store.Save(Queue.Jobs);
+        }
+        if (result == PrintQueue.RemoveResult.Removed) _store.DeleteFile(jobId);
+        return result;
+    }
+
+    public bool ConfirmPlateClear()
+    {
+        var printer = appSettings.ActivePrinter;
+        if (printer == null) return false;
+        bool ok;
+        lock (_lock) ok = Queue.ConfirmPlateClear(printer.Id, Observation());
+        if (ok)
+        {
+            logger.LogInformation("Plate confirmed clear for {Printer}", printer.Name);
+            _wake.Release();
+        }
+        return ok;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await TickAsync(stoppingToken);
+            }
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            {
+                logger.LogWarning(ex, "Print queue tick failed");
+            }
+
+            try
+            {
+                await _wake.WaitAsync(TimeSpan.FromSeconds(2), stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+        }
+    }
+
+    private async Task TickAsync(CancellationToken ct)
+    {
+        var printer = appSettings.ActivePrinter;
+        if (printer == null) return;
+
+        var obs = Observation();
+        if (obs.Connected && obs.State != null && !PrinterStates.IsKnown(obs.State) && obs.State != _lastUnknownState)
+        {
+            _lastUnknownState = obs.State;
+            logger.LogWarning("Printer reports state '{State}' that the queue doesn't recognise; the queue won't start jobs from it", obs.State);
+        }
+
+        QueueJob? toStart;
+        lock (_lock)
+        {
+            toStart = Queue.Observe(printer.Id, obs, DateTimeOffset.UtcNow, out var changed);
+            if (changed) _store.Save(Queue.Jobs);
+        }
+
+        if (toStart != null) await StartJobAsync(toStart, ct);
+    }
+
+    private async Task StartJobAsync(QueueJob job, CancellationToken ct)
+    {
+        var uploadUrl = printerState.FileUploadUrl;
+        var path = _store.PathFor(job.Id);
+        string? error = null;
+
+        if (uploadUrl == null) error = "Printer upload is not available";
+        else if (!File.Exists(path)) error = "Stored G-code file is missing";
+        else
+        {
+            logger.LogInformation("Queue: uploading {FileName} to the printer", job.FileName);
+            await using var stream = File.OpenRead(path);
+            var upload = await PrinterFileUploader.UploadAsync(uploadUrl, job.FileName, stream, stream.Length, logger, ct);
+            if (!upload.Ok) error = $"Upload failed: {upload.Error}";
+            else if (!await mqtt.SendPrintStartAsync(job.FileName, "/", ct)) error = "No live connection to send the start command";
+        }
+
+        lock (_lock)
+        {
+            if (error == null) Queue.MarkStartSent(job, DateTimeOffset.UtcNow);
+            else Queue.MarkFailed(job, error, DateTimeOffset.UtcNow);
+            _store.Save(Queue.Jobs);
+        }
+
+        if (error == null) logger.LogInformation("Queue: started {FileName}", job.FileName);
+        else logger.LogWarning("Queue: could not start {FileName}: {Error}", job.FileName, error);
+    }
+}

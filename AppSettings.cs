@@ -59,10 +59,11 @@ public class AppSettings
     // KOBRA_LAN_MONITOR_DATA_DIR lets a second, isolated instance (e.g. for testing against the
     // K3M emulator) run with its own settings file instead of the shared per-user one -- without
     // it, this is unchanged from the normal %LOCALAPPDATA%\KobraLanMonitor\settings.json path.
-    private static readonly string SettingsPath = Path.Combine(
+    public static readonly string DataDirectory =
         Environment.GetEnvironmentVariable("KOBRA_LAN_MONITOR_DATA_DIR")
-            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KobraLanMonitor"),
-        "settings.json");
+            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KobraLanMonitor");
+
+    private static readonly string SettingsPath = Path.Combine(DataDirectory, "settings.json");
 
     public static AppSettings Load()
     {

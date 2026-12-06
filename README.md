@@ -20,6 +20,14 @@ Live status, camera streaming, print control, ACE (multi-material) filament and 
 - Auto/Light/Dark theme, shared across both tabs — follows your OS by default, or pick one explicitly via the toggle in the nav bar
 - Multiple printers — add, rename, and switch between as many Anycubic printers as you own from the nav bar. Only one is ever actively connected/monitored at a time; switching is a deliberate reconnect, not several MQTT sessions running at once
 
+## Print queue
+
+A third tab, **Queue**, holds a list of G-code jobs per printer, similar to OctoPrint's queue. Add `.gcode` files from your browser (phone included). The app stores them in its own data folder and uploads each one to the printer only when it's that job's turn.
+
+**A print never starts until you confirm the build plate is clear.** After every print, and after the app restarts, the queue waits until you press **Plate is clear**. Only then does the next job upload and start. A print you start from outside the queue (file browser, slicer) also counts: the queue waits until that print is done and you've confirmed the plate.
+
+The printer's state strings aren't documented. The queue only starts a job from a state it knows means "idle", and logs any state it doesn't recognise instead of guessing.
+
 ## Advanced tab
 
 A second tab (next to Home) for secondary/occasional-use features the main dashboard deliberately stays clear of, split honestly into two sections rather than presenting everything as equally trustworthy:

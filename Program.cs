@@ -14,6 +14,13 @@ builder.Services.AddSingleton(appSettings);
 builder.Services.AddSingleton<PrinterState>();
 builder.Services.AddSingleton<MqttMonitorService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<MqttMonitorService>());
+builder.Services.AddSingleton<PrintQueueService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<PrintQueueService>());
+
+// G-code files easily exceed the default 30 MB request / 128 MB multipart limits.
+const long MaxUploadBytes = 2L * 1024 * 1024 * 1024;
+builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = MaxUploadBytes);
+builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o => o.MultipartBodyLengthLimit = MaxUploadBytes);
 
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
@@ -543,34 +550,42 @@ app.MapPost("/api/files/upload", async (HttpRequest req, MqttMonitorService mqtt
     var file = form.Files.GetFile("file");
     if (file == null || file.Length == 0) return Results.BadRequest(new { error = "no file provided" });
 
-    // Real multipart shape, confirmed 16/09/2026 by packet-capturing an actual Slicer Next
-    // upload: a plain text "filename" field alongside the file, and the file itself under field
-    // name "gcode" -- not "file", which was an unverified guess (the printer's own form parser
-    // likely never found the file content under that name at all).
-    using var httpClient = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
-    using var content = new MultipartFormDataContent();
-    content.Add(new StringContent(file.FileName), "filename");
     await using var fileStream = file.OpenReadStream();
-    using var streamContent = new StreamContent(fileStream);
-    content.Add(streamContent, "gcode", file.FileName);
-
-    try
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Post, state.FileUploadUrl) { Content = content };
-        request.Headers.Add("X-File-Length", file.Length.ToString());
-        using var response = await httpClient.SendAsync(request, ct);
-        var body = await response.Content.ReadAsStringAsync(ct);
-        logger.LogInformation("Upload response ({Status}): {Body}", response.StatusCode, body);
-        return response.IsSuccessStatusCode
-            ? Results.Ok(new { ok = true, printerResponse = body })
-            : Results.StatusCode((int)response.StatusCode);
-    }
-    catch (Exception ex)
-    {
-        logger.LogWarning(ex, "Upload to printer failed");
-        return Results.StatusCode(StatusCodes.Status502BadGateway);
-    }
+    var result = await PrinterFileUploader.UploadAsync(state.FileUploadUrl, file.FileName, fileStream, file.Length, logger, ct);
+    return result.Ok
+        ? Results.Ok(new { ok = true, printerResponse = result.PrinterResponse })
+        : Results.StatusCode(result.StatusCode);
 });
+
+// --- Print queue (active printer) ---
+
+app.MapGet("/api/queue", (PrintQueueService queue) => Results.Json(queue.View()));
+
+app.MapPost("/api/queue", async (HttpRequest req, PrintQueueService queue, AppSettings settings, CancellationToken ct) =>
+{
+    if (settings.ActivePrinter == null) return Results.Conflict(new { error = "no active printer" });
+    if (!req.HasFormContentType) return Results.BadRequest(new { error = "multipart form upload required" });
+    var form = await req.ReadFormAsync(ct);
+    var file = form.Files.GetFile("file");
+    if (file == null || file.Length == 0) return Results.BadRequest(new { error = "no file provided" });
+    if (!PrintQueueService.IsAllowedFile(file.FileName))
+        return Results.Json(new { error = "only .gcode files can be queued" }, statusCode: StatusCodes.Status415UnsupportedMediaType);
+
+    await using var stream = file.OpenReadStream();
+    var job = await queue.AddAsync(file.FileName, stream, ct);
+    return job == null ? Results.Conflict(new { error = "no active printer" }) : Results.Json(job, statusCode: StatusCodes.Status201Created);
+});
+
+app.MapDelete("/api/queue/{id}", (string id, PrintQueueService queue) => queue.Remove(id) switch
+{
+    PrintQueue.RemoveResult.Removed => Results.NoContent(),
+    PrintQueue.RemoveResult.Active => Results.Conflict(new { error = "this job is being printed and can't be removed" }),
+    _ => Results.NotFound(),
+});
+
+app.MapPost("/api/queue/plate-cleared", (PrintQueueService queue) => queue.ConfirmPlateClear()
+    ? Results.Ok(new { ok = true })
+    : Results.Conflict(new { error = "the printer is busy or not connected" }));
 
 app.Run();
 
