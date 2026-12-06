@@ -28,6 +28,27 @@ A third tab, **Queue**, holds a list of G-code jobs per printer, similar to Octo
 
 The printer's state strings aren't documented. The queue only starts a job from a state it knows means "idle", and logs any state it doesn't recognise instead of guessing.
 
+### Printing from your slicer
+
+The app speaks the small part of the OctoPrint API that slicers use for network upload, so you can send G-code straight from the slicer into the queue.
+
+1. Open the **Queue** tab and press **Generate API key**. The key is shown once (and copied to your clipboard). Generate a new one if you lose it.
+2. In the slicer, open the printer's network connection settings and choose host type **Octo/Klipper** (called OctoPrint in some slicers):
+   - **Anycubic Slicer Next / OrcaSlicer:** the **Connection** button next to the printer selector (Wi-Fi icon) → Host type `Octo/Klipper`, Hostname `http://<host-ip>:8899`, API Key: the key from step 1. Press **Test**.
+   - **PrusaSlicer:** Printer settings → Physical printer → Host type `OctoPrint`, same address and key.
+   - **Cura:** the OctoPrint Connection plugin, using the same address and key.
+3. After slicing:
+   - **Upload** puts the job in the queue **on hold**. It never starts by itself; tap **Release** in the Queue tab when you want it in line.
+   - **Upload and Print** puts it in line straight away. It still only starts once the printer is idle and you've confirmed the plate is clear.
+
+Only `.gcode` is accepted. Any script can upload the same way:
+
+```
+curl -H "X-Api-Key: <key>" -F file=@model.gcode -F print=true http://<host-ip>:8899/api/files/local
+```
+
+The API key only works for `/api/version` and `/api/files/local`. It gives no access to the rest of the app.
+
 ## Advanced tab
 
 A second tab (next to Home) for secondary/occasional-use features the main dashboard deliberately stays clear of, split honestly into two sections rather than presenting everything as equally trustworthy:

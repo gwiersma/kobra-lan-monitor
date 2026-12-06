@@ -33,8 +33,40 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
 
 var app = builder.Build();
 
+// OctoPrint-compatible slicer endpoints authenticate with X-Api-Key instead of the browser cookie
+// (slicers can't log in). They're handled before the cookie check and never redirect to /login.
+static bool IsSlicerApiPath(PathString path) =>
+    path.Equals("/api/version", StringComparison.OrdinalIgnoreCase)
+    || path.Equals("/api/files/local", StringComparison.OrdinalIgnoreCase);
+
 app.Use(async (context, next) =>
 {
+    if (!IsSlicerApiPath(context.Request.Path))
+    {
+        await next();
+        return;
+    }
+
+    var presented = context.Request.Headers["X-Api-Key"].ToString();
+    if (!ApiKeys.Verify(presented, appSettings.SlicerApiKeyHash))
+    {
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        await context.Response.WriteAsJsonAsync(new { error = "Invalid or missing X-Api-Key" });
+        return;
+    }
+
+    context.Items["SlicerApiAuthenticated"] = true;
+    await next();
+});
+
+app.Use(async (context, next) =>
+{
+    if (context.Items.ContainsKey("SlicerApiAuthenticated"))
+    {
+        await next();
+        return;
+    }
+
     var path = context.Request.Path;
     // /healthz is public so container/Kubernetes health probes work before and after setup.
     var isPublicPath = path.StartsWithSegments("/setup") || path.StartsWithSegments("/login")
@@ -587,9 +619,72 @@ app.MapDelete("/api/queue/{id}", (string id, PrintQueueService queue) => queue.R
     _ => Results.NotFound(),
 });
 
+app.MapPost("/api/queue/{id}/release", (string id, PrintQueueService queue) => queue.Release(id)
+    ? Results.Ok(new { ok = true })
+    : Results.Conflict(new { error = "this job isn't on hold" }));
+
 app.MapPost("/api/queue/plate-cleared", (PrintQueueService queue) => queue.ConfirmPlateClear()
     ? Results.Ok(new { ok = true })
     : Results.Conflict(new { error = "the printer is busy or not connected" }));
+
+// --- Slicer API key (managed from the browser) ---
+
+app.MapGet("/api/settings/slicer-api-key", () =>
+    Results.Json(new { configured = !string.IsNullOrEmpty(appSettings.SlicerApiKeyHash) }));
+
+// Generates (or replaces) the key. The plain key is returned only here, once.
+app.MapPost("/api/settings/slicer-api-key", () =>
+{
+    var key = ApiKeys.Generate();
+    appSettings.SlicerApiKeyHash = ApiKeys.Hash(key);
+    appSettings.Save();
+    return Results.Json(new { key });
+});
+
+app.MapDelete("/api/settings/slicer-api-key", () =>
+{
+    appSettings.SlicerApiKeyHash = null;
+    appSettings.Save();
+    return Results.NoContent();
+});
+
+// --- OctoPrint-compatible slicer upload ---
+// The minimal subset OrcaSlicer-based slicers (incl. Anycubic Slicer Next) use with host type
+// "Octo/Klipper" (src/slic3r/Utils/OctoPrint.cpp): GET /api/version as the connection test (must
+// return JSON with "api", and a "text" starting with "OctoPrint"), then a multipart POST to
+// /api/files/local with fields file, path and print ("true" for Upload and Print).
+
+app.MapGet("/api/version", () => Results.Json(new
+{
+    api = "0.1",
+    server = "1.10.0",
+    text = "OctoPrint 1.10.0 (Kobra LAN Monitor)",
+}));
+
+app.MapPost("/api/files/local", async (HttpRequest req, PrintQueueService queue, ILoggerFactory lf, CancellationToken ct) =>
+{
+    if (appSettings.ActivePrinter == null) return Results.Conflict(new { error = "no active printer" });
+    if (!req.HasFormContentType) return Results.BadRequest(new { error = "multipart form upload required" });
+    var form = await req.ReadFormAsync(ct);
+    var file = form.Files.GetFile("file");
+    if (file == null || file.Length == 0) return Results.BadRequest(new { error = "no file provided" });
+    if (!PrintQueueService.IsAllowedFile(file.FileName))
+        return Results.Json(new { error = "only .gcode files can be queued" }, statusCode: StatusCodes.Status415UnsupportedMediaType);
+
+    // "Upload" only stores the job (held); "Upload and Print" puts it in line, where the normal
+    // queue rules apply -- including waiting for the plate to be confirmed clear.
+    var print = string.Equals(form["print"].ToString(), "true", StringComparison.OrdinalIgnoreCase);
+    await using var stream = file.OpenReadStream();
+    var job = await queue.AddAsync(file.FileName, stream, ct, hold: !print);
+    if (job == null) return Results.Conflict(new { error = "no active printer" });
+
+    lf.CreateLogger("SlicerUpload").LogInformation("Slicer upload {FileName} (print={Print})", job.FileName, print);
+    return Results.Json(new
+    {
+        done = true,
+        files = new { local = new { name = job.FileName, origin = "local" } },
+    }, statusCode: StatusCodes.Status201Created);
+});
 
 app.Run();
 

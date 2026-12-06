@@ -6,6 +6,7 @@ namespace KobraLanMonitor;
 [JsonConverter(typeof(JsonStringEnumConverter<QueueJobStatus>))]
 public enum QueueJobStatus
 {
+    Held,       // in the queue but never started automatically until released (slicer "Upload")
     Queued,     // waiting for its turn
     Uploading,  // being sent to the printer's storage
     Starting,   // start command sent, waiting for the printer to report a busy state
@@ -126,6 +127,15 @@ public class PrintQueue
     {
         if (!printer.Connected || PrinterStates.IsBusy(printer.State)) return false;
         _plateClear.Add(printerId);
+        return true;
+    }
+
+    /// <summary>Moves a held job into line. Returns false if it isn't held.</summary>
+    public bool Release(string jobId)
+    {
+        var job = Find(jobId);
+        if (job is not { Status: QueueJobStatus.Held }) return false;
+        job.Status = QueueJobStatus.Queued;
         return true;
     }
 

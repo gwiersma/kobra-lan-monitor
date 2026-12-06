@@ -209,3 +209,56 @@ public class PrintQueueTests
         }
     }
 }
+
+public class HeldJobTests
+{
+    private const string Printer = "p1";
+    private static readonly DateTimeOffset T0 = new(2026, 12, 6, 12, 0, 0, TimeSpan.Zero);
+    private static readonly PrinterObservation Idle = new(true, "free", true);
+
+    [Fact]
+    public void Held_job_never_starts_even_with_clear_plate()
+    {
+        var q = new PrintQueue([new QueueJob { Id = "h", PrinterId = Printer, FileName = "h.gcode", Status = QueueJobStatus.Held }]);
+        q.ConfirmPlateClear(Printer, Idle);
+
+        Assert.Null(q.Observe(Printer, Idle, T0, out _));
+        Assert.True(q.IsPlateClear(Printer));
+    }
+
+    [Fact]
+    public void Released_job_starts_with_clear_plate()
+    {
+        var q = new PrintQueue([new QueueJob { Id = "h", PrinterId = Printer, FileName = "h.gcode", Status = QueueJobStatus.Held }]);
+        q.ConfirmPlateClear(Printer, Idle);
+
+        Assert.True(q.Release("h"));
+        Assert.False(q.Release("h")); // no longer held
+
+        Assert.Equal("h", q.Observe(Printer, Idle, T0, out _)!.Id);
+    }
+
+    [Fact]
+    public void Held_job_can_be_removed()
+    {
+        var q = new PrintQueue([new QueueJob { Id = "h", PrinterId = Printer, FileName = "h.gcode", Status = QueueJobStatus.Held }]);
+        Assert.Equal(PrintQueue.RemoveResult.Removed, q.Remove("h"));
+    }
+}
+
+public class ApiKeyTests
+{
+    [Fact]
+    public void Generated_key_verifies_against_its_hash_only()
+    {
+        var key = ApiKeys.Generate();
+        var hash = ApiKeys.Hash(key);
+
+        Assert.Equal(64, key.Length);
+        Assert.True(ApiKeys.Verify(key, hash));
+        Assert.False(ApiKeys.Verify(ApiKeys.Generate(), hash));
+        Assert.False(ApiKeys.Verify(key, null));
+        Assert.False(ApiKeys.Verify("", hash));
+        Assert.False(ApiKeys.Verify(null, hash));
+    }
+}
