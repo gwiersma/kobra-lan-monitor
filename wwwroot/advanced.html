@@ -157,6 +157,15 @@
   }
   input[type=number] { width: 60px; }
   input[type=text] { width: 150px; }
+  .auth-form label { display: block; font-size: 0.85rem; color: var(--muted); margin: 10px 0 0; }
+  .auth-form label input[type=text], .auth-form label input[type=password], .auth-form label input[type=number], .auth-form select {
+    display: block; width: 100%; margin-top: 4px; min-height: 40px; padding: 6px 10px; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit; box-sizing: border-box;
+  }
+  .auth-form label.check { display: flex; gap: 8px; align-items: center; color: var(--text); }
+  .auth-form code { word-break: break-all; }
+  .auth-form .auth-warn { color: #b45309; }
+  button.apply-btn.secondary-btn { background: transparent; color: var(--text); border: 1px solid var(--border); }
   button.apply-btn {
     background: var(--accent); border: none; color: white; font-weight: 600;
     padding: 7px 14px; border-radius: 6px; cursor: pointer; font-size: 0.82rem; white-space: nowrap;
@@ -290,6 +299,51 @@
   <div class="badge-legend-item">
     <span class="confidence guess">guess</span>
     <span class="legend-text">A best-effort naming guess with no literal match in the firmware at all.</span>
+  </div>
+</div>
+
+<div class="section-header">
+  <h2>Settings</h2>
+</div>
+<div class="grid">
+  <div class="card" id="login-settings">
+    <h2>Login &amp; security</h2>
+    <div class="feature">
+      <div class="feature-line" id="authCurrent">Loading…</div>
+      <div class="auth-form">
+        <label>How people log in
+          <select id="authMode" onchange="renderAuthForm()">
+            <option value="local">Username and password (login form)</option>
+            <option value="basic">HTTP Basic auth (browser asks)</option>
+            <option value="oidc">Single sign-on (OIDC)</option>
+            <option value="none">No login</option>
+          </select>
+        </label>
+        <div id="authLocalFields">
+          <label>Username <input type="text" id="authUsername" autocomplete="username"></label>
+          <label>New password <input type="password" id="authPassword" autocomplete="new-password" placeholder="leave empty to keep"></label>
+        </div>
+        <div id="authOidcFields">
+          <label>Issuer / authority URL <input type="text" id="oidcAuthority" placeholder="https://auth.example.com/application/o/kobra/"></label>
+          <label>Client ID <input type="text" id="oidcClientId"></label>
+          <label>Client secret <input type="password" id="oidcClientSecret" autocomplete="off"></label>
+          <label>Scopes <input type="text" id="oidcScopes"></label>
+          <label>Required claim (optional) <input type="text" id="oidcRequiredClaim" placeholder="groups=kobra"></label>
+          <label>Name on the login button <input type="text" id="oidcDisplayName"></label>
+          <label>Session length (hours) <input type="number" id="oidcSessionHours" min="1" max="2160"></label>
+          <label class="check"><input type="checkbox" id="oidcAllowLocal"> Keep the username/password form as a fallback</label>
+          <div class="feature-line">Redirect URI to register at your provider: <code id="oidcRedirect"></code></div>
+        </div>
+        <label>Public URL behind a reverse proxy (optional) <input type="text" id="authPublicUrl" placeholder="https://kobra.example.com"></label>
+        <div class="feature-line auth-warn" id="authNoneWarn">Without a login, anyone who can reach this address can control your printer. Only use this on a trusted network or behind a proxy that does its own login.</div>
+        <div class="feature-line" id="authEnvNote" hidden></div>
+        <div class="feature-controls">
+          <button class="apply-btn" onclick="saveAuth()">Save</button>
+          <form method="post" action="/logout" id="logoutForm" hidden style="margin:0"><button class="apply-btn secondary-btn" type="submit">Log out</button></form>
+        </div>
+        <div class="control-status" id="authStatus"></div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -921,5 +975,80 @@ async function switchPrinter(id) {
 
 loadPrinters();
 </script>
+<script>
+let authSettings = null;
+async function loadAuth() {
+  const res = await fetch('/api/settings/auth', { cache: 'no-store' });
+  if (!res.ok) return;
+  authSettings = await res.json();
+  const a = authSettings, o = a.oidc;
+  document.getElementById('authMode').value = a.mode;
+  document.getElementById('authUsername').value = a.localUsername || '';
+  document.getElementById('oidcAuthority').value = o.authority || '';
+  document.getElementById('oidcClientId').value = o.clientId || '';
+  document.getElementById('oidcClientSecret').placeholder = o.hasClientSecret ? 'set (leave empty to keep)' : '';
+  document.getElementById('oidcScopes').value = o.scopes || '';
+  document.getElementById('oidcRequiredClaim').value = o.requiredClaim || '';
+  document.getElementById('oidcDisplayName').value = o.displayName || '';
+  document.getElementById('oidcSessionHours').value = o.sessionHours;
+  document.getElementById('oidcAllowLocal').checked = o.allowLocalLogin;
+  document.getElementById('authPublicUrl').value = a.publicUrl || '';
+  const names = { local: 'username and password', basic: 'HTTP Basic auth', oidc: 'single sign-on (OIDC)', none: 'no login' };
+  document.getElementById('authCurrent').textContent = 'Active: ' + names[a.mode] + (a.forcedLocal ? ' (forced by Auth__ForceLocal)' : '') + '.';
+  const env = document.getElementById('authEnvNote');
+  env.hidden = a.fromEnvironment.length === 0;
+  env.textContent = 'Set by environment variables (these win over what you save here): ' + a.fromEnvironment.map(k => 'Auth__' + k.replace(':', '__')).join(', ');
+  const envFields = { 'Mode': 'authMode', 'PublicUrl': 'authPublicUrl', 'Oidc:Authority': 'oidcAuthority', 'Oidc:ClientId': 'oidcClientId',
+    'Oidc:ClientSecret': 'oidcClientSecret', 'Oidc:Scopes': 'oidcScopes', 'Oidc:RequiredClaim': 'oidcRequiredClaim',
+    'Oidc:DisplayName': 'oidcDisplayName', 'Oidc:SessionHours': 'oidcSessionHours', 'Oidc:AllowLocalLogin': 'oidcAllowLocal' };
+  for (const [k, id] of Object.entries(envFields)) document.getElementById(id).disabled = a.fromEnvironment.includes(k) || (k === 'Mode' && a.forcedLocal);
+  renderAuthForm();
+}
+function renderAuthForm() {
+  const mode = document.getElementById('authMode').value;
+  document.getElementById('authLocalFields').hidden = mode === 'none';
+  document.getElementById('authOidcFields').hidden = mode !== 'oidc';
+  document.getElementById('authNoneWarn').hidden = mode !== 'none';
+  document.getElementById('oidcRedirect').textContent = (document.getElementById('authPublicUrl').value.replace(/\/$/, '') || location.origin) + '/signin-oidc';
+}
+async function saveAuth() {
+  const mode = document.getElementById('authMode').value;
+  const status = document.getElementById('authStatus');
+  if (mode === 'none' && !confirm('Turn the login off? Anyone who can reach this address can then control your printer.')) return;
+  if (mode === 'oidc' && !document.getElementById('oidcAllowLocal').checked
+      && !confirm('Turn the username/password form off? If single sign-on breaks, you need the Auth__ForceLocal=true environment variable to get back in.')) return;
+  const body = {
+    mode,
+    publicUrl: document.getElementById('authPublicUrl').value,
+    username: document.getElementById('authUsername').value,
+    password: document.getElementById('authPassword').value,
+    oidc: {
+      authority: document.getElementById('oidcAuthority').value,
+      clientId: document.getElementById('oidcClientId').value,
+      clientSecret: document.getElementById('oidcClientSecret').value,
+      scopes: document.getElementById('oidcScopes').value,
+      requiredClaim: document.getElementById('oidcRequiredClaim').value,
+      displayName: document.getElementById('oidcDisplayName').value,
+      allowLocalLogin: document.getElementById('oidcAllowLocal').checked,
+      sessionHours: parseInt(document.getElementById('oidcSessionHours').value, 10) || null,
+    },
+  };
+  status.textContent = 'Saving…';
+  const res = await fetch('/api/settings/auth', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) { status.textContent = out.error || 'Could not save.'; return; }
+  status.textContent = 'Saved. Active: ' + out.mode + '.';
+  document.getElementById('authPassword').value = '';
+  document.getElementById('oidcClientSecret').value = '';
+  // A mode change can end the current session; reload so the gate decides.
+  if (out.mode !== authSettings.mode) setTimeout(() => location.reload(), 800); else loadAuth();
+}
+fetch('/api/auth/info', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(i => {
+  if (i?.canLogout) document.getElementById('logoutForm').hidden = false;
+});
+document.getElementById('authPublicUrl').addEventListener('input', renderAuthForm);
+loadAuth();
+</script>
+<script src="/auth.js"></script>
 </body>
 </html>

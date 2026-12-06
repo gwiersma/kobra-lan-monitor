@@ -33,45 +33,135 @@ public static class Pages
             background: var(--accent); color: white; font-weight: 600; font-size: 0.95rem; cursor: pointer;
           }
           .error { color: var(--bad); font-size: 0.85rem; margin-top: 12px; }
+          .hint { display: block; color: var(--muted); font-size: 0.8rem; margin: 8px 0 0; }
+          .hint code { word-break: break-all; }
+          label.choice { display: flex; gap: 10px; align-items: flex-start; color: var(--text); font-size: 0.9rem; margin: 8px 0; cursor: pointer; }
+          label.choice input { width: auto; min-height: 0; margin-top: 3px; }
+          label.choice small { color: var(--muted); }
+          button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--border); }
+          .or { text-align: center; color: var(--muted); font-size: 0.8rem; margin: 16px 0 -8px; }
+          [hidden] { display: none !important; }
         </style>
         """;
 
-    public static string Setup(string? error = null) => $$"""
+    private static string Enc(string? s) => System.Net.WebUtility.HtmlEncode(s ?? "");
+
+    private static string ErrorBlock(string? error) =>
+        error != null ? $"<div class=\"error\">{Enc(error)}</div>" : "";
+
+    /// <summary>One-time setup: printer + how people log in. Fields depend on the chosen mode.</summary>
+    public static string Setup(EffectiveAuth auth, string? error = null)
+    {
+        var modeFixed = auth.FromEnvironment.Contains("Mode") || auth.ForcedLocal;
+        string Radio(AuthMode m, string title, string text) => $$"""
+            <label class="choice"><input type="radio" name="authMode" value="{{m.ToString().ToLowerInvariant()}}" {{(auth.Mode == m ? "checked" : "")}} {{(modeFixed && auth.Mode != m ? "disabled" : "")}}>
+              <span><b>{{title}}</b><br><small>{{text}}</small></span></label>
+            """;
+        var oidcFromEnv = auth.OidcConfigured && auth.FromEnvironment.Contains("Oidc:Authority");
+        return $$"""
         <!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
         <title>Set up Kobra LAN Monitor</title>{{Style}}</head>
         <body>
           <div class="card">
             <h1>Set up Kobra LAN Monitor</h1>
-            <p class="sub">One-time setup. Enter your printer's IP and choose a login for this dashboard.</p>
+            <p class="sub">One-time setup. Enter your printer's IP and choose how you log in to this dashboard.</p>
             <form method="post" action="/setup">
               <label>Printer IP address</label>
               <input name="printerHost" placeholder="192.168.1.50" required>
-              <label>Choose a username</label>
-              <input name="username" required>
-              <label>Choose a password</label>
-              <input name="password" type="password" required>
+
+              <label>Login{{(modeFixed ? " (set by environment variable)" : "")}}</label>
+              {{Radio(AuthMode.Local, "Username and password", "A login form. The default.")}}
+              {{Radio(AuthMode.Basic, "HTTP Basic auth", "The browser asks for the username and password.")}}
+              {{Radio(AuthMode.Oidc, "Single sign-on (OIDC)", "Authentik, Keycloak, Authelia, Zitadel, Google…")}}
+              {{Radio(AuthMode.None, "No login", "Only on a trusted network, or behind a proxy that does its own login.")}}
+
+              <div id="local">
+                <label>Choose a username</label>
+                <input name="username" autocomplete="username">
+                <label>Choose a password</label>
+                <input name="password" type="password" autocomplete="new-password">
+                <small id="localHint" class="hint">Optional with single sign-on: a fallback login if your provider is down.</small>
+              </div>
+
+              <div id="oidc">
+                {{(oidcFromEnv ? $"<p class=\"hint\">Provider set by environment variables: {Enc(auth.Authority)}</p>" : $$"""
+                <label>Issuer / authority URL</label>
+                <input name="oidcAuthority" placeholder="https://auth.example.com/application/o/kobra/" value="{{Enc(auth.Authority)}}">
+                <label>Client ID</label>
+                <input name="oidcClientId" value="{{Enc(auth.ClientId)}}">
+                <label>Client secret</label>
+                <input name="oidcClientSecret" type="password" autocomplete="off">
+                <label>Required claim (optional)</label>
+                <input name="oidcRequiredClaim" placeholder="groups=kobra" value="{{Enc(auth.RequiredClaimValue == null ? null : auth.RequiredClaimType + "=" + auth.RequiredClaimValue)}}">
+                <label>Provider name on the login button</label>
+                <input name="oidcDisplayName" value="{{Enc(auth.DisplayName)}}">
+                <small class="hint">Redirect URI to register at your provider: <code id="redirectUri"></code></small>
+                """)}}
+              </div>
+
+              <p id="noneWarn" class="error">Anyone who can reach this address can control your printer.</p>
+
               <button type="submit">Save & Continue</button>
-              {{(error != null ? $"<div class=\"error\">{error}</div>" : "")}}
+              {{ErrorBlock(error)}}
             </form>
           </div>
+          <script>
+            const publicUrl = {{System.Text.Json.JsonSerializer.Serialize(auth.PublicUrl)}};
+            const ru = document.getElementById('redirectUri');
+            if (ru) ru.textContent = (publicUrl || location.origin) + '/signin-oidc';
+            function update() {
+              const mode = document.querySelector('input[name=authMode]:checked')?.value || 'local';
+              document.getElementById('local').hidden = mode === 'none';
+              document.getElementById('localHint').hidden = mode !== 'oidc';
+              document.getElementById('oidc').hidden = mode !== 'oidc';
+              document.getElementById('noneWarn').hidden = mode !== 'none';
+              for (const n of ['username', 'password']) document.querySelector(`input[name=${n}]`).required = mode === 'local' || mode === 'basic';
+            }
+            document.querySelectorAll('input[name=authMode]').forEach(r => r.addEventListener('change', update));
+            update();
+          </script>
         </body></html>
         """;
+    }
 
-    public static string Login(string? error = null) => $$"""
+    public static string Login(EffectiveAuth auth, string? error = null, string? notice = null)
+    {
+        var showOidc = auth.Mode == AuthMode.Oidc && auth.OidcConfigured;
+        var form = auth.LocalFormEnabled ? $$"""
+            <form method="post" action="/login">
+              <label>Username</label>
+              <input name="username" required {{(showOidc ? "" : "autofocus")}}>
+              <label>Password</label>
+              <input name="password" type="password" required>
+              <button type="submit" class="{{(showOidc ? "secondary" : "")}}">Log In</button>
+            </form>
+            """ : "";
+        return $$"""
         <!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
         <title>Log in - Kobra LAN Monitor</title>{{Style}}</head>
         <body>
           <div class="card">
             <h1>Kobra LAN Monitor</h1>
             <p class="sub">Log in to view the printer dashboard.</p>
-            <form method="post" action="/login">
-              <label>Username</label>
-              <input name="username" required autofocus>
-              <label>Password</label>
-              <input name="password" type="password" required>
-              <button type="submit">Log In</button>
-              {{(error != null ? $"<div class=\"error\">{error}</div>" : "")}}
-            </form>
+            {{(auth.ForcedLocal ? "<p class=\"hint\">Auth__ForceLocal is set: only the local login is active. Remove it once single sign-on works again.</p>" : "")}}
+            {{(notice != null ? $"<p class=\"hint\">{Enc(notice)}</p>" : "")}}
+            {{(showOidc ? $"<form method=\"get\" action=\"/login/oidc\"><button type=\"submit\">Log in with {Enc(auth.DisplayName)}</button></form>" : "")}}
+            {{(showOidc && auth.LocalFormEnabled ? "<div class=\"or\">or</div>" : "")}}
+            {{form}}
+            {{ErrorBlock(error)}}
+          </div>
+        </body></html>
+        """;
+    }
+
+    public static string AccessDenied(string? user) => $$"""
+        <!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>No access - Kobra LAN Monitor</title>{{Style}}</head>
+        <body>
+          <div class="card">
+            <h1>No access</h1>
+            <p class="sub">{{(user != null ? $"You are logged in as <b>{Enc(user)}</b>, but that" : "That")}} account isn't allowed to use this dashboard. Ask the admin to add you to the right group.</p>
+            <form method="get" action="/login"><button type="submit">Back to login</button></form>
           </div>
         </body></html>
         """;

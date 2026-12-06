@@ -420,7 +420,7 @@ const setPaused = paused => postJson(paused ? '/api/queue/pause' : '/api/queue/r
 async function refresh() {
   try {
     const res = await fetch('/api/queue');
-    if (res.redirected) { location.href = res.url; return; }
+    if (res.redirected || res.status === 401) { location.href = '/login'; return; }
     if (res.ok) render(await res.json());
   } catch (e) { /* keep last view; next poll retries */ }
 }
@@ -560,5 +560,6 @@ async function confirmPlate() {
 refresh();
 setInterval(refresh, 3000);
 </script>
+<script src="/auth.js"></script>
 </body>
 </html>

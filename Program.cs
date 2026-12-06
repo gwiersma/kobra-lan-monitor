@@ -22,14 +22,8 @@ const long MaxUploadBytes = 2L * 1024 * 1024 * 1024;
 builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = MaxUploadBytes);
 builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o => o.MultipartBodyLengthLimit = MaxUploadBytes);
 
-builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
-    .AddCookie(options =>
-    {
-        options.Cookie.Name = "KobraLanMonitorAuth";
-        options.ExpireTimeSpan = TimeSpan.FromDays(30);
-        options.SlidingExpiration = true;
-        options.LoginPath = "/login";
-    });
+builder.Services.AddHttpClient();
+builder.AddKobraAuth();
 
 var app = builder.Build();
 
@@ -37,103 +31,15 @@ var app = builder.Build();
 // cookie; see ApiAuth for which credential each path takes.
 app.Use((context, next) => ApiAuth.Middleware(context, () => next(context), appSettings));
 
-app.Use(async (context, next) =>
-{
-    if (context.Items.ContainsKey(ApiAuth.AuthenticatedItem))
-    {
-        await next();
-        return;
-    }
-
-    var path = context.Request.Path;
-    // /healthz is public so container/Kubernetes health probes work before and after setup.
-    var isPublicPath = path.StartsWithSegments("/setup") || path.StartsWithSegments("/login")
-        || path.StartsWithSegments("/healthz");
-
-    if (!appSettings.IsConfigured)
-    {
-        if (!isPublicPath)
-        {
-            context.Response.Redirect("/setup");
-            return;
-        }
-    }
-    else if (!isPublicPath)
-    {
-        var authResult = await context.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-        if (!authResult.Succeeded)
-        {
-            context.Response.Redirect("/login");
-            return;
-        }
-    }
-
-    await next();
-});
+// Browser login (local form, HTTP Basic, OIDC or none), see AuthSetup / AuthGate.
+app.UseKobraAuth();
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" }));
 
-app.MapGet("/setup", () =>
-{
-    if (appSettings.IsConfigured) return Results.Redirect("/login");
-    return Results.Content(Pages.Setup(), "text/html");
-});
-
-app.MapPost("/setup", async (HttpContext ctx) =>
-{
-    if (appSettings.IsConfigured) return Results.Redirect("/login");
-
-    var form = await ctx.Request.ReadFormAsync();
-    var printerHost = form["printerHost"].ToString().Trim();
-    var username = form["username"].ToString().Trim();
-    var password = form["password"].ToString();
-
-    if (string.IsNullOrEmpty(printerHost) || string.IsNullOrEmpty(username) || string.IsNullOrEmpty(password))
-    {
-        return Results.Content(Pages.Setup("All fields are required."), "text/html");
-    }
-
-    var id = Guid.NewGuid().ToString("N");
-    appSettings.Printers.Add(new PrinterProfile(id, "Printer 1", printerHost));
-    appSettings.ActivePrinterId = id;
-    appSettings.AuthUsername = username;
-    appSettings.AuthPasswordHash = PasswordHasher.Hash(password);
-    appSettings.Save();
-
-    await SignInAsync(ctx, username);
-    return Results.Redirect("/");
-});
-
-app.MapGet("/login", () =>
-{
-    if (!appSettings.IsConfigured) return Results.Redirect("/setup");
-    return Results.Content(Pages.Login(), "text/html");
-});
-
-app.MapPost("/login", async (HttpContext ctx) =>
-{
-    var form = await ctx.Request.ReadFormAsync();
-    var username = form["username"].ToString();
-    var password = form["password"].ToString();
-
-    if (username != appSettings.AuthUsername || appSettings.AuthPasswordHash == null
-        || !PasswordHasher.Verify(password, appSettings.AuthPasswordHash))
-    {
-        return Results.Content(Pages.Login("Incorrect username or password."), "text/html");
-    }
-
-    await SignInAsync(ctx, username);
-    return Results.Redirect("/");
-});
-
-app.MapPost("/logout", async (HttpContext ctx) =>
-{
-    await ctx.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-    return Results.Redirect("/login");
-});
+app.MapKobraAuthEndpoints();
 
 // Multi-printer support (14/09/2026): most people have exactly one Anycubic printer, but plenty
 // have more (an ACE-equipped machine alongside an older one, or just more than one on the same
@@ -711,12 +617,6 @@ app.MapPost("/api/files/local", async (HttpRequest req, PrintQueueService queue,
 
 app.Run();
 
-static async Task SignInAsync(HttpContext ctx, string username)
-{
-    var claims = new[] { new Claim(ClaimTypes.Name, username) };
-    var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
-    await ctx.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity));
-}
 
 record AddPrinterRequest(
     string Name,
