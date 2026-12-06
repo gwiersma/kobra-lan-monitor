@@ -1,0 +1,143 @@
+using System.Text.Json;
+using KobraLanMonitor;
+using Microsoft.Extensions.Configuration;
+using Xunit;
+
+namespace KobraLanMonitor.Tests;
+
+public class HaDiscoveryTests
+{
+    private static readonly HomeAssistantSettings S = new();
+    private static readonly PrinterProfile Printer = new("abc123", "Kobra 3 Max", "192.0.2.10");
+
+    private static Dictionary<string, JsonElement> Configs() =>
+        HaDiscovery.Configs(S, Printer, "2.4.0").ToDictionary(c => c.Topic, c => JsonDocument.Parse(c.Payload).RootElement);
+
+    [Fact]
+    public void One_device_with_all_listed_entities()
+    {
+        var configs = Configs();
+        foreach (var topic in new[]
+        {
+            "homeassistant/sensor/kobra_abc123/state/config", "homeassistant/sensor/kobra_abc123/progress/config",
+            "homeassistant/sensor/kobra_abc123/layer/config", "homeassistant/sensor/kobra_abc123/remaining/config",
+            "homeassistant/sensor/kobra_abc123/elapsed/config", "homeassistant/sensor/kobra_abc123/file/config",
+            "homeassistant/sensor/kobra_abc123/nozzle_temp/config", "homeassistant/sensor/kobra_abc123/bed_target/config",
+            "homeassistant/sensor/kobra_abc123/fan/config", "homeassistant/sensor/kobra_abc123/queue_waiting/config",
+            "homeassistant/sensor/kobra_abc123/queue_next/config", "homeassistant/binary_sensor/kobra_abc123/connected/config",
+            "homeassistant/binary_sensor/kobra_abc123/printing/config", "homeassistant/binary_sensor/kobra_abc123/queue_paused/config",
+            "homeassistant/binary_sensor/kobra_abc123/plate_clear/config", "homeassistant/button/kobra_abc123/pause/config",
+            "homeassistant/button/kobra_abc123/resume/config", "homeassistant/button/kobra_abc123/stop/config",
+            "homeassistant/button/kobra_abc123/plate_cleared/config", "homeassistant/switch/kobra_abc123/light/config",
+        })
+            Assert.True(configs.ContainsKey(topic), topic);
+
+        var ids = configs.Values.Select(c => c.GetProperty("device").GetProperty("identifiers")[0].GetString()).Distinct();
+        Assert.Equal(["kobra_abc123"], ids);
+        var device = configs.Values.First().GetProperty("device");
+        Assert.Equal("Kobra 3 Max", device.GetProperty("name").GetString());
+        Assert.Equal("2.4.0", device.GetProperty("sw_version").GetString());
+        Assert.Equal(configs.Count, configs.Values.Select(c => c.GetProperty("unique_id").GetString()).Distinct().Count());
+    }
+
+    [Fact]
+    public void Sensors_read_the_state_topic_and_buttons_write_commands()
+    {
+        var c = Configs();
+        var progress = c["homeassistant/sensor/kobra_abc123/progress/config"];
+        Assert.Equal("kobra_lan_monitor/abc123/state", progress.GetProperty("state_topic").GetString());
+        Assert.Equal("{{ value_json.progress }}", progress.GetProperty("value_template").GetString());
+        Assert.Equal("%", progress.GetProperty("unit_of_measurement").GetString());
+
+        var stop = c["homeassistant/button/kobra_abc123/stop/config"];
+        Assert.Equal("kobra_lan_monitor/abc123/cmd/stop", stop.GetProperty("command_topic").GetString());
+        Assert.False(stop.TryGetProperty("state_topic", out _));
+
+        var light = c["homeassistant/switch/kobra_abc123/light/config"];
+        Assert.Equal("kobra_lan_monitor/abc123/cmd/light", light.GetProperty("command_topic").GetString());
+        Assert.Equal("kobra_lan_monitor/abc123/state", light.GetProperty("state_topic").GetString());
+    }
+
+    [Fact]
+    public void Printer_entities_depend_on_printer_availability_queue_entities_only_on_the_app()
+    {
+        static string[] Topics(JsonElement c) => c.GetProperty("availability").EnumerateArray().Select(a => a.GetProperty("topic").GetString()!).ToArray();
+        var c = Configs();
+        Assert.Equal(["kobra_lan_monitor/status", "kobra_lan_monitor/abc123/availability"], Topics(c["homeassistant/sensor/kobra_abc123/nozzle_temp/config"]));
+        Assert.Equal(["kobra_lan_monitor/status"], Topics(c["homeassistant/sensor/kobra_abc123/queue_waiting/config"]));
+        Assert.Equal(["kobra_lan_monitor/status"], Topics(c["homeassistant/binary_sensor/kobra_abc123/connected/config"]));
+        Assert.All(c.Values, v => Assert.Equal("all", v.GetProperty("availability_mode").GetString()));
+    }
+
+    [Fact]
+    public void Templates_render_against_the_api_status_shape()
+    {
+        // The state payload is ApiV1.StatusResponse with web (camelCase) naming; every
+        // value_json.<name> the configs use must exist in it.
+        var status = ApiV1.BuildStatus(new PrinterState().Snapshot(),
+            new QueueView("abc123", "Kobra", false, null, false, false, false, false, []));
+        var json = JsonSerializer.Serialize(status, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var root = JsonDocument.Parse(json).RootElement;
+        foreach (var c in Configs().Values.Where(c => c.TryGetProperty("value_template", out _)))
+        {
+            var template = c.GetProperty("value_template").GetString()!;
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(template, @"value_json\.([A-Za-z]+)(?:\.([A-Za-z]+))?"))
+            {
+                Assert.True(root.TryGetProperty(m.Groups[1].Value, out var v), template);
+                if (m.Groups[2].Success) Assert.True(v.TryGetProperty(m.Groups[2].Value, out _), template);
+            }
+        }
+    }
+
+    [Fact]
+    public void Custom_prefixes_are_used()
+    {
+        var s = new HomeAssistantSettings { DiscoveryPrefix = "ha", BaseTopic = "kobra" };
+        var (topic, payload) = HaDiscovery.Configs(s, Printer, null).First();
+        Assert.StartsWith("ha/", topic);
+        Assert.Contains("\"kobra/status\"", payload);
+        Assert.DoesNotContain("sw_version", payload);
+    }
+
+    [Theory]
+    [InlineData("kobra_lan_monitor/abc123/cmd/pause", "PRESS", HaDiscovery.CommandKind.Pause)]
+    [InlineData("kobra_lan_monitor/abc123/cmd/resume", "PRESS", HaDiscovery.CommandKind.Resume)]
+    [InlineData("kobra_lan_monitor/abc123/cmd/stop", "PRESS", HaDiscovery.CommandKind.Stop)]
+    [InlineData("kobra_lan_monitor/abc123/cmd/plate_cleared", "PRESS", HaDiscovery.CommandKind.PlateCleared)]
+    [InlineData("kobra_lan_monitor/abc123/cmd/light", "ON", HaDiscovery.CommandKind.LightOn)]
+    [InlineData("kobra_lan_monitor/abc123/cmd/light", "off", HaDiscovery.CommandKind.LightOff)]
+    [InlineData("kobra_lan_monitor/abc123/cmd/light", "toggle", HaDiscovery.CommandKind.None)]
+    [InlineData("kobra_lan_monitor/abc123/cmd/format_disk", "PRESS", HaDiscovery.CommandKind.None)]
+    [InlineData("kobra_lan_monitor/abc123/state", "{}", HaDiscovery.CommandKind.None)]
+    [InlineData("other/abc123/cmd/stop", "PRESS", HaDiscovery.CommandKind.None)]
+    [InlineData("kobra_lan_monitor/abc123/cmd/stop/extra", "PRESS", HaDiscovery.CommandKind.None)]
+    public void Parses_commands(string topic, string payload, HaDiscovery.CommandKind kind)
+    {
+        var (printerId, parsed) = HaDiscovery.ParseCommand(S, topic, payload);
+        Assert.Equal(kind, parsed);
+        if (kind != HaDiscovery.CommandKind.None) Assert.Equal("abc123", printerId);
+    }
+
+    [Fact]
+    public void Removing_a_printer_clears_every_config_topic() =>
+        Assert.Equal(HaDiscovery.Configs(S, Printer, null).Select(c => c.Topic), HaDiscovery.ConfigTopics(S, "abc123"));
+
+    [Fact]
+    public void Environment_overrides_settings_and_integration_is_off_by_default()
+    {
+        var (off, _) = HomeAssistantSettings.Resolve(new HomeAssistantSettings(), new ConfigurationBuilder().Build());
+        Assert.False(off.Enabled);
+
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["HomeAssistant:Enabled"] = "true", ["HomeAssistant:Host"] = "mqtt.lan", ["HomeAssistant:Port"] = "8883", ["HomeAssistant:Password"] = "pw",
+        }).Build();
+        var (s, env) = HomeAssistantSettings.Resolve(new HomeAssistantSettings { Host = "saved", Username = "u" }, config);
+        Assert.True(s.Enabled);
+        Assert.Equal("mqtt.lan", s.Host);
+        Assert.Equal(8883, s.Port);
+        Assert.Equal("u", s.Username);
+        Assert.Equal("pw", s.Password);
+        Assert.Equal(["Enabled", "Host", "Password", "Port"], env.Order());
+    }
+}

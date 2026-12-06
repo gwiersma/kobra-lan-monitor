@@ -117,9 +117,66 @@ auth:
 
 Behind a reverse proxy, either set `Auth__PublicUrl`, or let the proxy's `X-Forwarded-*` headers through with `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` (only when the app is reachable through the proxy alone).
 
+## Home Assistant (MQTT Discovery)
+
+The easiest way: the app publishes the printer and queue to your MQTT broker, and Home Assistant creates the device and entities by itself. No custom component or YAML needed.
+
+1. In Home Assistant, install the **Mosquitto broker** add-on (or use any broker) and the **MQTT** integration. Create a broker user for this app.
+2. In the dashboard, open **Advanced → Home Assistant (MQTT)**: tick *Enabled*, fill in the broker host (e.g. `homeassistant.local`), port `1883`, and the username and password. Save. The card shows "Connected to the broker" or the error.
+3. A device named after your printer appears under *Settings → Devices & services → MQTT*.
+
+Entities, per printer profile (only the active printer gets live updates):
+
+| Type | Entities |
+|---|---|
+| Sensors | Status, Progress, Current layer, Total layers, Time remaining, Time elapsed, File, Nozzle temperature/target, Bed temperature/target, Fan speed, Queue waiting, Next in queue |
+| Binary sensors | Printer connected, Printing, Queue paused, Plate clear, Plate needs clearing |
+| Buttons | Pause print, Resume print, Stop print (same as EMERGENCY STOP), Plate is clear |
+| Switch | Light |
+
+Notes:
+- **Availability:** printer entities go *unavailable* when the printer is offline, and everything does when the app stops (MQTT last will).
+- **Publishing:** state is published only when something changes, and retained.
+- **Plate is clear:** the button follows the same rules as in the web UI; it's refused while the printer is busy or offline.
+- **Broker problems:** a wrong or unreachable broker never blocks the app. It retries with backoff (5 s up to 5 min).
+
+Docker/Helm: `HomeAssistant__Enabled=true`, `HomeAssistant__Host`, `HomeAssistant__Port`, `HomeAssistant__Username`, `HomeAssistant__Password`, `HomeAssistant__UseTls`, `HomeAssistant__DiscoveryPrefix` (default `homeassistant`), `HomeAssistant__BaseTopic` (default `kobra_lan_monitor`). Environment variables win over the settings page. In Helm, put the plain values under `env:` and the password in `extraEnv` from a Secret.
+
+**Camera:** add an *MJPEG IP Camera* with the MJPEG URL `http://<kobra address>:8899/api/stream.mjpg?token=<API token>` (token from the Queue page; see below).
+
+**Example automation:** a notification when the plate has to be cleared for the next job.
+
+```yaml
+automation:
+  - alias: Kobra – clear the plate
+    trigger:
+      - platform: state
+        entity_id: binary_sensor.printer_1_plate_needs_clearing
+        to: "on"
+    action:
+      - service: notify.mobile_app_my_phone
+        data:
+          title: Print finished
+          message: "Clear the build plate: {{ states('sensor.printer_1_next_in_queue') }} is next."
+          data:
+            actions:
+              - action: KOBRA_PLATE_CLEAR
+                title: Plate is clear
+  - alias: Kobra – plate cleared from the notification
+    trigger:
+      - platform: event
+        event_type: mobile_app_notification_action
+        event_data: { action: KOBRA_PLATE_CLEAR }
+    action:
+      - service: button.press
+        target: { entity_id: button.printer_1_plate_is_clear }
+```
+
+(Entity IDs follow your printer's name; `printer_1` is the default name.)
+
 ## Home Assistant / REST API
 
-Generate an API token on the **Queue** page (card "Home Assistant / API"). The token is separate from the slicer key: the slicer key can only upload, this one can control the printer. Every call needs `Authorization: Bearer <token>` (or `X-Api-Key: <token>`).
+If you'd rather not use MQTT, or for scripts: generate an API token on the **Queue** page (card "Home Assistant / API"). The token is separate from the slicer key: the slicer key can only upload, this one can control the printer. Every call needs `Authorization: Bearer <token>` (or `X-Api-Key: <token>`).
 
 | Method | Path | What it does |
 |---|---|---|

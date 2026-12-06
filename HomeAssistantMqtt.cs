@@ -1,0 +1,411 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using MQTTnet;
+using MQTTnet.Protocol;
+
+namespace KobraLanMonitor;
+
+/// <summary>Connection to the user's own MQTT broker (e.g. Home Assistant's Mosquitto add-on).
+/// This is a second MQTT connection, separate from the mTLS one to the printer.</summary>
+public class HomeAssistantSettings
+{
+    public bool Enabled { get; set; }
+    public string? Host { get; set; }
+    public int Port { get; set; } = 1883;
+    public string? Username { get; set; }
+    public string? Password { get; set; }
+    public bool UseTls { get; set; }
+    public string DiscoveryPrefix { get; set; } = "homeassistant";
+    public string BaseTopic { get; set; } = "kobra_lan_monitor";
+
+    /// <summary>The saved settings with HomeAssistant__* environment variables on top.</summary>
+    public static (HomeAssistantSettings Settings, IReadOnlySet<string> FromEnvironment) Resolve(HomeAssistantSettings saved, IConfiguration config)
+    {
+        var env = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string? Get(string key)
+        {
+            var v = config[$"HomeAssistant:{key}"];
+            if (string.IsNullOrWhiteSpace(v)) return null;
+            env.Add(key);
+            return v.Trim();
+        }
+        var r = new HomeAssistantSettings
+        {
+            Enabled = bool.TryParse(Get("Enabled"), out var e) ? e : saved.Enabled,
+            Host = Get("Host") ?? saved.Host,
+            Port = int.TryParse(Get("Port"), out var p) && p is > 0 and < 65536 ? p : saved.Port,
+            Username = Get("Username") ?? saved.Username,
+            Password = Get("Password") ?? saved.Password,
+            UseTls = bool.TryParse(Get("UseTls"), out var t) ? t : saved.UseTls,
+            DiscoveryPrefix = Get("DiscoveryPrefix") ?? saved.DiscoveryPrefix,
+            BaseTopic = Get("BaseTopic") ?? saved.BaseTopic,
+        };
+        return (r, env);
+    }
+}
+
+/// <summary>
+/// Builds the Home Assistant MQTT Discovery configs and handles commands. Pure: no MQTT here.
+/// Topics (base = BaseTopic, default "kobra_lan_monitor"):
+/// - {base}/status: "online"/"offline" for the app itself (retained, LWT)
+/// - {base}/{printerId}/availability: "online" while that printer is the active, connected one
+/// - {base}/{printerId}/state: JSON, the same shape as GET /api/v1/status (retained)
+/// - {base}/{printerId}/cmd/{pause|resume|stop|plate_cleared|light}: commands from HA
+/// </summary>
+public static class HaDiscovery
+{
+    public const string Online = "online";
+    public const string Offline = "offline";
+
+    public static string AppStatusTopic(HomeAssistantSettings s) => $"{s.BaseTopic}/status";
+    public static string AvailabilityTopic(HomeAssistantSettings s, string printerId) => $"{s.BaseTopic}/{printerId}/availability";
+    public static string StateTopic(HomeAssistantSettings s, string printerId) => $"{s.BaseTopic}/{printerId}/state";
+    public static string CommandTopic(HomeAssistantSettings s, string printerId, string command) => $"{s.BaseTopic}/{printerId}/cmd/{command}";
+    public static string CommandSubscription(HomeAssistantSettings s) => $"{s.BaseTopic}/+/cmd/+";
+
+    private record Entity(string Component, string Key, string Name, JsonObject Config);
+
+    private static JsonObject Sensor(string template, string? unit = null, string? deviceClass = null, string? stateClass = null, string? icon = null)
+    {
+        var o = new JsonObject { ["value_template"] = template };
+        if (unit != null) o["unit_of_measurement"] = unit;
+        if (deviceClass != null) o["device_class"] = deviceClass;
+        if (stateClass != null) o["state_class"] = stateClass;
+        if (icon != null) o["icon"] = icon;
+        return o;
+    }
+
+    private static JsonObject Binary(string template, string? deviceClass = null, string? icon = null)
+    {
+        var o = new JsonObject { ["value_template"] = "{{ 'ON' if " + template + " else 'OFF' }}" };
+        if (deviceClass != null) o["device_class"] = deviceClass;
+        if (icon != null) o["icon"] = icon;
+        return o;
+    }
+
+    private static IEnumerable<Entity> Entities()
+    {
+        // Values that can be null use "| default(none)"-style templates so HA shows "unknown".
+        yield return new("sensor", "state", "Status", Sensor("{{ value_json.state if value_json.state is not none else 'unknown' }}", icon: "mdi:printer-3d"));
+        yield return new("sensor", "progress", "Progress", Sensor("{{ value_json.progress }}", "%", stateClass: "measurement", icon: "mdi:progress-clock"));
+        yield return new("sensor", "layer", "Current layer", Sensor("{{ value_json.layer }}", icon: "mdi:layers"));
+        yield return new("sensor", "total_layers", "Total layers", Sensor("{{ value_json.totalLayers }}", icon: "mdi:layers-triple"));
+        yield return new("sensor", "remaining", "Time remaining", Sensor("{{ value_json.remainingSeconds }}", "s", "duration"));
+        yield return new("sensor", "elapsed", "Time elapsed", Sensor("{{ value_json.elapsedSeconds }}", "s", "duration"));
+        yield return new("sensor", "file", "File", Sensor("{{ value_json.fileName or '' }}", icon: "mdi:file"));
+        yield return new("sensor", "nozzle_temp", "Nozzle temperature", Sensor("{{ value_json.nozzleTemp }}", "°C", "temperature", "measurement"));
+        yield return new("sensor", "nozzle_target", "Nozzle target", Sensor("{{ value_json.nozzleTarget }}", "°C", "temperature"));
+        yield return new("sensor", "bed_temp", "Bed temperature", Sensor("{{ value_json.bedTemp }}", "°C", "temperature", "measurement"));
+        yield return new("sensor", "bed_target", "Bed target", Sensor("{{ value_json.bedTarget }}", "°C", "temperature"));
+        yield return new("sensor", "fan", "Fan speed", Sensor("{{ value_json.fanPercent }}", "%", icon: "mdi:fan"));
+        yield return new("sensor", "queue_waiting", "Queue waiting", Sensor("{{ value_json.queue.waiting }}", stateClass: "measurement", icon: "mdi:tray-full"));
+        yield return new("sensor", "queue_next", "Next in queue", Sensor("{{ value_json.queue.nextJob or '' }}", icon: "mdi:tray-arrow-up"));
+
+        // Connectivity reads the app's own view, so it stays available when the printer is offline.
+        yield return new("binary_sensor", "connected", "Printer connected", Binary("value_json.connected", "connectivity"));
+        yield return new("binary_sensor", "printing", "Printing", Binary("value_json.printing", "running"));
+        yield return new("binary_sensor", "queue_paused", "Queue paused", Binary("value_json.queue.paused", icon: "mdi:pause-circle"));
+        yield return new("binary_sensor", "plate_clear", "Plate clear", Binary("value_json.queue.plateClear", icon: "mdi:checkbox-blank-outline"));
+        yield return new("binary_sensor", "plate_needs_clearing", "Plate needs clearing", Binary("value_json.queue.waitingForPlate", "problem"));
+
+        yield return new("button", "pause", "Pause print", new JsonObject { ["icon"] = "mdi:pause" });
+        yield return new("button", "resume", "Resume print", new JsonObject { ["icon"] = "mdi:play" });
+        yield return new("button", "stop", "Stop print", new JsonObject { ["icon"] = "mdi:stop" });
+        yield return new("button", "plate_cleared", "Plate is clear", new JsonObject { ["icon"] = "mdi:check-circle" });
+
+        yield return new("switch", "light", "Light", new JsonObject
+        {
+            ["value_template"] = "{{ 'ON' if value_json.lightOn else 'OFF' }}",
+            ["icon"] = "mdi:lightbulb",
+        });
+    }
+
+    /// <summary>Keys of entities whose state only means something while the printer is connected.</summary>
+    private static readonly HashSet<string> NeedsPrinter = ["state", "progress", "layer", "total_layers", "remaining", "elapsed", "file",
+        "nozzle_temp", "nozzle_target", "bed_temp", "bed_target", "fan", "printing", "pause", "resume", "stop", "light"];
+
+    /// <summary>All discovery messages (topic, JSON payload) for one printer profile.</summary>
+    public static IEnumerable<(string Topic, string Payload)> Configs(HomeAssistantSettings s, PrinterProfile printer, string? firmware)
+    {
+        var nodeId = "kobra_" + printer.Id;
+        var device = new JsonObject
+        {
+            ["identifiers"] = new JsonArray(nodeId),
+            ["name"] = printer.Name,
+            ["manufacturer"] = "Anycubic",
+            ["model"] = "Kobra (LAN)",
+        };
+        if (firmware != null) device["sw_version"] = firmware;
+
+        foreach (var e in Entities())
+        {
+            var c = (JsonObject)e.Config.DeepClone();
+            c["name"] = e.Name;
+            c["unique_id"] = $"{nodeId}_{e.Key}";
+            c["object_id"] = $"{Slug(printer.Name)}_{e.Key}";
+            c["device"] = device.DeepClone();
+            c["origin"] = new JsonObject { ["name"] = "Kobra LAN Monitor", ["url"] = "https://github.com/gwiersma/kobra-lan-monitor" };
+
+            var availability = new JsonArray(new JsonObject { ["topic"] = AppStatusTopic(s) });
+            if (NeedsPrinter.Contains(e.Key)) availability.Add(new JsonObject { ["topic"] = AvailabilityTopic(s, printer.Id) });
+            c["availability"] = availability;
+            c["availability_mode"] = "all";
+
+            if (e.Component != "button") c["state_topic"] = StateTopic(s, printer.Id);
+            if (e.Component is "button" or "switch")
+            {
+                c["command_topic"] = CommandTopic(s, printer.Id, e.Key);
+                if (e.Component == "button") c["payload_press"] = "PRESS";
+            }
+            yield return ($"{s.DiscoveryPrefix}/{e.Component}/{nodeId}/{e.Key}/config", c.ToJsonString());
+        }
+    }
+
+    /// <summary>Empty retained configs: removes a printer's entities from HA (e.g. printer deleted).</summary>
+    public static IEnumerable<string> ConfigTopics(HomeAssistantSettings s, string printerId) =>
+        Entities().Select(e => $"{s.DiscoveryPrefix}/{e.Component}/kobra_{printerId}/{e.Key}/config");
+
+    public enum CommandKind { None, Pause, Resume, Stop, PlateCleared, LightOn, LightOff }
+
+    /// <summary>Parses a command message; the printer id must be a known profile.</summary>
+    public static (string PrinterId, CommandKind Kind) ParseCommand(HomeAssistantSettings s, string topic, string payload)
+    {
+        var prefix = s.BaseTopic + "/";
+        if (!topic.StartsWith(prefix, StringComparison.Ordinal)) return ("", CommandKind.None);
+        var parts = topic[prefix.Length..].Split('/');
+        if (parts.Length != 3 || parts[1] != "cmd") return ("", CommandKind.None);
+        var kind = parts[2] switch
+        {
+            "pause" => CommandKind.Pause,
+            "resume" => CommandKind.Resume,
+            "stop" => CommandKind.Stop,
+            "plate_cleared" => CommandKind.PlateCleared,
+            "light" => payload.Trim().ToUpperInvariant() switch { "ON" => CommandKind.LightOn, "OFF" => CommandKind.LightOff, _ => CommandKind.None },
+            _ => CommandKind.None,
+        };
+        return (parts[0], kind);
+    }
+
+    private static string Slug(string name)
+    {
+        var chars = name.ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '_').ToArray();
+        var slug = string.Join('_', new string(chars).Split('_', StringSplitOptions.RemoveEmptyEntries));
+        return slug.Length == 0 ? "kobra" : slug;
+    }
+}
+
+public record HaConnectionStatus(bool Enabled, bool Connected, string? LastError, DateTimeOffset? LastErrorAt, DateTimeOffset? ConnectedSince);
+
+/// <summary>
+/// Publishes the active printer and queue to Home Assistant over the user's broker and runs the
+/// commands HA sends back. Never blocks the rest of the app: a missing or wrong broker just means
+/// retrying with backoff (5 s up to 5 min), with the error shown on the settings page.
+/// </summary>
+public class HomeAssistantMqttService(
+    AppSettings appSettings,
+    IConfiguration config,
+    PrinterState printerState,
+    PrintQueueService queue,
+    MqttMonitorService printerMqtt,
+    ILogger<HomeAssistantMqttService> logger) : BackgroundService
+{
+    private CancellationTokenSource? _restart;
+    private volatile HaConnectionStatus _status = new(false, false, null, null, null);
+
+    public HaConnectionStatus Status => _status;
+
+    public (HomeAssistantSettings Settings, IReadOnlySet<string> FromEnvironment) Effective() =>
+        HomeAssistantSettings.Resolve(appSettings.HomeAssistant, config);
+
+    /// <summary>Reconnect with the current settings (after they were saved, or the printer list changed).</summary>
+    public void Restart() => _restart?.Cancel();
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        var backoff = TimeSpan.FromSeconds(5);
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            _restart = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+            var ct = _restart.Token;
+            var (settings, _) = Effective();
+            if (!settings.Enabled || string.IsNullOrWhiteSpace(settings.Host))
+            {
+                _status = new(settings.Enabled, false, settings.Enabled ? "No broker host set" : null, null, null);
+                await WaitAsync(Timeout.InfiniteTimeSpan, ct);
+                continue;
+            }
+
+            try
+            {
+                await RunAsync(settings, ct);
+                backoff = TimeSpan.FromSeconds(5);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                backoff = TimeSpan.FromSeconds(5); // settings changed: reconnect right away
+                _status = _status with { Connected = false };
+            }
+            catch (Exception ex)
+            {
+                _status = new(true, false, ex.Message, DateTimeOffset.UtcNow, null);
+                logger.LogWarning("Home Assistant MQTT: {Error}; retrying in {Delay}s", ex.Message, (int)backoff.TotalSeconds);
+                await WaitAsync(backoff, ct);
+                backoff = TimeSpan.FromSeconds(Math.Min(300, backoff.TotalSeconds * 2));
+            }
+        }
+    }
+
+    private static async Task WaitAsync(TimeSpan delay, CancellationToken ct)
+    {
+        try { await Task.Delay(delay, ct); } catch (OperationCanceledException) { }
+    }
+
+    private async Task RunAsync(HomeAssistantSettings s, CancellationToken ct)
+    {
+        using var client = new MqttClientFactory().CreateMqttClient();
+        var builder = new MqttClientOptionsBuilder()
+            .WithTcpServer(s.Host, s.Port)
+            .WithClientId("kobra-lan-monitor-" + Environment.MachineName.ToLowerInvariant())
+            .WithCleanSession()
+            .WithTimeout(TimeSpan.FromSeconds(10))
+            .WithKeepAlivePeriod(TimeSpan.FromSeconds(30))
+            .WithWillTopic(HaDiscovery.AppStatusTopic(s))
+            .WithWillPayload(HaDiscovery.Offline)
+            .WithWillRetain()
+            .WithWillQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce);
+        if (!string.IsNullOrEmpty(s.Username)) builder.WithCredentials(s.Username, s.Password);
+        if (s.UseTls) builder.WithTlsOptions(o => o.UseTls());
+
+        var disconnected = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        client.DisconnectedAsync += e =>
+        {
+            disconnected.TrySetResult(e.Exception?.Message ?? e.Reason.ToString());
+            return Task.CompletedTask;
+        };
+        client.ApplicationMessageReceivedAsync += e => HandleCommandAsync(s, e.ApplicationMessage.Topic, e.ApplicationMessage.ConvertPayloadToString(), ct);
+
+        var result = await client.ConnectAsync(builder.Build(), ct);
+        if (result.ResultCode != MqttClientConnectResultCode.Success)
+            throw new InvalidOperationException($"Broker refused the connection: {result.ResultCode}");
+        logger.LogInformation("Home Assistant MQTT: connected to {Host}:{Port}", s.Host, s.Port);
+        _status = new(true, true, null, null, DateTimeOffset.UtcNow);
+
+        await client.SubscribeAsync(HaDiscovery.CommandSubscription(s), MqttQualityOfServiceLevel.AtLeastOnce, ct);
+        await PublishAsync(client, HaDiscovery.AppStatusTopic(s), HaDiscovery.Online, true, ct);
+
+        string? lastConfigKey = null, lastState = null, lastAvailability = null, lastPrinterId = null;
+        var published = new HashSet<string>();
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                if (disconnected.Task.IsCompleted) throw new InvalidOperationException("Disconnected: " + disconnected.Task.Result);
+
+                // Discovery: every printer profile is a device; re-sent when profiles, names or firmware change.
+                var firmware = printerState.PrinterVersion;
+                var configKey = string.Join('|', appSettings.Printers.Select(p => p.Id + ":" + p.Name)) + "|" + firmware;
+                if (configKey != lastConfigKey)
+                {
+                    foreach (var removed in published.Except(appSettings.Printers.Select(p => p.Id)).ToList())
+                    {
+                        foreach (var topic in HaDiscovery.ConfigTopics(s, removed)) await PublishAsync(client, topic, "", true, ct);
+                        published.Remove(removed);
+                    }
+                    foreach (var p in appSettings.Printers)
+                    {
+                        var fw = p.Id == appSettings.ActivePrinterId ? firmware : null;
+                        foreach (var (topic, payload) in HaDiscovery.Configs(s, p, fw)) await PublishAsync(client, topic, payload, true, ct);
+                        published.Add(p.Id);
+                        if (p.Id != appSettings.ActivePrinterId) await PublishAsync(client, HaDiscovery.AvailabilityTopic(s, p.Id), HaDiscovery.Offline, true, ct);
+                    }
+                    lastConfigKey = configKey;
+                    lastState = null; // HA needs a state after (re)discovery
+                    lastAvailability = null;
+                }
+
+                var active = appSettings.ActivePrinter;
+                if (active != null)
+                {
+                    if (active.Id != lastPrinterId)
+                    {
+                        if (lastPrinterId != null) await PublishAsync(client, HaDiscovery.AvailabilityTopic(s, lastPrinterId), HaDiscovery.Offline, true, ct);
+                        lastPrinterId = active.Id;
+                        lastState = null;
+                        lastAvailability = null;
+                    }
+
+                    // Only publish when something changed, not every cycle.
+                    var state = JsonSerializer.Serialize(ApiV1.BuildStatus(printerState.Snapshot(), queue.View()), JsonOptions);
+                    if (state != lastState)
+                    {
+                        await PublishAsync(client, HaDiscovery.StateTopic(s, active.Id), state, true, ct);
+                        lastState = state;
+                    }
+                    var availability = printerState.ConnectionStatus == "connected" ? HaDiscovery.Online : HaDiscovery.Offline;
+                    if (availability != lastAvailability)
+                    {
+                        await PublishAsync(client, HaDiscovery.AvailabilityTopic(s, active.Id), availability, true, ct);
+                        lastAvailability = availability;
+                    }
+                }
+
+                await Task.WhenAny(Task.Delay(TimeSpan.FromSeconds(2), ct), disconnected.Task);
+            }
+        }
+        finally
+        {
+            if (client.IsConnected)
+            {
+                // A clean shutdown: say so ourselves (the LWT only fires on an unexpected drop).
+                try
+                {
+                    await PublishAsync(client, HaDiscovery.AppStatusTopic(s), HaDiscovery.Offline, true, CancellationToken.None);
+                    await client.DisconnectAsync();
+                }
+                catch (Exception) { }
+            }
+        }
+    }
+
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    private static Task PublishAsync(IMqttClient client, string topic, string payload, bool retain, CancellationToken ct) =>
+        client.PublishAsync(new MqttApplicationMessageBuilder()
+            .WithTopic(topic)
+            .WithPayload(payload)
+            .WithRetainFlag(retain)
+            .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce)
+            .Build(), ct);
+
+    private async Task HandleCommandAsync(HomeAssistantSettings s, string topic, string payload, CancellationToken ct)
+    {
+        var (printerId, kind) = HaDiscovery.ParseCommand(s, topic, payload);
+        if (kind == HaDiscovery.CommandKind.None) return;
+        // Commands only go to the printer that is actually connected right now.
+        if (printerId != appSettings.ActivePrinterId)
+        {
+            logger.LogInformation("Home Assistant: ignored {Command} for inactive printer {Printer}", kind, printerId);
+            return;
+        }
+        logger.LogInformation("Home Assistant: {Command}", kind);
+        try
+        {
+            var ok = kind switch
+            {
+                HaDiscovery.CommandKind.Pause => await printerMqtt.SendPrintCommandAsync("pause", ct),
+                HaDiscovery.CommandKind.Resume => await printerMqtt.SendPrintCommandAsync("resume", ct),
+                HaDiscovery.CommandKind.Stop => await printerMqtt.SendPrintCommandAsync("stop", ct),
+                // Same rules as the web UI: refused while the printer is busy or offline.
+                HaDiscovery.CommandKind.PlateCleared => queue.ConfirmPlateClear(),
+                HaDiscovery.CommandKind.LightOn => await printerMqtt.SendLightControlAsync(printerState.LightType ?? 1, true, 100, ct),
+                HaDiscovery.CommandKind.LightOff => await printerMqtt.SendLightControlAsync(printerState.LightType ?? 1, false, 100, ct),
+                _ => false,
+            };
+            if (!ok) logger.LogWarning("Home Assistant: {Command} was not carried out (printer busy or not connected)", kind);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Home Assistant: {Command} failed", kind);
+        }
+    }
+}

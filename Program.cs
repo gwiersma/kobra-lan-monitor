@@ -16,6 +16,8 @@ builder.Services.AddSingleton<MqttMonitorService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<MqttMonitorService>());
 builder.Services.AddSingleton<PrintQueueService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<PrintQueueService>());
+builder.Services.AddSingleton<HomeAssistantMqttService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<HomeAssistantMqttService>());
 
 // G-code files easily exceed the default 30 MB request / 128 MB multipart limits.
 const long MaxUploadBytes = 2L * 1024 * 1024 * 1024;
@@ -577,6 +579,45 @@ app.MapDelete("/api/settings/api-token", () =>
 
 ApiV1.Map(app);
 
+// --- Home Assistant over MQTT Discovery (the user's own broker) ---
+
+app.MapGet("/api/settings/home-assistant", (HomeAssistantMqttService ha) =>
+{
+    var (s, env) = ha.Effective();
+    var status = ha.Status;
+    return Results.Json(new
+    {
+        enabled = s.Enabled, host = s.Host, port = s.Port, username = s.Username,
+        hasPassword = !string.IsNullOrEmpty(s.Password), useTls = s.UseTls,
+        discoveryPrefix = s.DiscoveryPrefix, baseTopic = s.BaseTopic,
+        fromEnvironment = env.Order().ToArray(),
+        status = new { connected = status.Connected, lastError = status.LastError, lastErrorAt = status.LastErrorAt, connectedSince = status.ConnectedSince },
+    });
+});
+
+app.MapPut("/api/settings/home-assistant", (HomeAssistantRequest req, HomeAssistantMqttService ha) =>
+{
+    if (req.Enabled && string.IsNullOrWhiteSpace(req.Host)) return Results.BadRequest(new { error = "set the broker host" });
+    if (req.Port is < 1 or > 65535) return Results.BadRequest(new { error = "port must be 1-65535" });
+    static bool ValidTopic(string? t) => !string.IsNullOrWhiteSpace(t) && !t.Contains('#') && !t.Contains('+') && !t.StartsWith('/') && !t.EndsWith('/');
+    if (!ValidTopic(req.DiscoveryPrefix) || !ValidTopic(req.BaseTopic))
+        return Results.BadRequest(new { error = "topics may not be empty, contain # or +, or start/end with /" });
+
+    var s = appSettings.HomeAssistant;
+    s.Enabled = req.Enabled;
+    s.Host = req.Host?.Trim();
+    s.Port = req.Port;
+    s.Username = string.IsNullOrWhiteSpace(req.Username) ? null : req.Username.Trim();
+    if (req.ClearPassword) s.Password = null;
+    else if (!string.IsNullOrEmpty(req.Password)) s.Password = req.Password;
+    s.UseTls = req.UseTls;
+    s.DiscoveryPrefix = req.DiscoveryPrefix!.Trim();
+    s.BaseTopic = req.BaseTopic!.Trim();
+    appSettings.Save();
+    ha.Restart();
+    return Results.Ok(new { ok = true });
+});
+
 // --- OctoPrint-compatible slicer upload ---
 // The minimal subset OrcaSlicer-based slicers (incl. Anycubic Slicer Next) use with host type
 // "Octo/Klipper" (src/slic3r/Utils/OctoPrint.cpp): GET /api/version as the connection test (must
@@ -618,6 +659,8 @@ app.MapPost("/api/files/local", async (HttpRequest req, PrintQueueService queue,
 app.Run();
 
 
+record HomeAssistantRequest(bool Enabled, string? Host, int Port, string? Username, string? Password, bool ClearPassword,
+    bool UseTls, string? DiscoveryPrefix, string? BaseTopic);
 record AddPrinterRequest(
     string Name,
     string Host,
