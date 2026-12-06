@@ -29,8 +29,9 @@ Date: 06/12/2026. Host: x86-64, 8 cores, Fedora 44, Docker. Every run was limite
 - runs as a non-root user (1654).
 
 ```
-docker build -t kobra-slicer docker/slicer
-docker run --rm --network none -v "$PWD":/work kobra-slicer \
+docker build -t kobra-slicer -f docker/slicer/Dockerfile .
+docker run --rm --network none -v "$PWD":/work -w /work \
+  --entrypoint /usr/bin/AnycubicSlicerNext kobra-slicer \
   --slice 0 --arrange 1 \
   --load-settings "p/machine.json;p/process.json" --load-filaments p/filament.json \
   --outputdir out model.stl

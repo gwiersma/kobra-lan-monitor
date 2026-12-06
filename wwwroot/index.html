@@ -284,6 +284,14 @@
     background: var(--bg); color: var(--text);
   }
   .control-row input[type="range"] { flex: 1; }
+  #materialCard[hidden] { display: none; }
+  .ace-unit + .ace-unit { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 12px; }
+  .ace-unit-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .ace-unit-heading h3 { font-size: 0.9rem; margin: 0 0 6px; }
+  .drying-form { margin-top: 12px; }
+  .drying-form .control-row { flex-wrap: wrap; margin-bottom: 8px; }
+  .drying-form label { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; }
+  .drying-status { color: var(--muted); font-size: 0.85rem; }
   .toggle-btn, .apply-btn, .speed-btn {
     background: transparent; color: var(--accent); border: 1px solid var(--accent);
     border-radius: 6px; padding: 4px 10px; font-size: 0.78rem; cursor: pointer;
@@ -532,13 +540,31 @@
         <div class="card-header-row">
           <h2>Material (ACE)</h2>
         </div>
-        <div class="box-info" id="boxInfo"></div>
-        <div class="spool-grid" id="spoolGrid"></div>
-        <div class="control-row" style="margin-top: 12px;">
-          <span class="control-label">Drying</span>
-          <button class="toggle-btn" id="dryingToggleBtn" onclick="toggleDrying()">--</button>
-          <span class="control-value" id="dryingStatusText"></span>
-        </div>
+        <div id="aceUnits"></div>
+        <template id="aceUnitTemplate">
+          <section class="ace-unit">
+            <div class="ace-unit-heading">
+              <h3 data-ace-name></h3>
+              <span class="box-info" data-ace-temp></span>
+            </div>
+            <div class="spool-grid" data-ace-slots></div>
+            <form class="drying-form" novalidate>
+              <div class="control-row">
+                <label>Drying temp (°C)
+                  <input name="temperature" type="number" min="35" max="55" step="1" value="50" required>
+                </label>
+                <label>Drying time (h)
+                  <input name="hours" type="number" min="1" max="24" step="any" value="8" required>
+                </label>
+              </div>
+              <div class="control-row">
+                <button type="submit" class="toggle-btn">Start drying</button>
+                <span class="drying-status" data-drying-status></span>
+              </div>
+              <div class="control-status" data-drying-command role="status"></div>
+            </form>
+          </section>
+        </template>
       </div>
     </div>
 
@@ -756,35 +782,10 @@
 
         document.getElementById('errorBox').textContent = s.error || '';
 
-        const materialCard = document.getElementById('materialCard');
-        if (s.filamentSlots && s.filamentSlots.length > 0) {
-          materialCard.hidden = false;
-          document.getElementById('boxInfo').textContent =
-            s.boxTemp != null ? `${s.boxTemp}°C` : '--';
-
-          const dryBtn = document.getElementById('dryingToggleBtn');
-          if (s.dryingOn != null) {
-            dryBtn.textContent = s.dryingOn ? 'On' : 'Off';
-            dryBtn.classList.toggle('on', s.dryingOn);
-          }
-          document.getElementById('dryingStatusText').textContent =
-            s.dryingOn && s.dryingTargetTemp != null ? `Target ${s.dryingTargetTemp}°C` : '';
-
-          const grid = document.getElementById('spoolGrid');
-          grid.innerHTML = '';
-          for (const slot of s.filamentSlots) {
-            const el = document.createElement('div');
-            el.className = 'spool' + (s.loadedSlot === slot.index ? ' active' : '');
-            el.innerHTML = `
-              <div class="spool-active-marker"></div>
-              <div class="spool-icon" style="--spool-color: ${slot.colorHex}"></div>
-              <div class="type">${slot.type || '--'}</div>
-              <div class="index">${slot.index + 1}</div>`;
-            grid.appendChild(el);
-          }
-        }
+        renderAceUnits(s.aceBoxes ?? [], s.connectionStatus === 'connected');
       } catch (err) {
         document.getElementById('connText').textContent = 'Page cannot reach backend';
+        renderAceUnits([]);
       }
     }
 
@@ -989,9 +990,89 @@
       await sendControl('/api/light', { on: lastLightOn, brightness: 100, lightType: lastLightType }, 'controlStatus');
     }
 
-    async function toggleDrying() {
-      const on = !document.getElementById('dryingToggleBtn').classList.contains('on');
-      await sendControl('/api/drying', { on, targetTemp: 50, durationMinutes: 480 }, 'controlStatus');
+    const aceUnits = new Map();
+
+    function renderAceUnits(boxes, connected) {
+      const container = document.getElementById('aceUnits');
+      const detectedIds = new Set(boxes.map(box => box.id));
+      for (const [id, unit] of aceUnits) {
+        if (!detectedIds.has(id)) {
+          unit.element.remove();
+          aceUnits.delete(id);
+        }
+      }
+
+      document.getElementById('materialCard').hidden = !boxes.length;
+      for (const [position, box] of boxes.entries()) {
+        let unit = aceUnits.get(box.id);
+        if (!unit) {
+          const element = document.getElementById('aceUnitTemplate').content.firstElementChild.cloneNode(true);
+          unit = { element, form: element.querySelector('form'), pending: false };
+          unit.form.addEventListener('submit', event => toggleDrying(event, box.id, unit));
+          aceUnits.set(box.id, unit);
+        }
+        // Keep each form's inputs attached while polling, including when a second unit appears.
+        if (container.children[position] !== unit.element)
+          container.insertBefore(unit.element, container.children[position] ?? null);
+
+        unit.connected = connected;
+        unit.box = box;
+        unit.element.querySelector('[data-ace-name]').textContent = `ACE ${box.id + 1}`;
+        unit.element.querySelector('[data-ace-temp]').textContent = box.temperature == null ? '' : `${box.temperature} °C`;
+        const grid = unit.element.querySelector('[data-ace-slots]');
+        grid.replaceChildren(...(box.slots ?? []).map(slot => renderAceSlot(slot, box.loadedSlot)));
+        renderDrying(unit);
+      }
+    }
+
+    function renderAceSlot(slot, loadedSlot) {
+      const element = document.createElement('div');
+      element.className = 'spool' + (loadedSlot === slot.index ? ' active' : '');
+      element.innerHTML = '<div class="spool-active-marker"></div><div class="spool-icon"></div><div class="type"></div><div class="index"></div>';
+      element.querySelector('.spool-icon').style.setProperty('--spool-color', slot.colorHex);
+      element.querySelector('.type').textContent = slot.type || '--';
+      element.querySelector('.index').textContent = slot.index + 1;
+      return element;
+    }
+
+    function renderDrying({ box, form, connected, pending }) {
+      const on = box.dryingOn === true;
+      const available = connected && box.dryingOn != null && !pending;
+      const button = form.querySelector('button');
+      form.hidden = box.dryingOn == null;
+      button.textContent = on ? 'Stop drying' : 'Start drying';
+      button.classList.toggle('on', on);
+      button.disabled = !available;
+      form.elements.temperature.disabled = form.elements.hours.disabled = !available || on;
+      form.querySelector('[data-drying-status]').textContent = on
+        ? [
+            box.dryingTargetTemp > 0 ? `Target ${box.dryingTargetTemp} °C` : 'Drying',
+            box.dryingDurationMinutes > 0 ? formatDuration(box.dryingDurationMinutes * 60) : '',
+          ].filter(Boolean).join(' · ')
+        : '';
+    }
+
+    async function toggleDrying(event, boxId, unit) {
+      event.preventDefault();
+      const { form, box } = unit;
+      if (form.querySelector('button').disabled || unit.pending) return;
+
+      const on = !box.dryingOn;
+      const body = { on, boxId };
+      if (on) {
+        if (!form.reportValidity()) return;
+        body.targetTemp = form.elements.temperature.valueAsNumber;
+        body.durationMinutes = Math.round(form.elements.hours.valueAsNumber * 60);
+      }
+
+      unit.pending = true;
+      renderDrying(unit);
+      try {
+        await sendControl('/api/drying', body, form.querySelector('[data-drying-command]'));
+      } finally {
+        unit.pending = false;
+        await poll();
+      }
     }
 
     async function applyTemp(which) {
@@ -1011,8 +1092,8 @@
       await sendControl('/api/print/settings', { printSpeedMode: mode }, 'controlStatus');
     }
 
-    async function sendControl(url, body, statusElId) {
-      const statusEl = document.getElementById(statusElId);
+    async function sendControl(url, body, statusTarget) {
+      const statusEl = typeof statusTarget === 'string' ? document.getElementById(statusTarget) : statusTarget;
       statusEl.textContent = 'Sending...';
       try {
         const res = await fetch(url, {
@@ -1179,7 +1260,8 @@
 
     async function switchPrinter(id) {
       try {
-        await fetch(`/api/printers/${id}/activate`, { method: 'POST' });
+        const response = await fetch(`/api/printers/${id}/activate`, { method: 'POST' });
+        if (response.ok) renderAceUnits([]);
         await loadPrinters();
         poll();
         loadFiles();

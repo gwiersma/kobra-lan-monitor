@@ -16,6 +16,10 @@ builder.Services.AddSingleton<MqttMonitorService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<MqttMonitorService>());
 builder.Services.AddSingleton<PrintQueueService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<PrintQueueService>());
+builder.Services.AddSingleton<SlicerClient>();
+builder.Services.AddSingleton(new SliceProfiles(AppSettings.DataDirectory));
+builder.Services.AddSingleton<SliceJobs>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<SliceJobs>());
 builder.Services.AddSingleton<HomeAssistantMqttService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<HomeAssistantMqttService>());
 
@@ -25,6 +29,7 @@ builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = MaxUploadByt
 builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o => o.MultipartBodyLengthLimit = MaxUploadBytes);
 
 builder.Services.AddHttpClient();
+builder.Services.AddHttpClient(nameof(SlicerClient)).RemoveAllLoggers();
 builder.AddKobraAuth();
 
 var app = builder.Build();
@@ -42,6 +47,7 @@ app.UseStaticFiles();
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" }));
 
 app.MapKobraAuthEndpoints();
+app.MapSlicerEndpoints();
 
 // Multi-printer support (14/09/2026): most people have exactly one Anycubic printer, but plenty
 // have more (an ACE-equipped machine alongside an older one, or just more than one on the same
@@ -358,9 +364,17 @@ app.MapPost("/api/light", async (LightRequest req, MqttMonitorService mqtt, Prin
         : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
 });
 
-app.MapPost("/api/drying", async (DryingRequest req, MqttMonitorService mqtt, CancellationToken ct) =>
+app.MapPost("/api/drying", async (DryingRequest req, MqttMonitorService mqtt, PrinterState state, CancellationToken ct) =>
 {
-    var sent = await mqtt.SendDryingControlAsync(req.On, req.TargetTemp ?? 50, req.DurationMinutes ?? 480, ct);
+    var targetTemp = req.TargetTemp ?? 50;
+    var durationMinutes = req.DurationMinutes ?? 480;
+    if (req.On && (targetTemp is < 35 or > 55 || durationMinutes is < 60 or > 1440))
+        return Results.BadRequest(new { error = "Choose 35–55 °C and a drying time from 1 to 24 hours." });
+
+    if (state.ResolveAceBoxId(req.BoxId) is not int boxId)
+        return Results.BadRequest(new { error = "The selected ACE was not detected." });
+
+    var sent = await mqtt.SendDryingControlAsync(boxId, req.On, targetTemp, durationMinutes, ct);
     return sent
         ? Results.Ok(new { ok = true })
         : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
@@ -396,11 +410,13 @@ app.MapPost("/api/advanced/feed-filament", async (FeedFilamentRequest req, MqttM
     // Field names (box_id, slot_index) confirmed real via gkapi's own struct tags; the overall
     // shape (flat under data, vs. nested like the confirmed multiColorBox:setDry command) is not
     // confirmed. Update, 14/09/2026: live testing with box_id hardcoded to 0 published fine but fed
-    // nothing physically -- now defaults to the real ACE Pro's own reported box id (state.BoxId,
+    // nothing physically -- now defaults to the real ACE Pro's own reported box id (the detected box ID,
     // captured from live multiColorBox reports) instead of guessing 0, still overridable by the
     // caller. Whether that alone makes it actually feed is unconfirmed.
+    if (state.ResolveAceBoxId(req.BoxId) is not int boxId)
+        return Results.BadRequest(new { error = "The selected ACE was not detected." });
     var sent = await mqtt.SendGenericCommandAsync("multiColorBox", "feedFilament",
-        new { box_id = req.BoxId ?? state.BoxId ?? 0, slot_index = req.SlotIndex }, ct);
+        new { box_id = boxId, slot_index = req.SlotIndex }, ct);
     return sent
         ? Results.Json(new { ok = true, sent = true })
         : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
@@ -416,8 +432,10 @@ app.MapPost("/api/advanced/feed-filament", async (FeedFilamentRequest req, MqttM
 // Fire-and-forget, same reasoning as disable-steppers above.
 app.MapPost("/api/advanced/unwind-filament", async (FeedFilamentRequest req, MqttMonitorService mqtt, PrinterState state, CancellationToken ct) =>
 {
+    if (state.ResolveAceBoxId(req.BoxId) is not int boxId)
+        return Results.BadRequest(new { error = "The selected ACE was not detected." });
     var sent = await mqtt.SendGenericCommandAsync("multiColorBox", "unwindFilament",
-        new { box_id = req.BoxId ?? state.BoxId ?? 0, slot_index = req.SlotIndex }, ct);
+        new { box_id = boxId, slot_index = req.SlotIndex }, ct);
     return sent
         ? Results.Json(new { ok = true, sent = true })
         : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
@@ -675,6 +693,6 @@ record StartPrintRequest(string FileName, string? Path);
 record MoveJobRequest(string Direction);
 record SetCopiesRequest(int Copies);
 record LightRequest(bool On, int? Brightness, int? LightType);
-record DryingRequest(bool On, int? TargetTemp, int? DurationMinutes);
+record DryingRequest(bool On, int? TargetTemp, int? DurationMinutes, int? BoxId);
 record FeedFilamentRequest(int? BoxId, int SlotIndex);
 record PrintSettingsRequest(int? TargetNozzleTemp, int? TargetHotbedTemp, int? FanSpeedPct, int? PrintSpeedMode);

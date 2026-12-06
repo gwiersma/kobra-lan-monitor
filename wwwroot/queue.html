@@ -108,6 +108,7 @@
   .job-thumb.none { display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 1.3rem; }
   .job-facts { color: var(--muted); font-size: 0.8rem; margin-top: 2px; }
   .swatch { display: inline-block; width: 0.8em; height: 0.8em; border-radius: 50%; border: 1px solid var(--border); vertical-align: -1px; margin-right: 3px; }
+  .history-filter { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; }
   .list-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
   .list-head h2 { font-size: 1rem; margin: 0; }
   button.secondary.small { min-height: 40px; font-size: 0.85rem; }
@@ -136,6 +137,24 @@
   .slicer dd { margin: 0; overflow-wrap: anywhere; font-family: ui-monospace, Consolas, monospace; }
   .slicer .actions { display: flex; flex-wrap: wrap; gap: 10px; }
   .slicer .actions button { flex: 1 1 160px; }
+  .slice-form { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+  .slice-form label { display: grid; flex: 1 1 240px; gap: 6px; min-width: 0; }
+  .slice-form select, .profile-editor input, .profile-editor textarea {
+    color: var(--text); background: var(--bg); border: 1px solid var(--border);
+    border-radius: 6px; padding: 8px; width: 100%; font-size: 1rem;
+  }
+  .slice-form button { flex: 1 1 auto; }
+  .slice-jobs { margin: 0; padding-left: 1.4em; overflow-wrap: anywhere; }
+  .slice-jobs:empty { display: none; }
+  .profile-editor {
+    width: min(660px, calc(100% - 24px)); max-height: 90dvh; padding: 16px;
+    color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
+  }
+  .profile-editor [hidden] { display: none; }
+  .profile-editor::backdrop { background: rgb(0 0 0 / 55%); }
+  .profile-editor label { display: grid; gap: 6px; margin: 10px 0; }
+  .profile-editor textarea { min-height: 120px; height: 36dvh; resize: vertical; font-family: monospace; }
+
   button.secondary {
     background: transparent; border: 1px solid var(--border); color: var(--text); border-radius: 10px;
     min-height: 48px; padding: 0 14px; font-size: 0.95rem; cursor: pointer;
@@ -181,6 +200,39 @@
     <div class="msg" id="uploadMsg"></div>
   </div>
 
+  <section class="card slicer" id="builtInSlicer" hidden>
+    <h2>Slice a model</h2>
+    <div id="sliceControls">
+      <p id="sliceBundle"></p>
+      <p id="sliceUpdate" role="status" hidden></p>
+      <div class="slice-form">
+        <label for="sliceProfile">Profile
+          <select id="sliceProfile"><option value="">Kobra 3 Max · 0.4 mm · 0.20 mm Standard · PLA</option></select>
+        </label>
+        <button class="secondary" type="button" id="editSliceProfile">Edit profile</button>
+        <button class="primary" type="button" id="chooseSliceFile">Choose STL</button>
+        <input type="file" id="sliceFile" accept=".stl" hidden>
+      </div>
+    </div>
+    <div class="msg" id="sliceMessage" role="status"></div>
+    <ul class="slice-jobs" id="sliceJobs" aria-live="polite"></ul>
+  </section>
+
+  <dialog class="profile-editor slicer" id="sliceProfileEditor" aria-labelledby="sliceProfileTitle">
+    <h2 id="sliceProfileTitle">Slicer profile</h2>
+    <form id="sliceProfileForm">
+      <label>Name <input id="sliceProfileName" maxlength="80" required></label>
+      <label>Settings (JSON) <textarea id="sliceProfileSettings" spellcheck="false" required></textarea></label>
+      <div class="msg" id="sliceProfileMessage" role="status"></div>
+      <div class="actions">
+        <button class="primary" type="submit" id="saveSliceProfile">Save new profile</button>
+        <button class="secondary" type="submit" id="copySliceProfile" hidden>Save as new</button>
+        <button class="secondary" type="button" id="deleteSliceProfile" hidden>Delete profile</button>
+        <button class="secondary" type="button" id="closeSliceProfile">Close</button>
+      </div>
+    </form>
+  </dialog>
+
   <div class="card">
     <div class="list-head">
       <h2>Up next</h2>
@@ -190,7 +242,13 @@
   </div>
 
   <div class="card">
-    <div class="list-head"><h2>History</h2></div>
+    <div class="list-head">
+      <h2>History</h2>
+      <label class="history-filter">
+        <input id="showCompleted" type="checkbox" autocomplete="off" onchange="if (lastView) render(lastView)">
+        Show completed prints
+      </label>
+    </div>
     <ul class="jobs" id="history"><li class="empty">No finished jobs yet.</li></ul>
   </div>
 
@@ -301,7 +359,8 @@ function render(view) {
 
   const upcoming = view.jobs.filter(j => !['Completed', 'Failed'].includes(j.status));
   const pending = upcoming.filter(j => ['Queued', 'Held'].includes(j.status));
-  const history = view.jobs.filter(j => ['Completed', 'Failed'].includes(j.status))
+  const showCompleted = document.getElementById('showCompleted').checked;
+  const history = view.jobs.filter(j => j.status === 'Failed' || (showCompleted && j.status === 'Completed'))
     .sort((a, b) => new Date(b.finishedAt || 0) - new Date(a.finishedAt || 0));
 
   const list = document.getElementById('jobs');
@@ -357,7 +416,8 @@ function render(view) {
         <button class="remove-btn" title="Delete" aria-label="Delete ${esc(j.fileName)}" onclick="removeJob('${id}', true)">✕</button>
       </div>
     </li>`;
-  }).join('') : '<li class="empty">No finished jobs yet.</li>';
+  }).join('') : `<li class="empty">${!showCompleted && view.jobs.some(j => j.status === 'Completed')
+    ? 'Completed prints are hidden.' : 'No finished jobs yet.'}</li>`;
 }
 
 function fmtSeconds(sec) {
@@ -561,5 +621,6 @@ refresh();
 setInterval(refresh, 3000);
 </script>
 <script src="/auth.js"></script>
+<script src="/slicer.js"></script>
 </body>
 </html>
