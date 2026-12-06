@@ -10,3 +10,6 @@ ffmpeg.exe
 *.vbs
 docker-compose.yml
 Dockerfile
+tests/
+.github/
+renovate.json
