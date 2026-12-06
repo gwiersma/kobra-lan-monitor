@@ -623,6 +623,26 @@ app.MapPost("/api/queue/{id}/release", (string id, PrintQueueService queue) => q
     ? Results.Ok(new { ok = true })
     : Results.Conflict(new { error = "this job isn't on hold" }));
 
+app.MapPost("/api/queue/{id}/move", (string id, MoveJobRequest req, PrintQueueService queue) =>
+    req.Direction is "up" or "down" && queue.Move(id, req.Direction == "up" ? -1 : 1)
+        ? Results.Ok(new { ok = true })
+        : Results.Conflict(new { error = "this job can't move that way" }));
+
+app.MapPost("/api/queue/{id}/copies", (string id, SetCopiesRequest req, PrintQueueService queue) =>
+    queue.SetCopies(id, req.Copies)
+        ? Results.Ok(new { ok = true })
+        : Results.BadRequest(new { error = $"copies must be 1-{PrintQueue.MaxCopies} and more than the copies already printed" }));
+
+app.MapPost("/api/queue/{id}/requeue", (string id, PrintQueueService queue) => queue.Requeue(id)
+    ? Results.Ok(new { ok = true })
+    : Results.Conflict(new { error = "only finished jobs can be queued again" }));
+
+app.MapPost("/api/queue/pause", (PrintQueueService queue) =>
+    queue.SetPaused(true) ? Results.Ok(new { ok = true }) : Results.Conflict(new { error = "no active printer" }));
+
+app.MapPost("/api/queue/resume", (PrintQueueService queue) =>
+    queue.SetPaused(false) ? Results.Ok(new { ok = true }) : Results.Conflict(new { error = "no active printer" }));
+
 app.MapPost("/api/queue/plate-cleared", (PrintQueueService queue) => queue.ConfirmPlateClear()
     ? Results.Ok(new { ok = true })
     : Results.Conflict(new { error = "the printer is busy or not connected" }));
@@ -706,6 +726,8 @@ record CameraSourceRequest(string Source); // "network" or "onboard"
 record CameraRotationRequest(int RotationDeg); // 0, 90, 180 or 270 clockwise
 record DeleteFileRequest(string Target, string? Path, string FileName);
 record StartPrintRequest(string FileName, string? Path);
+record MoveJobRequest(string Direction);
+record SetCopiesRequest(int Copies);
 record LightRequest(bool On, int? Brightness, int? LightType);
 record DryingRequest(bool On, int? TargetTemp, int? DurationMinutes);
 record FeedFilamentRequest(int? BoxId, int SlotIndex);

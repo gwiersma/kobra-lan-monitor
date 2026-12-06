@@ -28,6 +28,13 @@ A third tab, **Queue**, holds a list of G-code jobs per printer, similar to Octo
 
 The printer's state strings aren't documented. The queue only starts a job from a state it knows means "idle", and logs any state it doesn't recognise instead of guessing.
 
+Managing the queue:
+- **Order:** move waiting jobs up or down with the arrow buttons.
+- **Copies:** print a job several times with − / +. Every copy needs its own **Plate is clear** confirmation.
+- **When something goes wrong:** if a print fails or is cancelled (or the upload/start fails), the job is marked failed and **the queue pauses**. Nothing else starts until you press **Resume queue**. **Retry** puts the failed job back at the front and keeps the copies that already printed.
+- **History:** finished and failed jobs, with time and duration. **Print again** queues a job from history again. Deleting it from history also deletes its stored G-code.
+- **Pause:** you can pause the queue yourself at any time.
+
 ### Printing from your slicer
 
 The app speaks the small part of the OctoPrint API that slicers use for network upload, so you can send G-code straight from the slicer into the queue.

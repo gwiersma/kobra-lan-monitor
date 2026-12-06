@@ -27,6 +27,14 @@ public class QueueJob
     public DateTimeOffset? FinishedAt { get; set; }
     public string? Error { get; set; }
 
+    // How many times to print this job, and how many of those are done. Each copy needs its own
+    // "plate is clear" confirmation, like any other print.
+    public int Copies { get; set; } = 1;
+    public int CopiesDone { get; set; }
+
+    [JsonIgnore]
+    public bool IsPending => Status is QueueJobStatus.Queued or QueueJobStatus.Held;
+
     [JsonIgnore]
     public bool IsActive => Status is QueueJobStatus.Uploading or QueueJobStatus.Starting or QueueJobStatus.Printing;
 
@@ -87,13 +95,17 @@ public class PrintQueue
 {
     public static readonly TimeSpan StartTimeout = TimeSpan.FromMinutes(2);
 
+    public const int MaxCopies = 99;
+
     private readonly List<QueueJob> _jobs;
     private readonly HashSet<string> _plateClear = new();
+    private readonly HashSet<string> _paused;
     private readonly Dictionary<string, string?> _lastState = new();
 
-    public PrintQueue(IEnumerable<QueueJob>? jobs = null)
+    public PrintQueue(IEnumerable<QueueJob>? jobs = null, IEnumerable<string>? pausedPrinters = null)
     {
         _jobs = jobs?.ToList() ?? new List<QueueJob>();
+        _paused = new HashSet<string>(pausedPrinters ?? []);
 
         // Anything mid-upload when the app stopped never reached the printer -- back in line.
         // Starting/Printing jobs may well be running on the printer; keep tracking them.
@@ -108,6 +120,65 @@ public class PrintQueue
     public QueueJob? Find(string jobId) => _jobs.FirstOrDefault(j => j.Id == jobId);
 
     public bool IsPlateClear(string printerId) => _plateClear.Contains(printerId);
+
+    public IReadOnlyCollection<string> PausedPrinters => _paused;
+
+    /// <summary>A paused queue never starts jobs. Set automatically when a job fails.</summary>
+    public bool IsPaused(string printerId) => _paused.Contains(printerId);
+
+    public void Pause(string printerId) => _paused.Add(printerId);
+
+    public void Resume(string printerId) => _paused.Remove(printerId);
+
+    /// <summary>
+    /// Moves a pending (queued or held) job one place up or down among that printer's pending
+    /// jobs. Running and finished jobs keep their place.
+    /// </summary>
+    public bool Move(string jobId, int direction)
+    {
+        var job = Find(jobId);
+        if (job is not { IsPending: true } || direction is not (-1 or 1)) return false;
+        var pending = _jobs.Where(j => j.PrinterId == job.PrinterId && j.IsPending).ToList();
+        var pos = pending.IndexOf(job);
+        var target = pos + direction;
+        if (target < 0 || target >= pending.Count) return false;
+
+        var a = _jobs.IndexOf(job);
+        var b = _jobs.IndexOf(pending[target]);
+        (_jobs[a], _jobs[b]) = (_jobs[b], _jobs[a]);
+        return true;
+    }
+
+    public bool SetCopies(string jobId, int copies)
+    {
+        var job = Find(jobId);
+        if (job == null || job.IsFinished || copies < 1 || copies > MaxCopies || copies <= job.CopiesDone) return false;
+        job.Copies = copies;
+        return true;
+    }
+
+    /// <summary>
+    /// Puts a finished job back in line. A failed job goes to the front (it's the one that was
+    /// up) and keeps its finished copies; a completed job is printed again from scratch, at the end.
+    /// </summary>
+    public bool Requeue(string jobId)
+    {
+        var job = Find(jobId);
+        if (job is not { IsFinished: true }) return false;
+
+        var wasFailed = job.Status == QueueJobStatus.Failed;
+        if (!wasFailed) job.CopiesDone = 0;
+        job.Status = QueueJobStatus.Queued;
+        job.Error = null;
+        job.StartedAt = null;
+        job.FinishedAt = null;
+
+        _jobs.Remove(job);
+        var firstPending = _jobs.FindIndex(j => j.PrinterId == job.PrinterId && j.IsPending);
+        if (wasFailed && firstPending >= 0) _jobs.Insert(firstPending, job);
+        else _jobs.Add(job);
+        return true;
+    }
 
     public void Add(QueueJob job) => _jobs.Add(job);
 
@@ -166,6 +237,7 @@ public class PrintQueue
             return null; // one job at a time
         }
 
+        if (_paused.Contains(printerId)) return null;
         if (!printer.Connected || !printer.CanUpload) return null;
         if (!PrinterStates.IsIdle(state)) return null;
         if (!_plateClear.Contains(printerId)) return null;
@@ -184,7 +256,7 @@ public class PrintQueue
     public void MarkStartSent(QueueJob job, DateTimeOffset now)
     {
         job.Status = QueueJobStatus.Starting;
-        job.StartedAt = now;
+        job.StartedAt ??= now; // first copy's start, so the duration covers every copy
     }
 
     /// <summary>Called by the service when the upload or start command failed.</summary>
@@ -192,6 +264,20 @@ public class PrintQueue
     {
         job.Status = QueueJobStatus.Failed;
         job.Error = error;
+        job.FinishedAt = now;
+        // Something went wrong: stop here until the user has looked at it.
+        _paused.Add(job.PrinterId);
+    }
+
+    private void MarkCopyCompleted(QueueJob job, DateTimeOffset now)
+    {
+        job.CopiesDone++;
+        if (job.CopiesDone < job.Copies)
+        {
+            job.Status = QueueJobStatus.Queued; // next copy, after the next plate confirmation
+            return;
+        }
+        job.Status = QueueJobStatus.Completed;
         job.FinishedAt = now;
     }
 
@@ -221,8 +307,7 @@ public class PrintQueue
             case QueueJobStatus.Printing:
                 if (state != null && PrinterStates.FinishedOk.Contains(state))
                 {
-                    job.Status = QueueJobStatus.Completed;
-                    job.FinishedAt = now;
+                    MarkCopyCompleted(job, now);
                     return true;
                 }
                 if (state != null && PrinterStates.FinishedFailed.Contains(state))
@@ -254,26 +339,34 @@ public class PrintQueueStore(string dataDirectory)
 
     public string PathFor(string jobId) => Path.Combine(FilesDirectory, jobId + ".gcode");
 
-    public List<QueueJob> Load()
+    private record QueueFileContent(List<QueueJob> Jobs, List<string> PausedPrinters);
+
+    public (List<QueueJob> Jobs, List<string> PausedPrinters) Load()
     {
         try
         {
-            if (!File.Exists(QueueFile)) return new();
-            return JsonSerializer.Deserialize<List<QueueJob>>(File.ReadAllText(QueueFile), JsonOptions) ?? new();
+            if (!File.Exists(QueueFile)) return (new(), new());
+            var json = File.ReadAllText(QueueFile);
+            // The first version stored a bare array of jobs.
+            if (json.TrimStart().StartsWith('['))
+                return (JsonSerializer.Deserialize<List<QueueJob>>(json, JsonOptions) ?? new(), new());
+            var content = JsonSerializer.Deserialize<QueueFileContent>(json, JsonOptions);
+            return (content?.Jobs ?? new(), content?.PausedPrinters ?? new());
         }
         catch (JsonException)
         {
             // Keep the broken file for inspection instead of silently overwriting it.
             File.Copy(QueueFile, QueueFile + ".broken", overwrite: true);
-            return new();
+            return (new(), new());
         }
     }
 
-    public void Save(IEnumerable<QueueJob> jobs)
+    public void Save(PrintQueue queue)
     {
         Directory.CreateDirectory(dataDirectory);
         var tmp = QueueFile + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(jobs, JsonOptions));
+        var content = new QueueFileContent(queue.Jobs.ToList(), queue.PausedPrinters.ToList());
+        File.WriteAllText(tmp, JsonSerializer.Serialize(content, JsonOptions));
         File.Move(tmp, QueueFile, overwrite: true);
     }
 

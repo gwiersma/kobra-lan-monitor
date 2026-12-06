@@ -7,6 +7,7 @@ public record QueueView(
     string? PrinterState,
     bool PrinterConnected,
     bool PrinterStateKnown,
+    bool Paused,
     IReadOnlyList<QueueJob> Jobs);
 
 /// <summary>
@@ -33,7 +34,15 @@ public class PrintQueueService(
         get
         {
             if (_queue != null) return _queue;
-            lock (_lock) return _queue ??= new PrintQueue(_store.Load());
+            lock (_lock)
+            {
+                if (_queue == null)
+                {
+                    var (jobs, paused) = _store.Load();
+                    _queue = new PrintQueue(jobs, paused);
+                }
+                return _queue;
+            }
         }
     }
 
@@ -54,7 +63,8 @@ public class PrintQueueService(
             var jobs = printer == null ? [] : Queue.JobsFor(printer.Id);
             return new QueueView(printer?.Id, printer?.Name,
                 printer != null && Queue.IsPlateClear(printer.Id),
-                obs.State, obs.Connected, PrinterStates.IsKnown(obs.State), jobs);
+                obs.State, obs.Connected, PrinterStates.IsKnown(obs.State),
+                printer != null && Queue.IsPaused(printer.Id), jobs);
         }
     }
 
@@ -92,7 +102,7 @@ public class PrintQueueService(
         lock (_lock)
         {
             Queue.Add(stored);
-            _store.Save(Queue.Jobs);
+            _store.Save(Queue);
         }
         logger.LogInformation("Queued {FileName} ({Size} bytes, {Status}) for printer {Printer}", stored.FileName, size, stored.Status, printer.Name);
         _wake.Release();
@@ -105,23 +115,43 @@ public class PrintQueueService(
         lock (_lock)
         {
             result = Queue.Remove(jobId);
-            if (result == PrintQueue.RemoveResult.Removed) _store.Save(Queue.Jobs);
+            if (result == PrintQueue.RemoveResult.Removed) _store.Save(Queue);
         }
         if (result == PrintQueue.RemoveResult.Removed) _store.DeleteFile(jobId);
         return result;
     }
 
-    public bool Release(string jobId)
+    /// <summary>Runs a change against the queue under the lock, saves it if it succeeded, and wakes the loop.</summary>
+    private bool Mutate(Func<PrintQueue, bool> change)
     {
         bool ok;
         lock (_lock)
         {
-            ok = Queue.Release(jobId);
-            if (ok) _store.Save(Queue.Jobs);
+            ok = change(Queue);
+            if (ok) _store.Save(Queue);
         }
         if (ok) _wake.Release();
         return ok;
     }
+
+    public bool Move(string jobId, int direction) => Mutate(q => q.Move(jobId, direction));
+
+    public bool SetCopies(string jobId, int copies) => Mutate(q => q.SetCopies(jobId, copies));
+
+    public bool Requeue(string jobId) => Mutate(q => q.Requeue(jobId));
+
+    public bool SetPaused(bool paused)
+    {
+        var printer = appSettings.ActivePrinter;
+        if (printer == null) return false;
+        return Mutate(q =>
+        {
+            if (paused) q.Pause(printer.Id); else q.Resume(printer.Id);
+            return true;
+        });
+    }
+
+    public bool Release(string jobId) => Mutate(q => q.Release(jobId));
 
     public bool ConfirmPlateClear()
     {
@@ -177,7 +207,7 @@ public class PrintQueueService(
         lock (_lock)
         {
             toStart = Queue.Observe(printer.Id, obs, DateTimeOffset.UtcNow, out var changed);
-            if (changed) _store.Save(Queue.Jobs);
+            if (changed) _store.Save(Queue);
         }
 
         if (toStart != null) await StartJobAsync(toStart, ct);
@@ -204,7 +234,7 @@ public class PrintQueueService(
         {
             if (error == null) Queue.MarkStartSent(job, DateTimeOffset.UtcNow);
             else Queue.MarkFailed(job, error, DateTimeOffset.UtcNow);
-            _store.Save(Queue.Jobs);
+            _store.Save(Queue);
         }
 
         if (error == null) logger.LogInformation("Queue: started {FileName}", job.FileName);
