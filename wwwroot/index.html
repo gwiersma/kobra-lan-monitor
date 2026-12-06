@@ -356,6 +356,24 @@
     padding: 7px 9px; border-radius: 6px; border: 1px solid var(--border);
     background: var(--bg); color: var(--text); font-size: 0.85rem;
   }
+  .queue-banner {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
+    background: var(--card); border: 1px solid var(--border); border-left: 4px solid #d97706;
+    border-radius: 10px; padding: 12px 16px; margin: 0 auto 14px; max-width: 1300px;
+  }
+  .queue-banner[hidden] { display: none; }
+  .queue-banner.paused { border-left-color: var(--bad); }
+  .queue-banner-text { flex: 1 1 260px; min-width: 0; }
+  .queue-banner-text strong { display: block; }
+  .queue-banner-text span { color: var(--muted); font-size: 0.88rem; overflow-wrap: anywhere; }
+  .queue-banner-btn {
+    flex: 0 1 240px; min-height: 48px; border: none; border-radius: 10px; padding: 0 18px;
+    background: var(--good); color: white; font-size: 1rem; font-weight: 700; cursor: pointer;
+  }
+  .queue-banner.paused .queue-banner-btn { background: var(--accent); }
+  .queue-banner-btn:disabled { opacity: 0.6; cursor: default; }
+  @media (max-width: 760px) { .queue-banner-btn { flex: 1 1 100%; } }
+
   /* --- Responsive (issue #5) ---
      The desktop layout is three fixed 420px/1fr/420px columns. Below that width the columns
      reflow: two columns on tablets, one on phones, with the camera keeping a 16:9 box instead
@@ -436,6 +454,15 @@
   <div class="header-row">
     <h1>Anycubic Kobra 3 Max</h1>
     <p class="sub">Live status via local MQTT</p>
+  </div>
+
+  <!-- Print queue banner (#8): shown only when the queue is waiting on the user. -->
+  <div class="queue-banner" id="queueBanner" hidden>
+    <div class="queue-banner-text">
+      <strong id="queueBannerTitle"></strong>
+      <span id="queueBannerHint"></span>
+    </div>
+    <button class="queue-banner-btn" id="queueBannerBtn"></button>
   </div>
 
   <div class="layout">
@@ -1318,6 +1345,67 @@
         alert('Could not reach server.');
       }
     }
+
+    // --- Print queue banner (#8) ---
+    // Mirrors the Queue tab's rules: the plate button only appears when the printer is idle,
+    // jobs are waiting and nobody has confirmed the plate yet. The server re-checks everything.
+    async function pollQueue() {
+      let view;
+      try {
+        const res = await fetch('/api/queue');
+        if (!res.ok || res.redirected) return;
+        view = await res.json();
+      } catch (e) { return; }
+
+      const banner = document.getElementById('queueBanner');
+      const title = document.getElementById('queueBannerTitle');
+      const hint = document.getElementById('queueBannerHint');
+      const btn = document.getElementById('queueBannerBtn');
+      const queued = view.jobs.filter(j => j.status === 'Queued');
+      const next = queued[0];
+
+      if (view.paused && view.jobs.some(j => j.status === 'Queued' || j.status === 'Failed')) {
+        const failed = view.jobs.filter(j => j.status === 'Failed').sort((a, b) => new Date(b.finishedAt) - new Date(a.finishedAt))[0];
+        banner.className = 'queue-banner paused';
+        title.textContent = 'Print queue paused';
+        hint.textContent = failed ? `"${failed.fileName}" failed: ${failed.error || 'unknown error'}` : 'No new jobs start until you resume it.';
+        btn.textContent = 'Open queue';
+        btn.disabled = false;
+        btn.onclick = () => { location.href = '/queue.html'; };
+        banner.hidden = false;
+      } else if (view.printerIdle && !view.plateClear && next) {
+        const copy = next.copies > 1 ? ` (copy ${next.copiesDone + 1}/${next.copies})` : '';
+        const more = queued.length > 1 ? `, then ${queued.length - 1} more` : '';
+        banner.className = 'queue-banner';
+        title.textContent = 'Clear the build plate to start the next print';
+        hint.textContent = `Next: ${next.fileName}${copy}${more}`;
+        btn.textContent = 'Plate is clear';
+        btn.disabled = false;
+        btn.onclick = confirmPlateFromDashboard;
+        banner.hidden = false;
+      } else {
+        banner.hidden = true;
+      }
+    }
+
+    async function confirmPlateFromDashboard() {
+      if (!confirm('Is the build plate empty and ready for the next print?')) return;
+      const btn = document.getElementById('queueBannerBtn');
+      btn.disabled = true;
+      try {
+        const res = await fetch('/api/queue/plate-cleared', { method: 'POST' });
+        if (!res.ok) {
+          const body = await res.json().catch(() => null);
+          alert(body?.error || 'Could not confirm the plate.');
+        }
+      } catch (e) {
+        alert('Could not reach server.');
+      }
+      pollQueue();
+    }
+
+    pollQueue();
+    setInterval(pollQueue, 3000);
 
     poll();
     setInterval(poll, 2000);
