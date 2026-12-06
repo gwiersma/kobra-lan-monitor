@@ -7,6 +7,7 @@ public record QueueView(
     string? PrinterState,
     bool PrinterConnected,
     bool PrinterStateKnown,
+    bool PrinterIdle,
     bool Paused,
     IReadOnlyList<QueueJob> Jobs);
 
@@ -64,6 +65,7 @@ public class PrintQueueService(
             return new QueueView(printer?.Id, printer?.Name,
                 printer != null && Queue.IsPlateClear(printer.Id),
                 obs.State, obs.Connected, PrinterStates.IsKnown(obs.State),
+                obs.Connected && PrinterStates.IsIdle(obs.State),
                 printer != null && Queue.IsPaused(printer.Id), jobs);
         }
     }

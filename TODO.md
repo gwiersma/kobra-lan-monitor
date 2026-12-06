@@ -18,3 +18,10 @@
   print: climbed 1 per report cycle from 0 up to 817 as progress went 0% → 100%, `remain_time`
   hitting 0 at the exact same point). No timestamp-tracking needed, just read the field that
   was already being sent. New "Elapsed" stat sits next to Remaining on the dashboard.
+
+- **Notify when the plate needs clearing.** Idea from the print queue work (#8, 06/12/2026):
+  the queue now waits for "Plate is clear" after every print, which only helps if you notice
+  the print finished. A push notification ("print done, clear the plate", with the next job's
+  name) would close that loop. Options: browser Web Push from the dashboard itself (needs a
+  service worker and HTTPS), or posting to an ntfy topic (works on any phone, no app-side
+  push infra). Home Assistant users get this for free once #11/#13 exist.
