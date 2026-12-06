@@ -99,6 +99,22 @@
     min-width: 48px; min-height: 48px; font-size: 1.1rem; cursor: pointer; flex-shrink: 0;
   }
   .empty { color: var(--muted); text-align: center; padding: 16px 0; }
+  .badge.Held { color: var(--warn); border-color: var(--warn); }
+  .release-btn {
+    background: transparent; border: 1px solid var(--accent); color: var(--accent); border-radius: 10px;
+    min-height: 48px; padding: 0 12px; font-weight: 700; cursor: pointer; flex-shrink: 0;
+  }
+  .slicer h2 { font-size: 1rem; margin: 0 0 6px; }
+  .slicer p { color: var(--muted); font-size: 0.85rem; margin: 0 0 10px; }
+  .slicer dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 0.88rem; margin: 0 0 12px; }
+  .slicer dt { color: var(--muted); }
+  .slicer dd { margin: 0; overflow-wrap: anywhere; font-family: ui-monospace, Consolas, monospace; }
+  .slicer .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+  .slicer .actions button { flex: 1 1 160px; }
+  button.secondary {
+    background: transparent; border: 1px solid var(--border); color: var(--text); border-radius: 10px;
+    min-height: 48px; padding: 0 14px; font-size: 0.95rem; cursor: pointer;
+  }
 </style>
 </head>
 <body>
@@ -135,6 +151,21 @@
   <div class="card">
     <ul class="jobs" id="jobs"><li class="empty">Loading…</li></ul>
   </div>
+
+  <div class="card slicer">
+    <h2>Send from your slicer</h2>
+    <p>In Anycubic Slicer Next or OrcaSlicer: <b>Connection</b> (printer settings) → host type <b>Octo/Klipper</b>,
+      then fill in the address and API key below. <b>Upload</b> puts the job on hold here;
+      <b>Upload and Print</b> puts it in line (it still waits for a clear plate).</p>
+    <dl>
+      <dt>Hostname</dt><dd id="slicerHost"></dd>
+      <dt>API key</dt><dd id="slicerKey">…</dd>
+    </dl>
+    <div class="actions">
+      <button class="primary" id="keyBtn" onclick="generateKey()">Generate API key</button>
+      <button class="secondary" id="revokeBtn" onclick="revokeKey()" hidden>Disable slicer access</button>
+    </div>
+  </div>
 </main>
 
 <script>
@@ -154,7 +185,7 @@ function cycleTheme() {
 renderThemeToggle();
 
 const STATUS_LABELS = {
-  Queued: 'Queued', Uploading: 'Uploading', Starting: 'Starting', Printing: 'Printing',
+  Held: 'On hold', Queued: 'Queued', Uploading: 'Uploading', Starting: 'Starting', Printing: 'Printing',
   Completed: 'Done', Failed: 'Failed',
 };
 
@@ -221,6 +252,7 @@ function render(view) {
         <div class="job-meta"><span class="badge ${esc(j.status)}">${esc(STATUS_LABELS[j.status] || j.status)}</span>${esc(meta)}</div>
         ${j.error ? `<div class="job-error">${esc(j.error)}</div>` : ''}
       </div>
+      ${j.status === 'Held' ? `<button class="release-btn" onclick="releaseJob('${esc(j.id)}')">Release</button>` : ''}
       ${busy.includes(j.status) ? '' : `<button class="remove-btn" title="Remove" aria-label="Remove ${esc(j.fileName)}" onclick="removeJob('${esc(j.id)}')">✕</button>`}
     </li>`;
   }).join('');
@@ -271,6 +303,53 @@ async function removeJob(id) {
   }
   refresh();
 }
+
+async function releaseJob(id) {
+  const res = await fetch('/api/queue/' + encodeURIComponent(id) + '/release', { method: 'POST' });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    setMsg(body?.error || 'Could not release the job.', 'err');
+  }
+  refresh();
+}
+
+document.getElementById('slicerHost').textContent = location.host;
+
+function renderKeyState(configured, freshKey) {
+  const keyEl = document.getElementById('slicerKey');
+  if (freshKey) {
+    keyEl.textContent = freshKey + '  (copy it now: it is only shown once)';
+  } else {
+    keyEl.textContent = configured ? 'Set (hidden). Generate a new one if you lost it.' : 'Not set: slicer access is off.';
+  }
+  document.getElementById('keyBtn').textContent = configured ? 'Generate new API key' : 'Generate API key';
+  document.getElementById('revokeBtn').hidden = !configured;
+}
+
+async function loadKeyState() {
+  try {
+    const res = await fetch('/api/settings/slicer-api-key');
+    if (res.ok) renderKeyState((await res.json()).configured);
+  } catch (e) {}
+}
+
+async function generateKey() {
+  const btn = document.getElementById('keyBtn');
+  if (btn.textContent.includes('new') && !confirm('Replace the API key? Slicers using the old key stop working.')) return;
+  const res = await fetch('/api/settings/slicer-api-key', { method: 'POST' });
+  if (!res.ok) { setMsg('Could not generate a key.', 'err'); return; }
+  const { key } = await res.json();
+  renderKeyState(true, key);
+  try { await navigator.clipboard.writeText(key); setMsg('API key copied to the clipboard.', 'ok'); } catch (e) {}
+}
+
+async function revokeKey() {
+  if (!confirm('Disable slicer access? Slicers using the current key stop working.')) return;
+  await fetch('/api/settings/slicer-api-key', { method: 'DELETE' });
+  renderKeyState(false);
+}
+
+loadKeyState();
 
 async function confirmPlate() {
   if (!confirm('Is the build plate empty and ready for the next print?')) return;

@@ -59,7 +59,7 @@ public class PrintQueueService(
     }
 
     /// <summary>Stores the upload and appends it to the active printer's queue.</summary>
-    public async Task<QueueJob?> AddAsync(string fileName, Stream content, CancellationToken ct)
+    public async Task<QueueJob?> AddAsync(string fileName, Stream content, CancellationToken ct, bool hold = false)
     {
         var printer = appSettings.ActivePrinter;
         if (printer == null) return null;
@@ -87,13 +87,14 @@ public class PrintQueueService(
             FileName = Path.GetFileName(fileName),
             AddedAt = DateTimeOffset.UtcNow,
             SizeBytes = size,
+            Status = hold ? QueueJobStatus.Held : QueueJobStatus.Queued,
         };
         lock (_lock)
         {
             Queue.Add(stored);
             _store.Save(Queue.Jobs);
         }
-        logger.LogInformation("Queued {FileName} ({Size} bytes) for printer {Printer}", stored.FileName, size, printer.Name);
+        logger.LogInformation("Queued {FileName} ({Size} bytes, {Status}) for printer {Printer}", stored.FileName, size, stored.Status, printer.Name);
         _wake.Release();
         return stored;
     }
@@ -108,6 +109,18 @@ public class PrintQueueService(
         }
         if (result == PrintQueue.RemoveResult.Removed) _store.DeleteFile(jobId);
         return result;
+    }
+
+    public bool Release(string jobId)
+    {
+        bool ok;
+        lock (_lock)
+        {
+            ok = Queue.Release(jobId);
+            if (ok) _store.Save(Queue.Jobs);
+        }
+        if (ok) _wake.Release();
+        return ok;
     }
 
     public bool ConfirmPlateClear()

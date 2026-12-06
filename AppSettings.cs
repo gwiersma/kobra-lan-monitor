@@ -43,6 +43,9 @@ public class AppSettings
     public string? AuthUsername { get; set; }
     public string? AuthPasswordHash { get; set; }
 
+    // SHA-256 of the slicer API key (OctoPrint-compatible upload). Null = slicer API disabled.
+    public string? SlicerApiKeyHash { get; set; }
+
     // Last check-for-updates result, saved locally so it survives app restarts and doesn't need
     // a fresh (possibly cloud-dependent, possibly slow) query every time the popup is opened --
     // raw JSON rather than a typed shape since the real response format isn't confirmed yet.
