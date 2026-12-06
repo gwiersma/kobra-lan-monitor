@@ -92,8 +92,22 @@ public class PrintQueueService(
             throw;
         }
 
+        GcodeMetadata? metadata = null;
+        try
+        {
+            var (meta, thumbnail) = GcodeMetadataReader.Read(path);
+            metadata = meta;
+            if (thumbnail != null) await File.WriteAllBytesAsync(_store.ThumbnailPathFor(id), thumbnail.Data, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Metadata is a nice-to-have: an unreadable header never blocks queueing the print.
+            logger.LogWarning(ex, "Could not read G-code metadata from {FileName}", fileName);
+        }
+
         var stored = new QueueJob
         {
+            Metadata = metadata,
             Id = id,
             PrinterId = printer.Id,
             FileName = Path.GetFileName(fileName),
@@ -109,6 +123,15 @@ public class PrintQueueService(
         logger.LogInformation("Queued {FileName} ({Size} bytes, {Status}) for printer {Printer}", stored.FileName, size, stored.Status, printer.Name);
         _wake.Release();
         return stored;
+    }
+
+    /// <summary>The stored thumbnail of a job, or null if it has none.</summary>
+    public (string Path, string ContentType)? Thumbnail(string jobId)
+    {
+        string? contentType;
+        lock (_lock) contentType = Queue.Find(jobId)?.Metadata?.ThumbnailContentType;
+        var path = _store.ThumbnailPathFor(jobId);
+        return contentType != null && File.Exists(path) ? (path, contentType) : null;
     }
 
     public PrintQueue.RemoveResult Remove(string jobId)

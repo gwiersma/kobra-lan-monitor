@@ -32,6 +32,9 @@ public class QueueJob
     public int Copies { get; set; } = 1;
     public int CopiesDone { get; set; }
 
+    // What the slicer wrote in the G-code (time, filament, ...), read once when the job is added.
+    public GcodeMetadata? Metadata { get; set; }
+
     [JsonIgnore]
     public bool IsPending => Status is QueueJobStatus.Queued or QueueJobStatus.Held;
 
@@ -339,6 +342,8 @@ public class PrintQueueStore(string dataDirectory)
 
     public string PathFor(string jobId) => Path.Combine(FilesDirectory, jobId + ".gcode");
 
+    public string ThumbnailPathFor(string jobId) => Path.Combine(FilesDirectory, jobId + ".thumb");
+
     private record QueueFileContent(List<QueueJob> Jobs, List<string> PausedPrinters);
 
     public (List<QueueJob> Jobs, List<string> PausedPrinters) Load()
@@ -372,7 +377,7 @@ public class PrintQueueStore(string dataDirectory)
 
     public void DeleteFile(string jobId)
     {
-        var path = PathFor(jobId);
-        if (File.Exists(path)) File.Delete(path);
+        foreach (var path in new[] { PathFor(jobId), ThumbnailPathFor(jobId) })
+            if (File.Exists(path)) File.Delete(path);
     }
 }

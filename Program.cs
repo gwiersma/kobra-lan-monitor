@@ -623,6 +623,9 @@ app.MapPost("/api/queue/{id}/release", (string id, PrintQueueService queue) => q
     ? Results.Ok(new { ok = true })
     : Results.Conflict(new { error = "this job isn't on hold" }));
 
+app.MapGet("/api/queue/{id}/thumbnail", (string id, PrintQueueService queue) =>
+    queue.Thumbnail(id) is { } thumb ? Results.File(thumb.Path, thumb.ContentType) : Results.NotFound());
+
 app.MapPost("/api/queue/{id}/move", (string id, MoveJobRequest req, PrintQueueService queue) =>
     req.Direction is "up" or "down" && queue.Move(id, req.Direction == "up" ? -1 : 1)
         ? Results.Ok(new { ok = true })
