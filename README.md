@@ -154,8 +154,10 @@ docker run -d --name kobra-lan-monitor -p 8899:8899 -v kobra-data:/app/data ghcr
 ## Running on Kubernetes (Helm)
 
 ```
-helm install kobra charts/kobra-lan-monitor -n kobra --create-namespace
+helm install kobra oci://ghcr.io/gwiersma/charts/kobra-lan-monitor --version <X.Y.Z> -n kobra --create-namespace
 ```
+
+Each release `vX.Y.Z` publishes chart `X.Y.Z`. From a checkout, use `helm install kobra charts/kobra-lan-monitor …`.
 
 See [charts/kobra-lan-monitor/README.md](charts/kobra-lan-monitor/README.md) for Ingress, persistence and all values.
 

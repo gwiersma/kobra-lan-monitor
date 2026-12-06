@@ -1,0 +1,46 @@
+name: Helm chart
+
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - run: helm lint charts/kobra-lan-monitor
+      - run: helm template ci charts/kobra-lan-monitor --set ingress.enabled=true > /dev/null
+
+  publish:
+    # Releases only: v1.2.3 publishes chart 1.2.3 with appVersion 1.2.3 (the matching image tag).
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: lint
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+
+      - name: Set chart version from the tag
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          sed -i "s/^version: .*/version: ${version}/; s/^appVersion: .*/appVersion: \"${version}\"/" charts/kobra-lan-monitor/Chart.yaml
+          cat charts/kobra-lan-monitor/Chart.yaml
+
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Package and push
+        run: |
+          helm package charts/kobra-lan-monitor -d dist
+          helm push dist/kobra-lan-monitor-*.tgz "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"
