@@ -56,6 +56,101 @@ curl -H "X-Api-Key: <key>" -F file=@model.gcode -F print=true http://<host-ip>:8
 
 The API key only works for `/api/version` and `/api/files/local`. It gives no access to the rest of the app.
 
+## Home Assistant / REST API
+
+Generate an API token on the **Queue** page (card "Home Assistant / API"). The token is separate from the slicer key: the slicer key can only upload, this one can control the printer. Every call needs `Authorization: Bearer <token>` (or `X-Api-Key: <token>`).
+
+| Method | Path | What it does |
+|---|---|---|
+| GET | `/api/v1/status` | Printer and queue status (see below) |
+| POST | `/api/v1/print/pause` | Pause the current print |
+| POST | `/api/v1/print/resume` | Resume it |
+| POST | `/api/v1/print/stop` | Stop the print (same as EMERGENCY STOP: the printer needs a reset afterwards) |
+| POST | `/api/v1/light` | `{"on": true}` |
+| POST | `/api/v1/temperature` | `{"nozzle": 210, "bed": 60}`, either or both (nozzle 0–300, bed 0–120) |
+| POST | `/api/v1/queue/plate-cleared` | Confirm the plate is empty, so the next queued job starts |
+| POST | `/api/v1/queue/pause` / `/resume` | Pause or resume the queue |
+| GET | `/api/stream.mjpg?token=<token>` | Camera as MJPEG (query token, because HA's MJPEG camera can't send headers) |
+
+Commands answer `200 {"ok":true}`; `503` means there's no live connection to the printer. `/status` returns flat JSON:
+
+```json
+{
+  "connected": true, "printer": "Kobra 3 Max", "state": "printing", "printing": true,
+  "progress": 42, "layer": 40, "totalLayers": 100, "remainingSeconds": 1210, "elapsedSeconds": 890,
+  "fileName": "cube.gcode", "nozzleTemp": 210, "nozzleTarget": 210, "bedTemp": 60, "bedTarget": 60,
+  "fanPercent": 100, "lightOn": true,
+  "queue": { "waiting": 2, "onHold": 1, "nextJob": "benchy.gcode", "currentJob": "cube.gcode",
+             "plateClear": false, "paused": false, "waitingForPlate": false }
+}
+```
+
+`queue.waitingForPlate` is the "go clear the build plate" signal, which is useful for a notification automation.
+
+Home Assistant `configuration.yaml` (put the token in `secrets.yaml` as `kobra_token: "Bearer <token>"` and `kobra_stream: "http://kobra.local:8899/api/stream.mjpg?token=<token>"`):
+
+```yaml
+rest:
+  - resource: http://kobra.local:8899/api/v1/status
+    headers:
+      Authorization: !secret kobra_token
+    scan_interval: 10
+    sensor:
+      - name: Kobra state
+        value_template: "{{ value_json.state }}"
+      - name: Kobra progress
+        value_template: "{{ value_json.progress }}"
+        unit_of_measurement: "%"
+      - name: Kobra time remaining
+        value_template: "{{ value_json.remainingSeconds }}"
+        unit_of_measurement: s
+        device_class: duration
+      - name: Kobra nozzle
+        value_template: "{{ value_json.nozzleTemp }}"
+        unit_of_measurement: "°C"
+        device_class: temperature
+      - name: Kobra bed
+        value_template: "{{ value_json.bedTemp }}"
+        unit_of_measurement: "°C"
+        device_class: temperature
+      - name: Kobra queue waiting
+        value_template: "{{ value_json.queue.waiting }}"
+    binary_sensor:
+      - name: Kobra printing
+        value_template: "{{ value_json.printing }}"
+      - name: Kobra plate needs clearing
+        value_template: "{{ value_json.queue.waitingForPlate }}"
+
+rest_command:
+  kobra_pause:
+    url: http://kobra.local:8899/api/v1/print/pause
+    method: post
+    headers:
+      Authorization: !secret kobra_token
+  kobra_resume:
+    url: http://kobra.local:8899/api/v1/print/resume
+    method: post
+    headers:
+      Authorization: !secret kobra_token
+  kobra_plate_cleared:
+    url: http://kobra.local:8899/api/v1/queue/plate-cleared
+    method: post
+    headers:
+      Authorization: !secret kobra_token
+  kobra_light:
+    url: http://kobra.local:8899/api/v1/light
+    method: post
+    headers:
+      Authorization: !secret kobra_token
+    content_type: application/json
+    payload: '{"on": {{ on | default(true) | tojson }}}'
+
+camera:
+  - platform: mjpeg
+    name: Kobra camera
+    mjpeg_url: !secret kobra_stream
+```
+
 ## Advanced tab
 
 A second tab (next to Home) for secondary/occasional-use features the main dashboard deliberately stays clear of, split honestly into two sections rather than presenting everything as equally trustworthy:

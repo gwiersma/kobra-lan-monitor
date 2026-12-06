@@ -33,35 +33,13 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
 
 var app = builder.Build();
 
-// OctoPrint-compatible slicer endpoints authenticate with X-Api-Key instead of the browser cookie
-// (slicers can't log in). They're handled before the cookie check and never redirect to /login.
-static bool IsSlicerApiPath(PathString path) =>
-    path.Equals("/api/version", StringComparison.OrdinalIgnoreCase)
-    || path.Equals("/api/files/local", StringComparison.OrdinalIgnoreCase);
+// Slicers, Home Assistant and other machines authenticate with keys/tokens, never the browser
+// cookie; see ApiAuth for which credential each path takes.
+app.Use((context, next) => ApiAuth.Middleware(context, () => next(context), appSettings));
 
 app.Use(async (context, next) =>
 {
-    if (!IsSlicerApiPath(context.Request.Path))
-    {
-        await next();
-        return;
-    }
-
-    var presented = context.Request.Headers["X-Api-Key"].ToString();
-    if (!ApiKeys.Verify(presented, appSettings.SlicerApiKeyHash))
-    {
-        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-        await context.Response.WriteAsJsonAsync(new { error = "Invalid or missing X-Api-Key" });
-        return;
-    }
-
-    context.Items["SlicerApiAuthenticated"] = true;
-    await next();
-});
-
-app.Use(async (context, next) =>
-{
-    if (context.Items.ContainsKey("SlicerApiAuthenticated"))
+    if (context.Items.ContainsKey(ApiAuth.AuthenticatedItem))
     {
         await next();
         return;
@@ -670,6 +648,28 @@ app.MapDelete("/api/settings/slicer-api-key", () =>
     appSettings.Save();
     return Results.NoContent();
 });
+
+// --- API token for home automation (Home Assistant etc.), managed from the browser ---
+
+app.MapGet("/api/settings/api-token", () =>
+    Results.Json(new { configured = !string.IsNullOrEmpty(appSettings.ApiTokenHash) }));
+
+app.MapPost("/api/settings/api-token", () =>
+{
+    var token = ApiKeys.Generate();
+    appSettings.ApiTokenHash = ApiKeys.Hash(token);
+    appSettings.Save();
+    return Results.Json(new { token });
+});
+
+app.MapDelete("/api/settings/api-token", () =>
+{
+    appSettings.ApiTokenHash = null;
+    appSettings.Save();
+    return Results.NoContent();
+});
+
+ApiV1.Map(app);
 
 // --- OctoPrint-compatible slicer upload ---
 // The minimal subset OrcaSlicer-based slicers (incl. Anycubic Slicer Next) use with host type

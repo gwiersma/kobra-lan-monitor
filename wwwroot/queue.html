@@ -208,6 +208,21 @@
       <button class="secondary" id="revokeBtn" onclick="revokeKey()" hidden>Disable slicer access</button>
     </div>
   </div>
+
+  <div class="card slicer">
+    <h2>Home Assistant / API</h2>
+    <p>Lets Home Assistant (or any script) read the status and control the printer and queue through
+      <code>/api/v1</code>. This token can stop prints, so keep it separate from the slicer key.
+      Send it as <code>Authorization: Bearer &lt;token&gt;</code>. See the README for a ready-made Home Assistant config.</p>
+    <dl>
+      <dt>Base URL</dt><dd id="apiBase"></dd>
+      <dt>API token</dt><dd id="apiToken">…</dd>
+    </dl>
+    <div class="actions">
+      <button class="primary" id="tokenBtn" onclick="generateToken()">Generate API token</button>
+      <button class="secondary" id="revokeTokenBtn" onclick="revokeToken()" hidden>Disable API access</button>
+    </div>
+  </div>
 </main>
 
 <script>
@@ -496,6 +511,41 @@ async function revokeKey() {
 }
 
 loadKeyState();
+
+document.getElementById('apiBase').textContent = location.origin + '/api/v1';
+
+function renderTokenState(configured, fresh) {
+  document.getElementById('apiToken').textContent = fresh
+    ? fresh + '  (copy it now: it is only shown once)'
+    : configured ? 'Set (hidden). Generate a new one if you lost it.' : 'Not set: API access is off.';
+  document.getElementById('tokenBtn').textContent = configured ? 'Generate new API token' : 'Generate API token';
+  document.getElementById('revokeTokenBtn').hidden = !configured;
+}
+
+async function loadTokenState() {
+  try {
+    const res = await fetch('/api/settings/api-token');
+    if (res.ok) renderTokenState((await res.json()).configured);
+  } catch (e) {}
+}
+
+async function generateToken() {
+  const btn = document.getElementById('tokenBtn');
+  if (btn.textContent.includes('new') && !confirm('Replace the API token? Home Assistant stops working until you update it.')) return;
+  const res = await fetch('/api/settings/api-token', { method: 'POST' });
+  if (!res.ok) { setMsg('Could not generate a token.', 'err'); return; }
+  const { token } = await res.json();
+  renderTokenState(true, token);
+  try { await navigator.clipboard.writeText(token); setMsg('API token copied to the clipboard.', 'ok'); } catch (e) {}
+}
+
+async function revokeToken() {
+  if (!confirm('Disable API access? Home Assistant stops working.')) return;
+  await fetch('/api/settings/api-token', { method: 'DELETE' });
+  renderTokenState(false);
+}
+
+loadTokenState();
 
 async function confirmPlate() {
   if (!confirm('Is the build plate empty and ready for the next print?')) return;
