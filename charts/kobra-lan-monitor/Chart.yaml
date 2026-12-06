@@ -1,0 +1,12 @@
+apiVersion: v2
+name: kobra-lan-monitor
+description: Self-hosted dashboard and print queue for Anycubic Kobra 3 printers over the local LAN protocol
+type: application
+version: 0.1.0
+# The image tag used when image.tag is empty. "edge" follows the master branch until releases
+# are tagged; the release workflow (#4) sets this to the released version.
+appVersion: "edge"
+home: https://github.com/gwiersma/kobra-lan-monitor
+sources:
+  - https://github.com/gwiersma/kobra-lan-monitor
+keywords: [3d-printing, anycubic, kobra, octoprint, print-queue]

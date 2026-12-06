@@ -1,0 +1,12 @@
+Kobra LAN Monitor is starting.
+
+{{- if .Values.ingress.enabled }}
+Open: {{ range .Values.ingress.hosts }}http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}/ {{ end }}
+{{- else }}
+Open it locally with:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "kobra.fullname" . }} 8899:{{ .Values.service.port }}
+and browse to http://localhost:8899/
+{{- end }}
+
+The first visit shows the setup form (printer IP + dashboard login).
+The pod must be able to reach the printer on your LAN (HTTP + MQTT, outgoing only).
