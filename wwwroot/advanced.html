@@ -61,6 +61,8 @@
   }
   .theme-toggle:hover { background: var(--bg); }
   * { box-sizing: border-box; }
+  /* Form controls don't inherit the page font by default (they showed a serif face). */
+  button, input, select, textarea { font-family: inherit; }
   /* Plain, ordinary document flow -- no height:100%/overflow on html or body. Those were needed
      for the old fixed-single-screen layout; forcing body to exactly viewport height while also
      scrolling it internally is what kept eating the bottom padding (a real, repeatedly-confirmed
@@ -234,6 +236,25 @@
   .printer-add-row input {
     padding: 7px 9px; border-radius: 6px; border: 1px solid var(--border);
     background: var(--bg); color: var(--text); font-size: 0.85rem;
+  }
+  /* --- Responsive (issue #5): same nav behaviour as the Home tab on phones. Advanced only
+     needs to be usable on a phone, not optimised. --- */
+  @media (max-width: 760px) {
+    body { padding: 12px 12px 32px; }
+    .tab-bar {
+      grid-template-columns: 1fr auto; gap: 8px; margin: -12px -12px 14px; padding: 8px 10px 0;
+      position: sticky; top: 0; z-index: 50;
+    }
+    .tab-links { grid-column: 1 / -1; grid-row: 2; }
+    .tab-links a { padding: 12px 14px; }
+    .tab-actions { flex-direction: column; align-items: flex-end; gap: 0; }
+    .stop-btn { min-height: 44px; padding: 8px 12px; font-size: 0.8rem; }
+    .stop-status:empty { display: none; }
+    .theme-toggle, .printer-manage-btn { width: 44px; height: 44px; }
+    .printer-select { min-height: 44px; max-width: 130px; }
+    .card button, .card select, .card input { min-height: 40px; }
+    .card pre, .card table { max-width: 100%; overflow-x: auto; display: block; }
+    .modal-backdrop { padding: 12px; }
   }
 </style>
 </head>

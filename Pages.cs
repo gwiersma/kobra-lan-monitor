@@ -19,7 +19,8 @@ public static class Pages
             margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
             font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif; background: var(--bg); color: var(--text);
           }
-          .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 28px; width: 340px; }
+          .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 28px; width: 340px; max-width: calc(100vw - 24px); }
+          input, button { min-height: 44px; font-size: 1rem; font-family: inherit; }
           h1 { font-size: 1.2rem; margin: 0 0 4px; }
           p.sub { color: var(--muted); margin: 0 0 20px; font-size: 0.85rem; }
           label { display: block; font-size: 0.8rem; color: var(--muted); margin: 12px 0 4px; }
