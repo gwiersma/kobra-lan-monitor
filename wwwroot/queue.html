@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Queue - Kobra LAN Monitor</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<script>
+  // Same theme key and before-first-paint trick as the Home and Advanced tabs.
+  (function () {
+    try {
+      var stored = localStorage.getItem('theme');
+      if (stored === 'light' || stored === 'dark') document.documentElement.setAttribute('data-theme', stored);
+    } catch (e) {}
+  })();
+</script>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --text: #1a1a1a; --muted: #666666; --border: #dddddd;
+    --accent: #2563eb; --good: #16a34a; --bad: #dc2626; --warn: #b45309;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #16181d; --card: #21242b; --text: #f0f0f0; --muted: #9aa0aa; --border: #33363e;
+      --accent: #5b9bff; --good: #4ade80; --bad: #f87171; --warn: #fbbf24;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #16181d; --card: #21242b; --text: #f0f0f0; --muted: #9aa0aa; --border: #33363e;
+    --accent: #5b9bff; --good: #4ade80; --bad: #f87171; --warn: #fbbf24;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+    background: var(--bg); color: var(--text); padding: 0 0 40px;
+  }
+  .tab-bar {
+    display: flex; align-items: center; gap: 8px; padding: 0 12px;
+    border-bottom: 1px solid var(--border); background: var(--card);
+    position: sticky; top: 0; z-index: 10;
+  }
+  .tab-links { display: flex; gap: 2px; flex: 1; justify-content: center; }
+  .tab-links a {
+    padding: 14px 12px; text-decoration: none; color: var(--muted); font-size: 0.9rem; font-weight: 600;
+    border-bottom: 2px solid transparent;
+  }
+  .tab-links a.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .theme-toggle {
+    background: transparent; border: 1px solid var(--border); border-radius: 8px;
+    width: 40px; height: 40px; font-size: 1rem; cursor: pointer; color: var(--text);
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 16px 12px; }
+  h1 { font-size: 1.3rem; margin: 0 0 2px; }
+  .sub { color: var(--muted); font-size: 0.88rem; margin: 0 0 14px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+
+  .plate {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
+    border-left: 4px solid var(--warn);
+  }
+  .plate.clear { border-left-color: var(--good); }
+  .plate-text { flex: 1 1 220px; }
+  .plate-text strong { display: block; margin-bottom: 2px; }
+  .plate-text span { color: var(--muted); font-size: 0.85rem; }
+
+  button.primary, label.primary {
+    background: var(--accent); color: white; border: none; border-radius: 10px;
+    padding: 0 18px; min-height: 48px; font-size: 1rem; font-weight: 700; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; text-align: center;
+  }
+  button.primary.good { background: var(--good); }
+  button.primary:disabled { opacity: 0.5; cursor: default; }
+  .plate button { flex: 1 1 200px; }
+
+  .upload { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .upload label.primary { flex: 1 1 200px; }
+  .upload input[type=file] { display: none; }
+  .msg { font-size: 0.85rem; min-height: 1.2em; margin-top: 8px; }
+  .msg.err { color: var(--bad); }
+  .msg.ok { color: var(--good); }
+
+  .jobs { list-style: none; margin: 0; padding: 0; }
+  .job { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid var(--border); }
+  .job:first-child { border-top: none; }
+  .job-pos { color: var(--muted); font-weight: 700; width: 1.6em; text-align: right; flex-shrink: 0; }
+  .job-main { flex: 1; min-width: 0; }
+  .job-name { font-weight: 600; overflow-wrap: anywhere; }
+  .job-meta { color: var(--muted); font-size: 0.8rem; margin-top: 2px; }
+  .job-error { color: var(--bad); font-size: 0.8rem; margin-top: 2px; }
+  .badge {
+    display: inline-block; font-size: 0.72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+    border: 1px solid var(--border); margin-right: 6px; vertical-align: 1px;
+  }
+  .badge.Printing, .badge.Starting, .badge.Uploading { color: var(--accent); border-color: var(--accent); }
+  .badge.Completed { color: var(--good); border-color: var(--good); }
+  .badge.Failed { color: var(--bad); border-color: var(--bad); }
+  .remove-btn {
+    background: transparent; border: 1px solid var(--border); color: var(--bad); border-radius: 10px;
+    min-width: 48px; min-height: 48px; font-size: 1.1rem; cursor: pointer; flex-shrink: 0;
+  }
+  .empty { color: var(--muted); text-align: center; padding: 16px 0; }
+</style>
+</head>
+<body>
+<nav class="tab-bar">
+  <button class="theme-toggle" id="themeToggle" onclick="cycleTheme()" title="Theme"></button>
+  <div class="tab-links">
+    <a href="/">Home</a>
+    <a href="/queue.html" class="active">Queue</a>
+    <a href="/advanced.html">Advanced</a>
+  </div>
+  <div style="width:40px"></div>
+</nav>
+
+<main>
+  <h1>Print queue</h1>
+  <p class="sub" id="printerLine">Loading…</p>
+
+  <div class="card plate" id="plateCard">
+    <div class="plate-text">
+      <strong id="plateTitle">Is the build plate clear?</strong>
+      <span id="plateHint">The next print only starts after you confirm the plate is empty.</span>
+    </div>
+    <button class="primary good" id="plateBtn" onclick="confirmPlate()">Plate is clear</button>
+  </div>
+
+  <div class="card">
+    <div class="upload">
+      <label class="primary" for="fileInput" id="uploadLabel">Add G-code to queue</label>
+      <input type="file" id="fileInput" accept=".gcode" multiple onchange="uploadFiles(this.files)">
+    </div>
+    <div class="msg" id="uploadMsg"></div>
+  </div>
+
+  <div class="card">
+    <ul class="jobs" id="jobs"><li class="empty">Loading…</li></ul>
+  </div>
+</main>
+
+<script>
+const THEME_ICONS = { auto: '\u{1F5A5}️', light: '☀️', dark: '\u{1F319}' };
+function currentTheme() {
+  try { const s = localStorage.getItem('theme'); return (s === 'light' || s === 'dark') ? s : 'auto'; }
+  catch (e) { return 'auto'; }
+}
+function renderThemeToggle() { document.getElementById('themeToggle').textContent = THEME_ICONS[currentTheme()]; }
+function cycleTheme() {
+  const next = { auto: 'light', light: 'dark', dark: 'auto' }[currentTheme()];
+  try { next === 'auto' ? localStorage.removeItem('theme') : localStorage.setItem('theme', next); } catch (e) {}
+  if (next === 'auto') document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.setAttribute('data-theme', next);
+  renderThemeToggle();
+}
+renderThemeToggle();
+
+const STATUS_LABELS = {
+  Queued: 'Queued', Uploading: 'Uploading', Starting: 'Starting', Printing: 'Printing',
+  Completed: 'Done', Failed: 'Failed',
+};
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function fmtSize(b) {
+  if (!b) return '';
+  return b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+}
+function fmtTime(t) { return t ? new Date(t).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : ''; }
+
+let lastView = null;
+
+function render(view) {
+  lastView = view;
+  const busy = ['Uploading', 'Starting', 'Printing'];
+  document.getElementById('printerLine').textContent = view.printerId
+    ? `${view.printerName} · ${view.printerConnected ? (view.printerState || 'connected') : 'not connected'}`
+    : 'No printer configured.';
+
+  const waiting = view.jobs.filter(j => j.status === 'Queued').length;
+  const active = view.jobs.some(j => busy.includes(j.status));
+  const card = document.getElementById('plateCard');
+  const btn = document.getElementById('plateBtn');
+  const title = document.getElementById('plateTitle');
+  const hint = document.getElementById('plateHint');
+  card.classList.toggle('clear', view.plateClear);
+  if (view.plateClear) {
+    title.textContent = 'Plate confirmed clear';
+    hint.textContent = waiting ? 'The next job starts as soon as the printer is idle.' : 'Add a job and it will start right away.';
+  } else if (!view.printerConnected) {
+    title.textContent = 'Printer not connected';
+    hint.textContent = 'The queue waits until the printer is back.';
+  } else if (active || ['printing', 'paused'].includes(view.printerState)) {
+    title.textContent = 'Printing';
+    hint.textContent = 'Once this print is done, clear the plate and confirm here.';
+  } else {
+    title.textContent = 'Is the build plate clear?';
+    hint.textContent = waiting
+      ? `${waiting} job${waiting === 1 ? '' : 's'} waiting. The next print only starts after you confirm the plate is empty.`
+      : 'The next print only starts after you confirm the plate is empty.';
+  }
+  if (view.printerConnected && !view.printerStateKnown && view.printerState) {
+    hint.textContent += ` (Unrecognised printer state "${view.printerState}": the queue won't start jobs from it.)`;
+  }
+  btn.disabled = view.plateClear || !view.printerConnected || active || ['printing', 'paused'].includes(view.printerState);
+
+  const list = document.getElementById('jobs');
+  if (!view.jobs.length) {
+    list.innerHTML = '<li class="empty">The queue is empty.</li>';
+    return;
+  }
+  let pos = 0;
+  list.innerHTML = view.jobs.map(j => {
+    const queued = j.status === 'Queued';
+    if (queued) pos++;
+    const meta = [fmtSize(j.sizeBytes), j.finishedAt ? 'finished ' + fmtTime(j.finishedAt)
+      : j.startedAt ? 'started ' + fmtTime(j.startedAt) : 'added ' + fmtTime(j.addedAt)].filter(Boolean).join(' · ');
+    return `<li class="job">
+      <div class="job-pos">${queued ? pos : ''}</div>
+      <div class="job-main">
+        <div class="job-name">${esc(j.fileName)}</div>
+        <div class="job-meta"><span class="badge ${esc(j.status)}">${esc(STATUS_LABELS[j.status] || j.status)}</span>${esc(meta)}</div>
+        ${j.error ? `<div class="job-error">${esc(j.error)}</div>` : ''}
+      </div>
+      ${busy.includes(j.status) ? '' : `<button class="remove-btn" title="Remove" aria-label="Remove ${esc(j.fileName)}" onclick="removeJob('${esc(j.id)}')">✕</button>`}
+    </li>`;
+  }).join('');
+}
+
+async function refresh() {
+  try {
+    const res = await fetch('/api/queue');
+    if (res.redirected) { location.href = res.url; return; }
+    if (res.ok) render(await res.json());
+  } catch (e) { /* keep last view; next poll retries */ }
+}
+
+function setMsg(text, kind) {
+  const el = document.getElementById('uploadMsg');
+  el.textContent = text;
+  el.className = 'msg' + (kind ? ' ' + kind : '');
+}
+
+async function uploadFiles(files) {
+  const label = document.getElementById('uploadLabel');
+  for (const file of files) {
+    if (!file.name.toLowerCase().endsWith('.gcode')) { setMsg(`${file.name}: only .gcode files can be queued.`, 'err'); continue; }
+    label.textContent = `Uploading ${file.name}…`;
+    const form = new FormData();
+    form.append('file', file);
+    try {
+      const res = await fetch('/api/queue', { method: 'POST', body: form });
+      const body = await res.json().catch(() => null);
+      if (res.ok) setMsg(`Added ${file.name}.`, 'ok');
+      else setMsg(`${file.name}: ${body?.error || 'upload failed (' + res.status + ')'}`, 'err');
+    } catch (e) {
+      setMsg(`${file.name}: could not reach the server.`, 'err');
+    }
+  }
+  label.textContent = 'Add G-code to queue';
+  document.getElementById('fileInput').value = '';
+  refresh();
+}
+
+async function removeJob(id) {
+  const job = lastView?.jobs.find(j => j.id === id);
+  if (!confirm(`Remove "${job?.fileName ?? 'this job'}" from the queue?`)) return;
+  const res = await fetch('/api/queue/' + encodeURIComponent(id), { method: 'DELETE' });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    setMsg(body?.error || 'Could not remove the job.', 'err');
+  }
+  refresh();
+}
+
+async function confirmPlate() {
+  if (!confirm('Is the build plate empty and ready for the next print?')) return;
+  const res = await fetch('/api/queue/plate-cleared', { method: 'POST' });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    setMsg(body?.error || 'Could not confirm the plate.', 'err');
+  }
+  refresh();
+}
+
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

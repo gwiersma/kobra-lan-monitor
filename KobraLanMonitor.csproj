@@ -38,6 +38,9 @@
          re-embeds it into the next publish output. Found live: publish-local/data/settings.json
          (Jason's own printer host and password hash) was leaking into a fresh installer publish
          before this was added. -->
+    <Compile Remove="tests/**" />
+    <Content Remove="tests/**" />
+    <None Remove="tests/**" />
     <Content Remove="publish/**" />
     <Content Remove="publish-local/**" />
     <Content Remove="publish-installer/**" />
