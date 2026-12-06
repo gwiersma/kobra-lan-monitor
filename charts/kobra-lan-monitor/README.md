@@ -4,7 +4,13 @@ Runs [Kobra LAN Monitor](https://github.com/gwiersma/kobra-lan-monitor) on Kuber
 
 ## Install
 
-From a checkout of the repo:
+From the OCI registry (every release `vX.Y.Z` publishes chart `X.Y.Z`, using image tag `X.Y.Z`):
+
+```
+helm install kobra oci://ghcr.io/gwiersma/charts/kobra-lan-monitor --version <X.Y.Z> -n kobra --create-namespace
+```
+
+Or from a checkout of the repo (uses the `edge` image):
 
 ```
 helm install kobra charts/kobra-lan-monitor -n kobra --create-namespace
