@@ -151,6 +151,14 @@ docker run -d --name kobra-lan-monitor -p 8899:8899 -v kobra-data:/app/data ghcr
 - The container runs as a non-root user and exposes a `/healthz` endpoint used by its built-in healthcheck.
 - The app only makes outgoing connections to the printer (HTTP + MQTT on your LAN), so the default bridge network is fine. No `network_mode: host` is needed.
 
+## Running on Kubernetes (Helm)
+
+```
+helm install kobra charts/kobra-lan-monitor -n kobra --create-namespace
+```
+
+See [charts/kobra-lan-monitor/README.md](charts/kobra-lan-monitor/README.md) for Ingress, persistence and all values.
+
 ## Known limitations
 
 - Currently Windows-only, due to the bundled `ffmpeg.exe` dependency for the camera stream. A Linux build would need its own ffmpeg binary and a small path change in `CameraStreamHandler.cs`.
