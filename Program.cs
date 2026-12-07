@@ -536,8 +536,15 @@ app.MapPost("/api/queue/{id}/release", (string id, PrintQueueService queue) => q
     ? Results.Ok(new { ok = true })
     : Results.Conflict(new { error = "this job isn't on hold" }));
 
-app.MapGet("/api/queue/{id}/thumbnail", (string id, PrintQueueService queue) =>
-    queue.Thumbnail(id) is { } thumb ? Results.File(thumb.Path, thumb.ContentType) : Results.NotFound());
+app.MapGet("/api/queue/{id}/thumbnail", (string id, PrintQueueService queue, HttpResponse response) =>
+{
+    if (queue.Thumbnail(id, out var pending) is { } thumb) return Results.File(thumb.Path, thumb.ContentType);
+    if (!pending) return Results.NotFound();
+    // Still rendering in the background (#59): ask the browser to try again shortly.
+    response.Headers.RetryAfter = "2";
+    response.Headers.CacheControl = "no-store";
+    return Results.StatusCode(StatusCodes.Status202Accepted);
+});
 
 // ACE slot mapping per queue job (#25).
 app.MapGet("/api/queue/{id}/mapping", (string id, PrintQueueService queue, PrinterState state) =>

@@ -63,8 +63,17 @@
     const image = document.createElement('img');
     image.alt = `Preview of ${job.fileName}`;
     image.loading = 'lazy';
-    image.src = `/api/queue/${encodeURIComponent(id)}/thumbnail`;
-    image.addEventListener('error', () => image.remove());
+    // The server renders thumbnails in the background (#59) and answers 202 until one is ready, so
+    // retry for a while before giving up on the image.
+    const source = `/api/queue/${encodeURIComponent(id)}/thumbnail`;
+    let attempts = 0;
+    image.hidden = true;
+    image.addEventListener('load', () => { image.hidden = false; });
+    image.addEventListener('error', () => {
+      if (++attempts > 60 || !image.isConnected && attempts > 1) { image.remove(); return; }
+      setTimeout(() => { image.src = `${source}?try=${attempts}`; }, 2000);
+    });
+    image.src = source;
 
     const details = document.createElement('div');
     details.className = 'slice-preview-details';

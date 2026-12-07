@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.IO.Compression;
+using System.Threading.Channels;
 
 namespace KobraLanMonitor;
 
@@ -27,6 +29,9 @@ public class PrintQueueService(
     private readonly PrintQueueStore _store = new(AppSettings.DataDirectory);
     private readonly Lock _lock = new();
     private readonly SemaphoreSlim _wake = new(0);
+    // Toolpath renders (#59): one at a time in the background, so adding a job never waits for one.
+    private readonly Channel<string> _renders = Channel.CreateUnbounded<string>(new() { SingleReader = true });
+    private readonly ConcurrentDictionary<string, byte> _rendering = new();
     private PrintQueue? _queue;
     private string? _lastUnknownState;
 
@@ -153,7 +158,6 @@ public class PrintQueueService(
                 var (meta, thumbnail) = GcodeMetadataReader.Read(path);
                 metadata = meta;
                 if (thumbnail != null) await File.WriteAllBytesAsync(_store.ThumbnailPathFor(id), thumbnail.Data, ct);
-                else RenderPreview(id, path, meta.FilamentColours);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -201,25 +205,71 @@ public class PrintQueueService(
             foreach (var job in jobs) _store.DeleteFile(job.Id);
             throw;
         }
+        foreach (var job in jobs)
+            if (job.Metadata?.ThumbnailContentType == null) QueueRender(job.Id);
         _wake.Release();
     }
 
     /// <summary>
-    /// The job's thumbnail: the one in its G-code, otherwise one rendered from the toolpath (made on
-    /// first request for jobs added before rendering existed). Null when neither is possible.
+    /// The job's thumbnail: the one in its G-code, otherwise one rendered from the toolpath. When the
+    /// render isn't there yet it is queued (also for jobs added before rendering existed) and
+    /// <paramref name="pending"/> is true; null without pending means there is no thumbnail.
     /// </summary>
-    public (string Path, string ContentType)? Thumbnail(string jobId)
+    public (string Path, string ContentType)? Thumbnail(string jobId, out bool pending)
     {
+        pending = false;
         QueueJob? job;
         lock (_lock) job = Queue.Find(jobId);
         if (job == null) return null;
         var path = _store.ThumbnailPathFor(jobId);
         if (job.Metadata?.ThumbnailContentType is { } contentType && File.Exists(path)) return (path, contentType);
-        var colours = job.Metadata?.FilamentColours ?? [];
-        var preview = _store.PreviewPathFor(jobId, multiColour: colours.Count > 1);
-        if (!File.Exists(preview) && File.Exists(_store.PathFor(jobId)))
-            RenderPreview(jobId, _store.PathFor(jobId), colours);
-        return File.Exists(preview) ? (preview, "image/png") : null;
+        var preview = _store.PreviewPathFor(jobId, multiColour: (job.Metadata?.FilamentColours.Count ?? 0) > 1);
+        if (File.Exists(preview)) return (preview, "image/png");
+        if (_failedRenders.ContainsKey(jobId) || !File.Exists(_store.PathFor(jobId))) return null;
+        QueueRender(jobId);
+        pending = true;
+        return null;
+    }
+
+    private readonly ConcurrentDictionary<string, byte> _failedRenders = new();
+
+    private void QueueRender(string jobId)
+    {
+        if (_rendering.TryAdd(jobId, 0)) _renders.Writer.TryWrite(jobId);
+    }
+
+    /// <summary>Renders queued previews one at a time until the service stops.</summary>
+    private async Task RenderLoopAsync(CancellationToken ct)
+    {
+        await foreach (var jobId in _renders.Reader.ReadAllAsync(ct))
+        {
+            try
+            {
+                QueueJob? job;
+                lock (_lock) job = Queue.Find(jobId);
+                if (job == null) continue; // removed while waiting
+                var colours = job.Metadata?.FilamentColours ?? [];
+                var rendered = await Task.Run(() => RenderPreview(jobId, _store.PathFor(jobId), colours), ct);
+                if (!rendered) _failedRenders.TryAdd(jobId, 0);
+                lock (_lock) job = Queue.Find(jobId);
+                if (job == null) _store.DeleteFile(jobId); // removed while rendering: drop the orphaned preview
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _failedRenders.TryAdd(jobId, 0);
+                logger.LogWarning(ex, "Rendering a preview for queue job {JobId} failed", jobId);
+            }
+            finally
+            {
+                _rendering.TryRemove(jobId, out _);
+            }
+        }
+    }
+
+    /// <summary>Waits until every queued render is done (tests).</summary>
+    internal async Task RendersIdleAsync(CancellationToken ct)
+    {
+        while (!_rendering.IsEmpty) await Task.Delay(20, ct);
     }
 
     /// <summary>The stored G-code of a job (for the layer viewer), or null.</summary>
@@ -230,19 +280,21 @@ public class PrintQueueService(
         return File.Exists(path) ? path : null;
     }
 
-    private void RenderPreview(string jobId, string gcodePath, IReadOnlyList<string> colours)
+    private bool RenderPreview(string jobId, string gcodePath, IReadOnlyList<string> colours)
     {
         try
         {
-            if (GcodePreview.Render(gcodePath, colours) is not { } png) return;
+            if (!File.Exists(gcodePath) || GcodePreview.Render(gcodePath, colours) is not { } png) return false;
             var target = _store.PreviewPathFor(jobId, multiColour: colours.Count > 1);
             var temporary = target + ".tmp";
             File.WriteAllBytes(temporary, png);
             File.Move(temporary, target, overwrite: true);
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             logger.LogWarning(ex, "Could not render a preview for queue job {JobId}", jobId);
+            return false;
         }
     }
 
@@ -334,6 +386,19 @@ public class PrintQueueService(
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        var renders = Task.Run(() => RenderLoopAsync(stoppingToken), CancellationToken.None);
+        try
+        {
+            await QueueLoopAsync(stoppingToken);
+        }
+        finally
+        {
+            try { await renders; } catch (OperationCanceledException) { }
+        }
+    }
+
+    private async Task QueueLoopAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {
