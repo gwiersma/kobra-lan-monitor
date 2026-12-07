@@ -1,6 +1,6 @@
 # kobra-lan-monitor Helm chart
 
-Runs [Kobra LAN Monitor](https://github.com/gwiersma/kobra-lan-monitor) on Kubernetes: one pod, a PVC for settings and the print queue, a Service, and an optional Ingress.
+Runs [Kobra LAN Monitor](https://github.com/gwiersma/kobra-lan-monitor) on Kubernetes: one Pod, a PVC for settings and the print queue, a Service, an optional Ingress, and the [built-in slicer](#slicer) (on by default, amd64 nodes only).
 
 ## Install
 
@@ -65,22 +65,22 @@ helm install kobra charts/kobra-lan-monitor -n kobra --create-namespace \
 
 ## Slicer
 
-Enable the optional Anycubic Slicer Next sidecar with `--set slicer.enabled=true`. Anycubic only
-publishes Slicer Next for amd64, so the slicer always runs on an amd64 node (`kubernetes.io/arch: amd64`):
+The chart includes the built-in slicer: a headless [Anycubic Slicer Next](https://www.anycubic.com/pages/anycubic-slicer-next)
+(image `ghcr.io/gwiersma/kobra-lan-monitor-slicer`, same tag as the app). Anycubic only publishes Slicer Next
+for amd64, so the slicer always runs on an amd64 node (`kubernetes.io/arch: amd64`).
 
-- `slicer.mode=sidecar` (default) runs it in the monitor Pod. That pins the whole Pod to amd64 nodes.
-  The slicer listens on 127.0.0.1 only.
-- `slicer.mode=deployment` gives it its own Deployment and ClusterIP Service on port 8080. The monitor
-  itself can then run on any node, including arm64. A NetworkPolicy lets only the monitor Pods reach
-  the slicer (`slicer.networkPolicy`).
-
-The slicer image `ghcr.io/gwiersma/kobra-lan-monitor-slicer` is published for amd64, with the same
-tags as the app image. It defaults to the chart's appVersion.
+- `slicer.mode=deployment` (default): the slicer gets its own Deployment and ClusterIP Service on port 8080,
+  on an amd64 node. The monitor itself can run on any node, arm64 included. A NetworkPolicy lets only the
+  monitor Pods reach the slicer (`slicer.networkPolicy`; needs a CNI that enforces NetworkPolicy).
+- `slicer.mode=sidecar`: the slicer runs as a second container in the monitor Pod and listens on 127.0.0.1
+  only. This pins the whole Pod to amd64 nodes.
+- `slicer.enabled=false`: no slicer. Use this on a cluster without amd64 nodes; otherwise the slicer Pod
+  stays Pending (the monitor still works, it just hides the slice controls).
 
 | Value | Default | Description |
 | --- | --- | --- |
-| `slicer.enabled` | `false` | Create the slicer container and wire up the monitor. |
-| `slicer.mode` | `sidecar` | `sidecar` in the monitor Pod or a separate `deployment`. |
+| `slicer.enabled` | `true` | Run the slicer and wire up the monitor. |
+| `slicer.mode` | `deployment` | A separate `deployment`, or a `sidecar` in the monitor Pod. |
 | `slicer.image.repository` | `ghcr.io/gwiersma/kobra-lan-monitor-slicer` | Slicer image repository. |
 | `slicer.image.tag` | Chart appVersion | Pin an image tag if needed. |
 | `slicer.image.pullPolicy` | `IfNotPresent` | Kubernetes image pull policy. |

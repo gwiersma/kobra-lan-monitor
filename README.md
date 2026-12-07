@@ -344,50 +344,110 @@ Settings are stored under `%LOCALAPPDATA%\KobraLanMonitor\settings.json` — out
 
 ## Running with Docker (Linux, NAS, Raspberry Pi)
 
-```
+You need Docker with the Compose plugin. Download [`docker-compose.yml`](docker-compose.yml) (or clone the repo) and run:
+
+```sh
 docker compose up -d
 ```
 
-This pulls the prebuilt image `ghcr.io/gwiersma/kobra-lan-monitor` (linux/amd64 and linux/arm64, so it also runs on a Raspberry Pi). Then open `http://<host-ip>:8899` and complete the same one-time setup form as above.
+This pulls `ghcr.io/gwiersma/kobra-lan-monitor` (linux/amd64 and linux/arm64, so it also runs on a Raspberry Pi). Open `http://<host-ip>:8899` and complete the one-time setup form.
 
 Image tags:
 - `latest`: the newest release.
 - `1.2.3` / `1.2`: a specific release.
 - `edge`: the current `master` branch.
 
-To build the image yourself from a checkout, run `docker compose up -d --build`. Without compose:
+Notes:
+- Settings and the print queue live in the `kobra-data` volume (`/app/data`). They survive `docker compose down`/`up` and upgrades. `docker compose down -v` deletes them.
+- The image bundles ffmpeg, so the camera stream works out of the box.
+- The container runs as a non-root user and has a `/healthz` healthcheck.
+- The default bridge network is enough: the app only makes outgoing connections to the printer.
+- **Upgrade:** `docker compose pull && docker compose up -d`.
+- **Build from a checkout instead:** add `--build`.
 
-```
+Without Compose:
+
+```sh
 docker run -d --name kobra-lan-monitor -p 8899:8899 -v kobra-data:/app/data ghcr.io/gwiersma/kobra-lan-monitor:latest
 ```
 
-- The image bundles Linux ffmpeg, so the camera stream works out of the box. No `ffmpeg.exe` is needed.
-- Settings are stored in the `kobra-data` named volume (mounted at `/app/data`), so they survive `docker compose down`/`up` and image upgrades. `docker compose down -v` deletes them.
-- The container runs as a non-root user and exposes a `/healthz` endpoint used by its built-in healthcheck.
-- The default bridge network supports the app’s outgoing HTTP and MQTT connections to the printer on your LAN.
+### With the built-in slicer (amd64 only)
 
-### Built-in slicer (amd64)
+The [built-in slicer](#built-in-slicer) runs in a second container, `ghcr.io/gwiersma/kobra-lan-monitor-slicer`. Anycubic only publishes Slicer Next for amd64, so this needs an amd64 host. On a Raspberry Pi, skip this: the app hides the slicer and everything else works.
 
-The optional slicer sidecar runs the official [Anycubic Slicer Next](https://www.anycubic.com/pages/anycubic-slicer-next) Linux package (AGPL-3.0) headless. Anycubic only publishes that package for amd64. So the slicer works on an amd64 host only. On a Raspberry Pi or another arm64 host the slicer function stays off, and everything else works as usual.
-
-Start it with the `slicer` profile:
+Start both containers with the `slicer` profile:
 
 ```sh
 docker compose --profile slicer up -d
 ```
 
-The slicer image `ghcr.io/gwiersma/kobra-lan-monitor-slicer` is published for amd64 with the same tags as the app image (`latest`, a version such as `1.2.0`, or `edge` for master). Use the same tag for both.
+Use the same tag for the app and the slicer image. They are published together. Add `--build` to build both from a checkout. The slicer build downloads Slicer Next from Anycubic's APT repository and checks its SHA-256. Set `ANYCUBIC_SLICER_VERSION` to build another Slicer Next version.
 
-To build it yourself, add `--build`. The build downloads the package from Anycubic's APT repository and checks its SHA-256. Set `ANYCUBIC_SLICER_VERSION` to build another Slicer Next version.
+The slicer container is hardened: read-only, all capabilities dropped, and a 2 GB tmpfs for `/tmp`. Its port is not published; only the app talks to it. These variables (in a `.env` file next to `docker-compose.yml`, or in your shell) tune it:
 
-The image contains Anycubic Slicer Next, licensed under the GNU AGPL v3 (`/usr/LICENSE.txt` in the image). Anycubic publishes its source at [github.com/ANYCUBIC-3D/AnycubicSlicerNext](https://github.com/ANYCUBIC-3D/AnycubicSlicerNext).
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `KOBRA_SLICER_ENABLED` | `auto` | `auto`: slicer on when the app runs on amd64. `true`/`false` force it. |
+| `KOBRA_SLICER_CPUS` / `KOBRA_SLICER_MEMORY` | `4` / `2g` | CPU and memory limit of the slicer container. |
+| `KOBRA_SLICE_TIMEOUT_SECONDS` | `120` | The app's deadline per slice job. |
+| `KOBRA_SLICER_MAX_SLICE_TIME` | `120` | Time cap inside the slicer. Raise it together with the timeout above. |
+| `KOBRA_SLICER_MAX_TRIANGLES` | `1000000` | Triangle limit per plate. |
+
+Check the slicer with `docker compose --profile slicer logs slicer`.
+
+Without Compose, put both containers on one network:
+
+```sh
+docker network create kobra
+docker run -d --name kobra-slicer --network kobra --read-only --tmpfs /tmp:size=2g --cap-drop ALL \
+  ghcr.io/gwiersma/kobra-lan-monitor-slicer:latest
+docker run -d --name kobra-lan-monitor --network kobra -p 8899:8899 -v kobra-data:/app/data \
+  -e Slicer__Url=http://kobra-slicer:8080 ghcr.io/gwiersma/kobra-lan-monitor:latest
+```
+
+## Running on Kubernetes (Helm)
+
+The Helm chart runs the app with a PersistentVolumeClaim for settings and the print queue, a Service, and an optional Ingress. The built-in slicer is included and on by default.
+
+Install from a checkout of this repo. This uses the `edge` images:
+
+```sh
+helm install kobra charts/kobra-lan-monitor -n kobra --create-namespace
+kubectl -n kobra port-forward svc/kobra-kobra-lan-monitor 8899:8899
+```
+
+Then open http://localhost:8899/ and complete the setup form. Every release `vX.Y.Z` also publishes the chart to the OCI registry, using image tag `X.Y.Z`:
+
+```sh
+helm install kobra oci://ghcr.io/gwiersma/charts/kobra-lan-monitor --version <X.Y.Z> -n kobra --create-namespace
+```
+
+**The slicer on Kubernetes.** Anycubic only publishes Slicer Next for amd64, so the slicer always runs on an amd64 node. Pick the mode that fits your cluster:
+
+| Cluster | Values | Result |
+| --- | --- | --- |
+| amd64, or mixed amd64 + arm64 | defaults (`slicer.mode=deployment`) | The slicer gets its own Deployment on an amd64 node; the app runs on any node. A NetworkPolicy lets only the app reach the slicer. |
+| amd64, one Pod wanted | `--set slicer.mode=sidecar` | The slicer runs inside the app's Pod. That pins the Pod to amd64. |
+| arm64 only (e.g. Raspberry Pi) | `--set slicer.enabled=false` | No slicer; the app hides the slice controls. |
+
+Check it with `kubectl -n kobra get pods -o wide`. In deployment mode the slicer Pod is called `kobra-kobra-lan-monitor-slicer-…`.
+
+**Ingress, persistence, login settings and all other values:** see the [chart README](charts/kobra-lan-monitor/README.md).
+
+**Upgrade:** `helm upgrade kobra charts/kobra-lan-monitor -n kobra`, or the OCI chart with a new `--version`.
+
+**Uninstall:** `helm uninstall kobra -n kobra`. The PVC with your settings is kept on purpose. Delete it with `kubectl -n kobra delete pvc -l app.kubernetes.io/instance=kobra`.
+
+## Built-in slicer
+
+The optional slicer runs the official [Anycubic Slicer Next](https://www.anycubic.com/pages/anycubic-slicer-next) Linux package headless, so you can slice STL, STEP and 3MF files straight into the print queue. To deploy it, see [Docker](#with-the-built-in-slicer-amd64-only) or [Kubernetes](#running-on-kubernetes-helm).
 
 **When the slicer is on.** The app setting `Slicer__Enabled` decides:
 
 | Value | Slicer function |
 | --- | --- |
 | `auto` (default) | On when the app runs on amd64, off otherwise. |
-| `true` | Always on. Use this when the slicer runs on a separate amd64 machine or node. |
+| `true` | Always on. Use this when the slicer runs on another amd64 machine or node. The Helm chart sets this. |
 | `false` | Always off. |
 
 The slicer must also be reachable on `Slicer__Url`. Without a reachable slicer, **Queue** hides the slice controls.
@@ -409,31 +469,14 @@ Models can be up to 100 MB. Slice jobs run one at a time. The resulting G-code j
 
 **Custom profiles.** **Edit profile** saves changed JSON settings under your own name, in `/app/data/slicer-profiles`. A custom profile replaces the chosen profiles for STL and STEP, and the project settings for a 3MF.
 
-**Limits.** These Compose variables tune the slicer:
-- `KOBRA_SLICER_CPUS`, default 4;
-- `KOBRA_SLICER_MEMORY`, default 2g;
-- `KOBRA_SLICE_TIMEOUT_SECONDS`, the app's deadline per job;
-- `KOBRA_SLICER_MAX_SLICE_TIME`, the time cap inside the slicer;
-- `KOBRA_SLICER_MAX_TRIANGLES`, the triangle limit per plate, default 1,000,000.
-
-Raise both timeouts together for long slices.
-
-**Updates.** At startup and every 24 hours the sidecar checks Anycubic's APT index. **Queue** shows when a newer profile bundle is available. To install it, rebuild the sidecar.
+**Updates.** At startup and every 24 hours the slicer checks Anycubic's APT index. **Queue** shows when a newer profile bundle is available. It arrives with a newer slicer image, or when you rebuild it.
 
 **Troubleshooting.**
-- If the slice controls are missing, check `Slicer__Enabled`, and look at `docker compose --profile slicer logs slicer`.
+- If the slice controls are missing, check `Slicer__Enabled` and the slicer's logs.
 - If the slicer is killed, reduce model complexity or raise its memory limit.
 - For a timeout on a multi-plate project, slice one plate at a time.
 
-## Running on Kubernetes (Helm)
-
-```
-helm install kobra oci://ghcr.io/gwiersma/charts/kobra-lan-monitor --version <X.Y.Z> -n kobra --create-namespace
-```
-
-Each release `vX.Y.Z` publishes chart `X.Y.Z`. From a checkout, use `helm install kobra charts/kobra-lan-monitor …`.
-
-See [charts/kobra-lan-monitor/README.md](charts/kobra-lan-monitor/README.md) for Ingress, persistence and all values.
+**Licence.** The slicer image contains Anycubic Slicer Next, licensed under the GNU AGPL v3 (`/usr/LICENSE.txt` in the image). Anycubic publishes its source at [github.com/ANYCUBIC-3D/AnycubicSlicerNext](https://github.com/ANYCUBIC-3D/AnycubicSlicerNext).
 
 ## Known limitations
 
