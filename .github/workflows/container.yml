@@ -6,6 +6,8 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * 1"
 
 permissions:
   contents: read
@@ -26,6 +28,7 @@ jobs:
         run: python3 -m unittest discover -s tests/python -v
 
   image:
+    if: github.event_name != 'schedule'
     needs: test
     runs-on: ubuntu-latest
     permissions:
@@ -75,6 +78,9 @@ jobs:
     # Anycubic Slicer Next only exists for amd64, so this image is amd64-only.
     needs: test
     runs-on: ubuntu-latest
+    concurrency:
+      group: slicer-image-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: read
       packages: write
@@ -90,8 +96,28 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Resolve the Anycubic package for edge
+        id: package
+        if: github.ref == 'refs/heads/master'
+        env:
+          SLICER_IMAGE: ${{ env.IMAGE }}-slicer
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          args=()
+          if [[ "$EVENT_NAME" == schedule ]]; then
+            config=$(docker buildx imagetools inspect "$SLICER_IMAGE:edge" --format '{{json .Image}}')
+            published=$(jq -er '.config.Labels["org.opencontainers.image.version"] // empty' <<< "$config")
+            if [[ "$published" == edge ]]; then
+              published=$(sed -n 's/^ARG SLICER_VERSION=//p' docker/slicer/Dockerfile)
+            fi
+            args=(--published "$published")
+          fi
+          version=$(python3 docker/slicer/profile_updates.py "${args[@]}")
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
       # Same tags as the app image: v1.2.3 -> 1.2.3, 1.2, latest; master -> edge; PRs build only.
       - id: meta
+        if: github.event_name != 'schedule' || steps.package.outputs.version != ''
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.IMAGE }}-slicer
@@ -99,16 +125,18 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-            type=edge,branch=master
+            type=raw,value=edge,enable=${{ github.ref == 'refs/heads/master' }}
             type=ref,event=pr
 
       - uses: docker/build-push-action@v6
+        if: github.event_name != 'schedule' || steps.package.outputs.version != ''
         with:
           context: .
           file: docker/slicer/Dockerfile
           platforms: linux/amd64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
+          build-args: ${{ steps.package.outputs.version != '' && format('SLICER_VERSION={0}', steps.package.outputs.version) || '' }}
           # Keep the Dockerfile's version label, which describes the bundled slicer package.
           labels: org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=slicer

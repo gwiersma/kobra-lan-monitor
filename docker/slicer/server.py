@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from flatten_slicer_profiles import SETTINGS_ID, flatten, flatten_for_cli, load_all
-from profile_updates import check_updates
+from profile_updates import ANYCUBIC_REPO, check_updates
 
 MAX_MODEL = 100 * 1024 * 1024
 MAX_PROFILE = 256 * 1024
@@ -541,7 +541,7 @@ if __name__ == "__main__":
     state = State()
     interval = int(os.getenv("PROFILE_CHECK_INTERVAL_SECONDS", "86400"))
     if interval > 0:
-        repo = os.getenv("ANYCUBIC_REPO", "https://cdn-platform-slicer.anycubicloud.com/prod").rstrip("/")
+        repo = os.getenv("ANYCUBIC_REPO", ANYCUBIC_REPO).rstrip("/")
         threading.Thread(target=check_updates, args=(
             repo, state.package_version, state.package_checksum, state.profile_version, str(MANIFEST).lstrip("/"),
             interval, state.publish,

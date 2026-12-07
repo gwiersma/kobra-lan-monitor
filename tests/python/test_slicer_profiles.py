@@ -1,5 +1,6 @@
 """Unit tests for the profile flattening and the slicer catalog (run: python3 -m unittest discover tests/python)."""
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -9,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "docker" / "slicer")]
 
 from flatten_slicer_profiles import flatten, flatten_for_cli, load_all  # noqa: E402
+from profile_updates import latest_package, version_to_publish  # noqa: E402
 import server  # noqa: E402
 
 PROFILES = {
@@ -27,6 +29,25 @@ PROFILES = {
     "PLA @Kobra 0.4": {"type": "filament", "name": "PLA @Kobra 0.4", "inherits": "filament_base",
                        "instantiation": "true", "filament_vendor": ["Anycubic"], "compatible_printers": ["Kobra 0.4"]},
 }
+
+
+@unittest.skipUnless(shutil.which("dpkg"), "Debian package version comparison requires dpkg")
+class PackageUpdateTests(unittest.TestCase):
+    def test_selects_newest_amd64_package_in_unsorted_index(self):
+        index = "\n\n".join(
+            f"Package: anycubicslicernext\nArchitecture: {arch}\nVersion: {version}"
+            for arch, version in [("amd64", "1:2.0.0.10"), ("arm64", "1:2.0.0.11"), ("amd64", "1:2.0.0.7")]
+        )
+        self.assertEqual(latest_package(index)["Version"], "1:2.0.0.10")
+
+    def test_publishes_only_a_newer_package(self):
+        self.assertEqual(version_to_publish("1:2.0.0.10", "1:2.0.0.7"), "1:2.0.0.10")
+        self.assertEqual(version_to_publish("1:2.0.0.10"), "1:2.0.0.10")
+        self.assertIsNone(version_to_publish("1:2.0.0.7", "1:2.0.0.7"))
+        self.assertIsNone(version_to_publish("1:2.0.0.7", "2.0.0.7"))
+        self.assertIsNone(version_to_publish("1:2.0.0.7", "1:2.0.0.10"))
+        with self.assertRaises(ValueError):
+            version_to_publish("1:2.0.0.7\nother=value")
 
 
 class FlattenTests(unittest.TestCase):

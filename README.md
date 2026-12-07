@@ -388,6 +388,8 @@ docker compose --profile slicer up -d
 
 Use the same tag for the app and the slicer image. They are published together. Add `--build` to build both from a checkout. The slicer build downloads Slicer Next from Anycubic's APT repository and checks its SHA-256. Set `ANYCUBIC_SLICER_VERSION` to build another Slicer Next version.
 
+The published slicer `edge` tag uses the newest package from Anycubic's APT index. A weekly CI check rebuilds and republishes it when the index contains a newer version than the image. Release tags and local builds use the version pinned in the Dockerfile by default.
+
 The slicer container is hardened: read-only, all capabilities dropped, and a 2 GB tmpfs for `/tmp`. Its port is not published; only the app talks to it. These variables (in a `.env` file next to `docker-compose.yml`, or in your shell) tune it:
 
 | Variable | Default | Meaning |
