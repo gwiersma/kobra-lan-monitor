@@ -34,7 +34,7 @@ window.plateCheck = (() => {
       : 'The camera could not check the plate';
     $('plateDetail').textContent = [
       result?.message,
-      result?.changedPercent != null ? `${result.changedPercent}% of the plate changed (object from ${state.thresholdPercent}%)` : '',
+      result?.changedPercent > 0 ? `${result.changedPercent}% of the plate area changed` : '',
       result?.checkedAt ? `checked ${new Date(result.checkedAt).toLocaleTimeString()}` : '',
       state.settings.autoConfirm ? 'continues automatically when empty' : '',
     ].filter(Boolean).join(' · ');

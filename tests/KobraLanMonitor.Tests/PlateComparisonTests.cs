@@ -58,6 +58,29 @@ public class PlateComparisonTests
         Assert.Equal(PlateVerdict.ObjectSeen, dark.Verdict);
     }
 
+    [Theory]
+    [InlineData(2, 230, 1.0)]
+    [InlineData(3, 60, 0.8)]
+    public void A_tiny_part_is_seen_at_default_sensitivity(int size, byte shade, double brightness)
+    {
+        var current = WithObject(EmptyPlate(brightness, seed: 5), 71, 72, size, size, shade);
+        var result = PlateComparison.Compare(EmptyPlate(), current, Defaults);
+
+        Assert.True(result.ChangedPercent < PlateComparison.ThresholdPercent(Defaults.Sensitivity));
+        Assert.Equal(PlateVerdict.ObjectSeen, result.Verdict);
+    }
+
+    [Fact]
+    public void Isolated_bright_camera_pixels_do_not_look_like_a_small_object()
+    {
+        var current = EmptyPlate(seed: 2);
+        current[70 * W + 70] = 255;
+        current[75 * W + 75] = 255;
+        current[90 * W + 80] = 255;
+
+        Assert.Equal(PlateVerdict.Empty, PlateComparison.Compare(EmptyPlate(), current, Defaults).Verdict);
+    }
+
     [Fact]
     public void Only_the_plate_area_counts()
     {

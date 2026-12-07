@@ -111,7 +111,7 @@ The camera helps with the plate rule; it doesn't replace it.
 Under **Camera check…** you can:
 - turn the check off;
 - set the **plate area** in the picture (% from each edge), so the frame, cables or the toolhead don't count;
-- set the **sensitivity** (1–10). At the default 5 an object is reported when about 0.4% of the plate area changed. Raise it for small or flat parts, lower it if light changes cause false alarms;
+- set the **sensitivity** (1–10). At the default 5 the camera looks for both concentrated changes from small objects and changes across the plate. Raise it for faint parts, or lower it if light changes cause false alarms;
 - take a new picture of the empty plate;
 - let an empty plate **continue automatically**. This is off by default: a thin or transparent part can look like an empty plate, so only turn it on once the check has been right for a while.
 
@@ -560,6 +560,8 @@ Check it with `kubectl -n kobra get pods -o wide`. In deployment mode the slicer
 The original project publishes a one-click Windows installer (bundled runtime and ffmpeg) on its [releases page](https://github.com/A-to-PC/kobra-lan-monitor/releases/latest). It doesn't include this fork's additions such as the queue, the slicer integration or the ACE features; for those, use Docker or build from source.
 
 ### Build from source (any OS)
+
+The ASP.NET Core entry point is `Program.cs`. Application code is grouped by feature under `src/`, the dashboard assets are under `wwwroot/`, and the headless slicer lives under `docker/slicer/`.
 
 Requirements: the .NET 10 SDK and ffmpeg (on Windows put `ffmpeg.exe` next to `KobraLanMonitor.csproj`; elsewhere set `FfmpegPath`, for example `--FfmpegPath=/usr/bin/ffmpeg`).
 

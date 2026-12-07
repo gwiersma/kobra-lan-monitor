@@ -3,7 +3,7 @@ namespace KobraLanMonitor;
 
 /// <summary>
 /// Camera check of the build plate (#81), per printer. The plate area is a rectangle as fractions of
-/// the frame (0–1); sensitivity 1–10 sets how much of that area must change to count as an object.
+/// the frame (0–1); sensitivity 1–10 controls how small and faint a change can count as an object.
 /// Off for auto-confirm by default: the camera only advises unless the user turns that on.
 /// </summary>
 public record PlateCheckSettings(
@@ -34,17 +34,16 @@ public record PlateComparisonResult(PlateVerdict Verdict, double ChangedPercent)
 /// Compares a frame of the plate with a reference frame of the empty plate: both small greyscale
 /// images (<see cref="Width"/> × <see cref="Height"/>, one byte per pixel). No model: a blurred
 /// difference inside the plate area, after evening out the overall brightness, so the printer light
-/// or daylight doesn't count as an object. What fraction of changed pixels means "object" comes from
-/// the sensitivity.
+/// or daylight doesn't count as an object. Small objects also count when neighbouring pixels in
+/// the original frames change together, before blurring dilutes their contrast.
 /// </summary>
 public static class PlateComparison
 {
     public const int Width = 160, Height = 120;
     private const int PixelThreshold = 28;
 
-    /// <summary>Changed share of the plate area (in %) at which an object is reported: 2% at
-    /// sensitivity 1, down to 0.05% at 10. At 5 (default) about 0.4%, roughly a 20 mm part on a
-    /// 500 mm bed seen from above.</summary>
+    /// <summary>Plate-wide change threshold (in %): 2% at sensitivity 1, about 0.4% at 5,
+    /// and 0.05% at 10. Smaller local changes have their own threshold.</summary>
     public static double ThresholdPercent(int sensitivity) =>
         2.0 * Math.Pow(0.05 / 2.0, (Math.Clamp(sensitivity, 1, 10) - 1) / 9.0);
 
@@ -69,7 +68,41 @@ public static class PlateComparison
                 if (Math.Abs(a[y * Width + x] - b[y * Width + x] * scale) > PixelThreshold) changed++;
 
         var percent = 100.0 * changed / ((x1 - x0) * (y1 - y0));
-        return new(percent >= ThresholdPercent(s.Sensitivity) ? PlateVerdict.ObjectSeen : PlateVerdict.Empty, Math.Round(percent, 2));
+        var objectSeen = percent >= ThresholdPercent(s.Sensitivity)
+            || HasLocalChange(reference, current, scale, s.Sensitivity, x0, y0, x1, y1);
+        return new(objectSeen ? PlateVerdict.ObjectSeen : PlateVerdict.Empty, Math.Round(percent, 2));
+    }
+
+    private static bool HasLocalChange(byte[] reference, byte[] current, double scale, int sensitivity,
+        int x0, int y0, int x1, int y1)
+    {
+        var size = sensitivity >= 5 ? 2 : sensitivity == 4 ? 3 : 4;
+        var threshold = 44 - 2.5 * (sensitivity - 1);
+        var changes = new sbyte[Width * Height];
+        for (var y = y0; y < y1; y++)
+            for (var x = x0; x < x1; x++)
+            {
+                var index = y * Width + x;
+                var difference = reference[index] - current[index] * scale;
+                if (Math.Abs(difference) > threshold) changes[index] = (sbyte)Math.Sign(difference);
+            }
+
+        // Require a solid patch moving in the same direction. Isolated noise and alternating
+        // changes along texture edges don't provide that support.
+        for (var y = y0; y <= y1 - size; y++)
+            for (var x = x0; x <= x1 - size; x++)
+            {
+                var direction = changes[y * Width + x];
+                if (direction == 0) continue;
+
+                var matching = 0;
+                for (var dy = 0; dy < size; dy++)
+                    for (var dx = 0; dx < size; dx++)
+                        if (changes[(y + dy) * Width + x + dx] == direction) matching++;
+
+                if (matching == size * size) return true;
+            }
+        return false;
     }
 
     // 3 x 3 box blur: takes the sensor noise out without losing a small part.
