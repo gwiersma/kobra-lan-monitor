@@ -1,3 +1,6 @@
+{{- if and .Values.slicer.enabled (not (has .Values.slicer.mode (list "sidecar" "deployment"))) }}
+{{- fail "slicer.mode must be sidecar or deployment" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -46,6 +49,16 @@ spec:
               value: "8899"
             - name: KOBRA_LAN_MONITOR_DATA_DIR
               value: /app/data
+            {{- if .Values.slicer.enabled }}
+            - name: Slicer__Url
+              {{- if eq .Values.slicer.mode "deployment" }}
+              value: "http://{{ include "kobra.slicerName" . }}:8080"
+              {{- else }}
+              value: "http://127.0.0.1:8080"
+              {{- end }}
+            - name: Slicer__TimeoutSeconds
+              value: {{ .Values.slicer.timeoutSeconds | toString | quote }}
+            {{- end }}
             {{- range $name, $value := .Values.env }}
             - name: {{ $name }}
               value: {{ $value | quote }}
@@ -94,7 +107,14 @@ spec:
             # readOnlyRootFilesystem: .NET and ffmpeg still need a writable /tmp.
             - name: tmp
               mountPath: /tmp
+        {{- if and .Values.slicer.enabled (eq .Values.slicer.mode "sidecar") }}
+        {{- include "kobra.slicerContainer" . | nindent 8 }}
+        {{- end }}
       volumes:
+        {{- if and .Values.slicer.enabled (eq .Values.slicer.mode "sidecar") }}
+        - name: slicer-tmp
+          emptyDir: {}
+        {{- end }}
         - name: data
           {{- if .Values.persistence.enabled }}
           persistentVolumeClaim:

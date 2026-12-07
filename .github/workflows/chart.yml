@@ -18,6 +18,8 @@ jobs:
       - uses: azure/setup-helm@v4
       - run: helm lint charts/kobra-lan-monitor
       - run: helm template ci charts/kobra-lan-monitor --set ingress.enabled=true > /dev/null
+      - run: helm lint charts/kobra-lan-monitor --set slicer.enabled=true
+      - run: helm lint charts/kobra-lan-monitor --set slicer.enabled=true --set slicer.mode=deployment
 
   publish:
     # Releases only: v1.2.3 publishes chart 1.2.3 with appVersion 1.2.3 (the matching image tag).

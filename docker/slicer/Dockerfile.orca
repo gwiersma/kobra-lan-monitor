@@ -1,0 +1,83 @@
+# syntax=docker/dockerfile:1
+# The upstream AppImages are verified before extraction. No FUSE device is needed at runtime.
+FROM debian:trixie-slim AS orca
+ARG TARGETARCH
+ARG ORCA_VERSION=2.5.3
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl squashfs-tools
+WORKDIR /tmp/orca
+# The AppImage ships compiled preset caches. Restore the JSON used by the profile editor.
+RUN set -eux; \
+    case "$TARGETARCH" in \
+      amd64) suffix=""; sha=9f267beb0d6264d0326c888616d2a5a81461acb847de1c44a5a3178b3049b89a ;; \
+      arm64) suffix="_aarch64"; sha=c81ccb6553e92d138d3a67e887029cf82f7f68c44df7a6c9fea9eb0675f53810 ;; \
+      *) exit 1 ;; \
+    esac; \
+    upstream=https://github.com/OrcaSlicer/OrcaSlicer; \
+    curl -fsSL --retry 3 "$upstream/releases/download/v$ORCA_VERSION/OrcaSlicer_Linux_AppImage_Ubuntu2404${suffix}_V$ORCA_VERSION.AppImage" -o orca.AppImage; \
+    echo "$sha  orca.AppImage" | sha256sum -c -; \
+    chmod +x orca.AppImage; \
+    unsquashfs -processors 2 -offset "$(./orca.AppImage --appimage-offset)" -d /orca orca.AppImage; \
+    curl -fsSL --retry 3 "https://codeload.github.com/OrcaSlicer/OrcaSlicer/tar.gz/refs/tags/v$ORCA_VERSION" -o source.tar.gz; \
+    tar -xzf source.tar.gz --strip-components=1 -C /orca \
+        "OrcaSlicer-$ORCA_VERSION/LICENSE.txt" \
+        "OrcaSlicer-$ORCA_VERSION/resources/profiles/Anycubic.json" \
+        "OrcaSlicer-$ORCA_VERSION/resources/profiles/Anycubic"; \
+    printf '%s\n' "$ORCA_VERSION" > /orca/VERSION; \
+    printf '%s\n' "$sha" > /orca/SHA256
+
+# Trixie provides the FFmpeg 7 libraries used by the upstream executable.
+FROM debian:trixie-slim
+ARG ORCA_VERSION=2.5.3
+LABEL org.opencontainers.image.licenses="AGPL-3.0-only AND MIT" \
+      org.opencontainers.image.source="https://github.com/gwiersma/kobra-lan-monitor" \
+      org.opencontainers.image.documentation="https://github.com/OrcaSlicer/OrcaSlicer/tree/v${ORCA_VERSION}" \
+      io.github.gwiersma.orcaslicer.source="https://github.com/OrcaSlicer/OrcaSlicer/tree/v${ORCA_VERSION}"
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates fonts-dejavu-core gmsh libavcodec61 libavformat61 libavutil59 libswscale8 \
+      libglu1-mesa libgtk-3-0t64 libwebkit2gtk-4.1-0 libsm6 libice6 libnss3 libgstreamer-plugins-base1.0-0 \
+      libsecret-1-0 libxcb-cursor0 libgl1 libegl1 libopengl0 python3 \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --uid 1654 --user-group --no-create-home slicer
+
+COPY --from=orca /orca /opt/orca
+COPY LICENSE /usr/share/doc/kobra-slicer/LICENSE
+ENV SLICER_ENGINE=OrcaSlicer SLICER_CLI=/opt/orca/AppRun LC_ALL=C.UTF-8
+WORKDIR /opt/kobra-slicer
+COPY tools/flatten_slicer_profiles.py docker/slicer/server.py docker/slicer/profile_updates.py ./
+RUN set -eux; \
+    vendor="$(find /opt/orca -path '*/profiles/Anycubic' -type d -print -quit)"; \
+    test -n "$vendor"; \
+    ln -s "$(dirname "$vendor")" /opt/kobra-slicer/vendor-profiles; \
+    python3 flatten_slicer_profiles.py "$vendor" profiles \
+        "Anycubic Kobra 3 Max 0.4 nozzle" \
+        "0.20mm Standard @Anycubic Kobra 3 Max 0.4 nozzle" \
+        "Anycubic PLA @Anycubic Kobra 3 Max 0.4 nozzle"
+ENV SLICER_VENDOR=/opt/kobra-slicer/vendor-profiles/Anycubic
+USER 1654:1654
+# Exercise the packaged CLI and presets on each architecture before publishing.
+RUN --network=none python3 - <<'PYTHON'
+import struct
+import tempfile
+import zipfile
+from pathlib import Path
+
+from server import PROFILES, State, slice_model
+
+State()
+vertices = [(0, 0, 0), (20, 0, 0), (0, 20, 0), (0, 0, 20)]
+faces = [(0, 2, 1), (0, 1, 3), (0, 3, 2), (1, 2, 3)]
+with tempfile.TemporaryDirectory() as directory:
+    work = Path(directory)
+    model = work / "model.stl"
+    with model.open("wb") as file:
+        file.write(bytes(80))
+        file.write(struct.pack("<I", len(faces)))
+        for face in faces:
+            coordinates = [value for vertex in face for value in vertices[vertex]]
+            file.write(struct.pack("<12fH", 0, 0, 0, *coordinates, 0))
+    archive = slice_model(work, model, PROFILES, 0, 120)
+    with zipfile.ZipFile(archive) as result:
+        assert result.getinfo("Metadata/plate_1.gcode").file_size > 0
+PYTHON
+EXPOSE 8080
+ENTRYPOINT ["python3", "-u", "/opt/kobra-slicer/server.py"]

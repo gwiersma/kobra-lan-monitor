@@ -30,3 +30,47 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- define "kobra.claimName" -}}
 {{- .Values.persistence.existingClaim | default (include "kobra.fullname" .) }}
 {{- end }}
+
+{{- define "kobra.slicerName" -}}
+{{- printf "%s-slicer" (include "kobra.fullname" . | trunc 56 | trimSuffix "-") -}}
+{{- end -}}
+
+{{- define "kobra.slicerSelector" -}}
+app.kubernetes.io/name: {{ include "kobra.slicerName" . }}
+app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/component: slicer
+{{- end -}}
+
+{{- define "kobra.slicerContainer" -}}
+- name: slicer
+  image: "{{ .Values.slicer.image.repository }}:{{ .Values.slicer.image.tag | default .Chart.AppVersion }}"
+  imagePullPolicy: {{ .Values.slicer.image.pullPolicy }}
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    runAsNonRoot: true
+    runAsUser: 1654
+    runAsGroup: 1654
+    capabilities:
+      drop: [ALL]
+  ports:
+    - name: slicer-http
+      containerPort: 8080
+  env:
+    - name: SLICER_MAX_TRIANGLES
+      value: {{ .Values.slicer.maxTriangles | toString | quote }}
+    - name: SLICER_MAX_SLICE_TIME
+      value: {{ .Values.slicer.maxSliceTime | toString | quote }}
+  livenessProbe:
+    httpGet: { path: /healthz, port: slicer-http }
+    initialDelaySeconds: 10
+    periodSeconds: 30
+  readinessProbe:
+    httpGet: { path: /healthz, port: slicer-http }
+    periodSeconds: 10
+  resources:
+    {{- toYaml .Values.slicer.resources | nindent 4 }}
+  volumeMounts:
+    - name: slicer-tmp
+      mountPath: /tmp
+{{- end -}}

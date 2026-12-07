@@ -3,6 +3,8 @@ using System.Text.Json.Serialization;
 
 namespace KobraLanMonitor;
 
+internal sealed record SlicerPrinterModel(string Host, string Id, string Name);
+
 public class PrinterState
 {
     public string ConnectionStatus { get; set; } = "connecting"; // connecting | connected | disconnected | error
@@ -25,6 +27,8 @@ public class PrinterState
     public int? PrintSpeedMode { get; set; }
     public string? PrinterVersion { get; set; }
     public string? AceProVersion => _aceBoxes.FirstOrDefault()?.Version;
+
+    internal SlicerPrinterModel? SlicerPrinterModel { get; set; }
 
     private IReadOnlyList<AceBox> _aceBoxes = [];
 
@@ -80,6 +84,7 @@ public class PrinterState
             PrintSpeedMode = null;
             _aceBoxes = [];
             PrinterVersion = null;
+            SlicerPrinterModel = null;
             LatestOtaData = null;
             LatestOtaAt = null;
             LastUpdated = null;

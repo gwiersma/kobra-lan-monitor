@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -101,6 +102,66 @@ public class SlicerTests
         {
             directory.Delete(recursive: true);
         }
+    }
+
+    [Fact]
+    public void Reads_the_printer_model_and_plate_names_from_project_settings()
+    {
+        using var stream = MakeArchive(
+            ("Metadata/project_settings.config", """{"printer_model":"Anycubic Kobra 3 Max"}"""),
+            ("Metadata/model_settings.config", """
+                <config>
+                  <plate><metadata key="plater_name" value="Bracket" /></plate>
+                  <plate><metadata key="plater_name" value="" /></plate>
+                </config>
+                """));
+
+        var project = SlicerArchive.ReadProject(stream);
+
+        Assert.Equal("Anycubic Kobra 3 Max", project.PrinterModel);
+        Assert.Equal(new ProjectPlate[] { new(1, "Bracket"), new(2, "Plate 2") }, project.Plates);
+    }
+
+    [Fact]
+    public void Sliced_archive_indexes_gcode_in_plate_order_and_provides_unique_names()
+    {
+        using var stream = MakeArchive(
+            ("Metadata/plate_10.gcode", "G28"),
+            ("Metadata/plate_2.gcode", "G29"),
+            ("Metadata/plate_2.gcode.md5", "ignored"));
+        using var archive = new ZipArchive(stream);
+
+        Assert.Equal(new[] { 2, 10 }, SlicerArchive.ReadGcode(archive).Keys.ToArray());
+        Assert.Equal("Parts - Plate 2.gcode", SlicerArchive.GcodeName("Parts.GCODE.3MF", 2));
+        Assert.Equal("Parts.gcode", SlicerArchive.GcodeName("Parts.GCODE.3MF"));
+    }
+
+    [Fact]
+    public void Rejects_ambiguous_plate_numbers_and_mesh_only_archives()
+    {
+        using var stream = MakeArchive(
+            ("Metadata/plate_1.gcode", "G28"),
+            ("Metadata/plate_01.gcode", "G29"));
+        using var archive = new ZipArchive(stream);
+
+        Assert.Throws<InvalidDataException>(() => SlicerArchive.ReadGcode(archive));
+        using var mesh = MakeArchive(("3D/3dmodel.model", "<model/>"));
+        Assert.Throws<InvalidDataException>(() => SlicerArchive.ReadProject(mesh));
+    }
+
+    private static MemoryStream MakeArchive(params (string Name, string Content)[] files)
+    {
+        var stream = new MemoryStream();
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var file in files)
+            {
+                using var writer = new StreamWriter(archive.CreateEntry(file.Name).Open());
+                writer.Write(file.Content);
+            }
+        }
+        stream.Position = 0;
+        return stream;
     }
 
     private sealed class TestClients(HttpMessageHandler handler) : IHttpClientFactory

@@ -17,7 +17,7 @@ ENV DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
 
 RUN set -eux; \
     apt-get update; \
-    apt-get install -y --no-install-recommends ca-certificates curl python3; \
+    apt-get install -y --no-install-recommends ca-certificates curl gmsh python3; \
     curl -fsSL "$ANYCUBIC_REPO/dists/noble/main/binary-amd64/Packages" > /tmp/Packages; \
     # One stanza per version; pick the requested one, or the last (newest) one.
     awk -v want="$SLICER_VERSION" 'BEGIN{RS=""} /Package: anycubicslicernext/ { if (want == "" || index($0, "Version: 1:" want "\n") || index($0, "Version: " want "\n")) last=$0 } END{print last}' /tmp/Packages > /tmp/pkg; \

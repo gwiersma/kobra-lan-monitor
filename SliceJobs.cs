@@ -5,9 +5,9 @@ using System.Threading.Channels;
 
 namespace KobraLanMonitor;
 
-internal record SliceJob(Guid Id, string PrinterId, string FileName, string Status, string? Error = null);
+internal record SliceJob(Guid Id, string PrinterId, string FileName, string Status, string? Error = null, string? Warning = null);
 internal record SlicerInfo(string PackageVersion, string ProfileVersion,
-    string? AvailablePackageVersion, string? AvailableProfileVersion);
+    string? AvailablePackageVersion, string? AvailableProfileVersion, string? Engine = null);
 
 internal sealed class SlicerClient(IHttpClientFactory clients, IConfiguration configuration)
 {
@@ -77,12 +77,15 @@ internal sealed class SlicerClient(IHttpClientFactory clients, IConfiguration co
         try
         {
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
-            if (response.StatusCode == HttpStatusCode.GatewayTimeout)
-                throw new SliceException($"Slicing timed out after {_timeout} seconds.");
             if (!response.IsSuccessStatusCode)
             {
-                var error = await response.Content.ReadFromJsonAsync<SidecarError>(JsonOptions, deadline.Token);
-                throw new SliceException(error?.Error ?? "The slicer could not process this model.");
+                var error = response.Content.Headers.ContentType?.MediaType == "application/json"
+                    ? await response.Content.ReadFromJsonAsync<SidecarError>(JsonOptions, deadline.Token)
+                    : null;
+                var fallback = response.StatusCode == HttpStatusCode.GatewayTimeout
+                    ? $"Slicing timed out after {_timeout} seconds."
+                    : "The slicer could not process this model.";
+                throw new SliceException(error?.Error ?? fallback);
             }
 
             await using var archive = File.Create(target);
@@ -107,7 +110,7 @@ internal sealed class SliceException(string message) : Exception(message);
 internal sealed class SliceJobs(
     SlicerClient slicer, AppSettings settings, PrintQueueService queue, ILogger<SliceJobs> logger) : BackgroundService
 {
-    private record Work(Guid Id, PrinterProfile Printer, string Directory);
+    private record Work(Guid Id, PrinterProfile Printer, string Directory, int[]? Plates);
     private readonly Channel<Work> _pending = Channel.CreateUnbounded<Work>(new() { SingleReader = true });
     private readonly SemaphoreSlim _capacity = new(4);
     private readonly Lock _lock = new();
@@ -119,7 +122,8 @@ internal sealed class SliceJobs(
     }
 
     public async Task<SliceJob?> SubmitAsync(PrinterProfile printer, string fileName, Stream model,
-        JsonElement? profile, CancellationToken ct, SliceChoice? choice = null)
+        JsonElement? profile, CancellationToken ct, SliceChoice? choice = null,
+        int[]? plates = null, int plate = 0, string? warning = null)
     {
         if (!_capacity.Wait(0)) return null;
         DirectoryInfo? directory = null;
@@ -130,8 +134,13 @@ internal sealed class SliceJobs(
             await using (var file = File.Create(Path.Combine(directory.FullName, "input.zip")))
             {
                 using var zip = new ZipArchive(file, ZipArchiveMode.Create, leaveOpen: true);
-                await using (var entry = zip.CreateEntry("model.stl", CompressionLevel.NoCompression).Open())
+                await using (var entry = zip.CreateEntry("model" + Path.GetExtension(fileName).ToLowerInvariant(), CompressionLevel.NoCompression).Open())
                     await model.CopyToAsync(entry, ct);
+                if (plate > 0)
+                {
+                    await using var entry = zip.CreateEntry("plate.json").Open();
+                    await JsonSerializer.SerializeAsync(entry, plate, cancellationToken: ct);
+                }
                 if (profile is { } settings)
                 {
                     await using var entry = zip.CreateEntry("profile.json").Open();
@@ -146,10 +155,10 @@ internal sealed class SliceJobs(
                 }
             }
 
-            var job = new SliceJob(Guid.NewGuid(), printer.Id, Path.GetFileName(fileName), "waiting");
+            var job = new SliceJob(Guid.NewGuid(), printer.Id, Path.GetFileName(fileName), "waiting", Warning: warning);
             lock (_lock)
             {
-                if (!_pending.Writer.TryWrite(new Work(job.Id, printer, directory.FullName))) return null;
+                if (!_pending.Writer.TryWrite(new Work(job.Id, printer, directory.FullName, plates))) return null;
                 _jobs.Insert(0, job);
                 submitted = true;
             }
@@ -187,16 +196,12 @@ internal sealed class SliceJobs(
         try
         {
             var archivePath = await slicer.SliceAsync(work.Directory, ct);
-            using var archive = ZipFile.OpenRead(archivePath);
-            var entry = archive.Entries.SingleOrDefault(entry =>
-                entry.FullName == "Metadata/plate_1.gcode" && entry.Length > 0);
-            if (entry == null) throw new SliceException("The slicer output did not contain G-code for plate 1.");
             if (!settings.Printers.Any(printer => printer.Id == work.Printer.Id))
                 throw new SliceException("The selected printer was removed while this model was slicing.");
-            await using var gcode = entry.Open();
-            await queue.AddForPrinterAsync(work.Printer, Path.ChangeExtension(job.FileName, ".gcode"), gcode, ct);
+            await using var archive = File.OpenRead(archivePath);
+            await queue.AddArchiveAsync(work.Printer, job.FileName, archive, ct, expectedPlates: work.Plates);
         }
-        catch (SliceException ex)
+        catch (Exception ex) when (ex is SliceException or InvalidDataException)
         {
             error = ex.Message;
         }

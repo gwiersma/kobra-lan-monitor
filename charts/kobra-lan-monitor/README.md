@@ -62,3 +62,22 @@ helm install kobra charts/kobra-lan-monitor -n kobra --create-namespace \
 | `resources` | `{}` | Pod resources |
 | `podSecurityContext` / `securityContext` | non-root, read-only root FS | Security settings |
 | `nodeSelector`, `tolerations`, `affinity` | empty | Scheduling |
+
+## Slicer
+
+Enable the optional OrcaSlicer with `--set slicer.enabled=true`. The default mode runs it in
+the monitor Pod. To schedule it independently, also set `slicer.mode=deployment`. The separate
+Deployment listens on an internal ClusterIP Service on port 8080.
+
+| Value | Default | Description |
+| --- | --- | --- |
+| `slicer.enabled` | `false` | Create the slicer container and wire up the monitor. |
+| `slicer.mode` | `sidecar` | `sidecar` in the monitor Pod or a separate `deployment`. |
+| `slicer.image.repository` | `ghcr.io/gwiersma/kobra-lan-monitor-slicer` | Slicer image repository. |
+| `slicer.image.tag` | Chart appVersion | Pin an image tag if needed. |
+| `slicer.image.pullPolicy` | `IfNotPresent` | Kubernetes image pull policy. |
+| `slicer.timeoutSeconds` | `120` | Monitor's slice timeout in seconds. |
+| `slicer.maxSliceTime` | `120` | Sidecar's CLI deadline and maximum time per plate, in seconds. |
+| `slicer.maxTriangles` | `1000000` | CLI triangle limit per plate. |
+| `slicer.resources` | 500m CPU and 512Mi memory requested, 4 CPU and 2Gi limited | Kubernetes container resource settings. |
+| `slicer.nodeSelector` and `slicer.tolerations` | Empty | Scheduling options for `deployment` mode. |

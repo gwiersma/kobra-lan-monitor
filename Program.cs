@@ -509,11 +509,15 @@ app.MapPost("/api/queue", async (HttpRequest req, PrintQueueService queue, AppSe
     var file = form.Files.GetFile("file");
     if (file == null || file.Length == 0) return Results.BadRequest(new { error = "no file provided" });
     if (!PrintQueueService.IsAllowedFile(file.FileName))
-        return Results.Json(new { error = "only .gcode files can be queued" }, statusCode: StatusCodes.Status415UnsupportedMediaType);
+        return Results.Json(new { error = "only .gcode and .gcode.3mf files can be queued" }, statusCode: StatusCodes.Status415UnsupportedMediaType);
 
     await using var stream = file.OpenReadStream();
-    var job = await queue.AddAsync(file.FileName, stream, ct);
-    return job == null ? Results.Conflict(new { error = "no active printer" }) : Results.Json(job, statusCode: StatusCodes.Status201Created);
+    try
+    {
+        var job = await queue.AddAsync(file.FileName, stream, ct);
+        return job == null ? Results.Conflict(new { error = "no active printer" }) : Results.Json(job, statusCode: StatusCodes.Status201Created);
+    }
+    catch (InvalidDataException ex) { return Results.BadRequest(new { error = ex.Message }); }
 });
 
 app.MapDelete("/api/queue/{id}", (string id, PrintQueueService queue) => queue.Remove(id) switch
@@ -659,13 +663,15 @@ app.MapPost("/api/files/local", async (HttpRequest req, PrintQueueService queue,
     var file = form.Files.GetFile("file");
     if (file == null || file.Length == 0) return Results.BadRequest(new { error = "no file provided" });
     if (!PrintQueueService.IsAllowedFile(file.FileName))
-        return Results.Json(new { error = "only .gcode files can be queued" }, statusCode: StatusCodes.Status415UnsupportedMediaType);
+        return Results.Json(new { error = "only .gcode and .gcode.3mf files can be queued" }, statusCode: StatusCodes.Status415UnsupportedMediaType);
 
     // "Upload" only stores the job (held); "Upload and Print" puts it in line, where the normal
     // queue rules apply -- including waiting for the plate to be confirmed clear.
     var print = string.Equals(form["print"].ToString(), "true", StringComparison.OrdinalIgnoreCase);
     await using var stream = file.OpenReadStream();
-    var job = await queue.AddAsync(file.FileName, stream, ct, hold: !print);
+    QueueJob? job;
+    try { job = await queue.AddAsync(file.FileName, stream, ct, hold: !print); }
+    catch (InvalidDataException ex) { return Results.BadRequest(new { error = ex.Message }); }
     if (job == null) return Results.Conflict(new { error = "no active printer" });
 
     lf.CreateLogger("SlicerUpload").LogInformation("Slicer upload {FileName} (print={Print})", job.FileName, print);

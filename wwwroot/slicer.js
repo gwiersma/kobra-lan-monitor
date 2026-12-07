@@ -9,6 +9,10 @@
   const fileInput = field('sliceFile');
   const chooseButton = field('chooseSliceFile');
   const jobs = field('sliceJobs');
+  const projectForm = field('sliceProject');
+  const plateSelector = field('slicePlate');
+  const confirmed = field('sliceModelConfirmed');
+  let projectFile;
   const labels = { waiting: 'Waiting', slicing: 'Slicing', done: 'Added to print queue', failed: 'Failed' };
   let editing = '';
   let rendering = false;
@@ -59,7 +63,7 @@
       field('sliceControls').hidden = !available;
       chooseButton.disabled = uploading;
       if (available) {
-        field('sliceBundle').textContent = `Anycubic profile bundle ${info.profileVersion}`;
+        field('sliceBundle').textContent = `${info.engine || 'Anycubic Slicer Next'} ${info.packageVersion} · profile bundle ${info.profileVersion}`;
         field('sliceUpdate').hidden = !info.availableProfileVersion;
         field('sliceUpdate').textContent = info.availableProfileVersion
           ? `Anycubic profile bundle ${info.availableProfileVersion} is available in Slicer Next ${info.availablePackageVersion}. Rebuild the slicer sidecar to use it.`
@@ -84,7 +88,7 @@
       if (jobList !== previousJobs) {
         const rows = items.map(job => {
           const row = document.createElement('li');
-          row.textContent = `${job.fileName} · ${labels[job.status]}${job.error ? ' · ' + job.error : ''}`;
+          row.textContent = `${job.fileName} · ${labels[job.status]}${job.error ? ' · ' + job.error : ''}${job.warning ? ' · ' + job.warning : ''}`;
           return row;
         });
         jobs.replaceChildren(...rows);
@@ -142,8 +146,9 @@
   }
 
   function renderChoice() {
-    field('sliceChoice').hidden = !selection || selector.value !== '';
-    selector.options[0].textContent = selection ? 'None: use the profiles above' : defaultProfileText;
+    field('sliceChoice').hidden = !selection || selector.value !== '' || Boolean(projectFile);
+    selector.options[0].textContent = projectFile ? 'Project settings'
+      : selection ? 'None: use the profiles above' : defaultProfileText;
     const state = JSON.stringify([selection, catalog?.version]);
     if (state === previousSelection) return;
     previousSelection = state;
@@ -160,7 +165,7 @@
   }
 
   choice.machine.addEventListener('change', updateChoiceLists);
-  selector.addEventListener('change', () => { field('sliceChoice').hidden = !selection || selector.value !== ''; });
+  selector.addEventListener('change', () => { field('sliceChoice').hidden = !selection || selector.value !== '' || Boolean(projectFile); });
 
   // --- Choosing which profiles this printer offers ---
   const normalize = value => value.toLowerCase().replace(/anycubic|[^a-z0-9]/g, '');
@@ -267,27 +272,40 @@
     }
   });
 
-  chooseButton.addEventListener('click', () => fileInput.click());
-  fileInput.addEventListener('change', async () => {
-    const file = fileInput.files[0];
-    fileInput.value = '';
-    if (!file || uploading) return;
-    if (!file.name.toLowerCase().endsWith('.stl') || !file.size || file.size > 100 * 1024 * 1024) {
-      message('sliceMessage', 'Choose a non-empty STL of up to 100 MB.', true);
-      return;
-    }
+  function setProject(file, project = null) {
+    projectFile = project && file;
+    projectForm.hidden = !project;
+    renderChoice();
+    if (!project) return;
+
+    selector.value = '';
+    plateSelector.replaceChildren(new Option('All plates', '0'), ...project.plates.map(plate =>
+      new Option(plate.name === `Plate ${plate.number}` ? plate.name : `Plate ${plate.number} · ${plate.name}`, plate.number)));
+    confirmed.checked = false;
+    confirmed.required = Boolean(project.warning);
+    field('sliceConfirmModel').hidden = !project.warning;
+    field('sliceModelWarning').textContent = project.warning || '';
+  }
+
+  async function sendModel(file, inspect = false) {
     uploading = true;
     chooseButton.disabled = true;
     message('sliceMessage', `Uploading ${file.name}…`);
     const body = new FormData();
     body.append('file', file);
     if (selector.value) body.append('profile', selector.value);
-    else if (selection && choice.machine.value) {
+    else if (projectFile) {
+      // A 3MF project slices with its own saved settings.
+      body.append('plate', plateSelector.value);
+      if (confirmed.checked) body.append('confirmedPrinterModel', field('sliceModelWarning').textContent);
+    } else if (selection && choice.machine.value) {
       for (const [key, select] of Object.entries(choice)) body.append(key, select.value);
     }
     try {
-      await request(api + '/jobs', { method: 'POST', body });
-      message('sliceMessage', '');
+      const result = await request(api + (inspect ? '/project' : '/jobs'), { method: 'POST', body });
+      if (inspect) setProject(file, result);
+      else setProject(null);
+      message('sliceMessage', inspect ? file.name : result.queued ? `Added ${file.name} to the print queue.` : '');
     } catch (error) {
       message('sliceMessage', error.message, true);
     } finally {
@@ -295,6 +313,25 @@
       chooseButton.disabled = false;
       refreshSlices();
     }
+  }
+
+  chooseButton.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files[0];
+    fileInput.value = '';
+    if (!file || uploading) return;
+    setProject(null);
+    const name = file.name.toLowerCase();
+    if (!/\.(stl|3mf|step|stp)$/.test(name) || !file.size || file.size > 100 * 1024 * 1024) {
+      message('sliceMessage', 'Choose a non-empty STL, STEP or 3MF of up to 100 MB.', true);
+      return;
+    }
+    await sendModel(file, name.endsWith('.3mf') && !name.endsWith('.gcode.3mf'));
+  });
+
+  projectForm.addEventListener('submit', event => {
+    event.preventDefault();
+    if (projectFile && !uploading) sendModel(projectFile);
   });
 
   field('editSliceProfile').addEventListener('click', async event => {
