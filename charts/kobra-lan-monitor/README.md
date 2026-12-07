@@ -62,3 +62,32 @@ helm install kobra charts/kobra-lan-monitor -n kobra --create-namespace \
 | `resources` | `{}` | Pod resources |
 | `podSecurityContext` / `securityContext` | non-root, read-only root FS | Security settings |
 | `nodeSelector`, `tolerations`, `affinity` | empty | Scheduling |
+
+## Slicer
+
+Enable the optional Anycubic Slicer Next sidecar with `--set slicer.enabled=true`. Anycubic only
+publishes Slicer Next for amd64, so the slicer always runs on an amd64 node (`kubernetes.io/arch: amd64`):
+
+- `slicer.mode=sidecar` (default) runs it in the monitor Pod. That pins the whole Pod to amd64 nodes.
+  The slicer listens on 127.0.0.1 only.
+- `slicer.mode=deployment` gives it its own Deployment and ClusterIP Service on port 8080. The monitor
+  itself can then run on any node, including arm64. A NetworkPolicy lets only the monitor Pods reach
+  the slicer (`slicer.networkPolicy`).
+
+No slicer image is published yet. Build `docker/slicer/Dockerfile` for linux/amd64, push it to your
+own registry, and set `slicer.image.repository` and `slicer.image.tag`.
+
+| Value | Default | Description |
+| --- | --- | --- |
+| `slicer.enabled` | `false` | Create the slicer container and wire up the monitor. |
+| `slicer.mode` | `sidecar` | `sidecar` in the monitor Pod or a separate `deployment`. |
+| `slicer.image.repository` | `ghcr.io/gwiersma/kobra-lan-monitor-slicer` | Slicer image repository. |
+| `slicer.image.tag` | Chart appVersion | Pin an image tag if needed. |
+| `slicer.image.pullPolicy` | `IfNotPresent` | Kubernetes image pull policy. |
+| `slicer.timeoutSeconds` | `120` | Monitor's slice timeout in seconds. |
+| `slicer.maxSliceTime` | `120` | Sidecar's CLI deadline and maximum time per plate, in seconds. |
+| `slicer.maxTriangles` | `1000000` | CLI triangle limit per plate. |
+| `slicer.resources` | 500m CPU and 512Mi memory requested, 4 CPU and 2Gi limited | Kubernetes container resource settings. |
+| `slicer.tmpSize` | `2Gi` | Size limit of the slicer's scratch space. |
+| `slicer.networkPolicy` | `true` | In `deployment` mode, only let the monitor Pods reach the slicer. |
+| `slicer.nodeSelector` and `slicer.tolerations` | Empty | Scheduling options for `deployment` mode. `kubernetes.io/arch: amd64` is always added. |

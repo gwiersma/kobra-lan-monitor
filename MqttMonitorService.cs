@@ -499,6 +499,8 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
         logger.LogInformation("Discovering LAN credentials for {Host}", printerHost);
         state.ConnectionStatus = "connecting";
         var creds = await LanCredentialDiscovery.DiscoverAsync(printerHost, ct);
+        ct.ThrowIfCancellationRequested();
+        state.SlicerPrinterModel = new(printerHost, creds.ModelId, creds.ModelName);
 
         var brokerUri = new Uri(creds.Broker.Replace("mqtts://", "https://"));
         var clientCert = X509Certificate2.CreateFromPem(creds.DeviceCrt, creds.DevicePk);

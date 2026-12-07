@@ -144,6 +144,7 @@
     color: var(--text); background: var(--bg); border: 1px solid var(--border);
     border-radius: 6px; padding: 8px; width: 100%; font-size: 1rem;
   }
+  .slice-form[hidden], .slice-form label[hidden] { display: none; }
   .slice-form button { flex: 1 1 auto; }
   .slice-jobs { margin: 0; padding-left: 1.4em; overflow-wrap: anywhere; }
   .slice-jobs:empty { display: none; }
@@ -211,7 +212,7 @@
   <div class="card">
     <div class="upload">
       <label class="primary" for="fileInput" id="uploadLabel">Add G-code to queue</label>
-      <input type="file" id="fileInput" accept=".gcode" multiple onchange="uploadFiles(this.files)">
+      <input type="file" id="fileInput" accept=".gcode,.gcode.3mf" multiple onchange="uploadFiles(this.files)">
     </div>
     <div class="msg" id="uploadMsg"></div>
   </div>
@@ -233,9 +234,18 @@
         </label>
         <button class="secondary" type="button" id="chooseSliceProfiles">Choose profiles</button>
         <button class="secondary" type="button" id="editSliceProfile">Edit profile</button>
-        <button class="primary" type="button" id="chooseSliceFile">Choose STL</button>
-        <input type="file" id="sliceFile" accept=".stl" hidden>
+        <button class="primary" type="button" id="chooseSliceFile">Choose model</button>
+        <input type="file" id="sliceFile" accept=".stl,.3mf,.step,.stp" hidden>
       </div>
+      <form class="slice-form" id="sliceProject" hidden>
+        <label for="slicePlate">Plate
+          <select id="slicePlate"></select>
+        </label>
+        <label id="sliceConfirmModel" hidden>
+          <input type="checkbox" id="sliceModelConfirmed"> <span id="sliceModelWarning"></span>
+        </label>
+        <button class="primary" type="submit">Slice project</button>
+      </form>
     </div>
     <div class="msg" id="sliceMessage" role="status"></div>
     <ul class="slice-jobs" id="sliceJobs" aria-live="polite"></ul>
@@ -554,7 +564,7 @@ function setMsg(text, kind) {
 async function uploadFiles(files) {
   const label = document.getElementById('uploadLabel');
   for (const file of files) {
-    if (!file.name.toLowerCase().endsWith('.gcode')) { setMsg(`${file.name}: only .gcode files can be queued.`, 'err'); continue; }
+    if (!/\.gcode(?:\.3mf)?$/i.test(file.name)) { setMsg(`${file.name}: only .gcode and .gcode.3mf files can be queued.`, 'err'); continue; }
     label.textContent = `Uploading ${file.name}…`;
     const form = new FormData();
     form.append('file', file);

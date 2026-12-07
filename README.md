@@ -48,7 +48,7 @@ The app speaks the small part of the OctoPrint API that slicers use for network 
    - **Upload** puts the job in the queue **on hold**. It never starts by itself; tap **Release** in the Queue tab when you want it in line.
    - **Upload and Print** puts it in line straight away. It still only starts once the printer is idle and you've confirmed the plate is clear.
 
-Only `.gcode` is accepted. Any script can upload the same way:
+The endpoint accepts `.gcode` and `.gcode.3mf`. To upload from a script, use the same API key.
 
 ```
 curl -H "X-Api-Key: <key>" -F file=@model.gcode -F print=true http://<host-ip>:8899/api/files/local
@@ -366,15 +366,29 @@ docker run -d --name kobra-lan-monitor -p 8899:8899 -v kobra-data:/app/data ghcr
 - The container runs as a non-root user and exposes a `/healthz` endpoint used by its built-in healthcheck.
 - The default bridge network supports the app’s outgoing HTTP and MQTT connections to the printer on your LAN.
 
-### Built-in STL slicer (Linux amd64)
+### Built-in slicer (amd64)
 
-Build and enable the optional Anycubic Slicer Next sidecar from a checkout.
+The optional slicer sidecar runs the official [Anycubic Slicer Next](https://www.anycubic.com/pages/anycubic-slicer-next) Linux package (AGPL-3.0) headless. Anycubic only publishes that package for amd64. So the slicer works on an amd64 host only. On a Raspberry Pi or another arm64 host the slicer function stays off, and everything else works as usual.
+
+Build and start it from a checkout:
 
 ```sh
 docker compose --profile slicer up -d --build
 ```
 
-The first time **Queue** finds the sidecar, it asks which Anycubic Slicer Next profiles this printer uses:
+The image build downloads the package from Anycubic's APT repository and checks its SHA-256. Set `ANYCUBIC_SLICER_VERSION` to build another Slicer Next version.
+
+**When the slicer is on.** The app setting `Slicer__Enabled` decides:
+
+| Value | Slicer function |
+| --- | --- |
+| `auto` (default) | On when the app runs on amd64, off otherwise. |
+| `true` | Always on. Use this when the slicer runs on a separate amd64 machine or node. |
+| `false` | Always off. |
+
+The slicer must also be reachable on `Slicer__Url`. Without a reachable slicer, **Queue** hides the slice controls.
+
+**Choosing profiles.** The first time **Queue** finds the sidecar, it asks which Anycubic Slicer Next profiles this printer uses:
 - the printer model, suggested from the printer's name;
 - one or more nozzles;
 - the process profiles (layer heights), with the *Standard* ones ticked by default;
@@ -382,18 +396,30 @@ The first time **Queue** finds the sidecar, it asks which Anycubic Slicer Next p
 
 Only profiles Slicer Next lists as selectable and that suit the chosen nozzles are offered. You can choose **Set up later**, and change the choice at any time with **Choose profiles**. Each printer keeps its own choice.
 
-To slice, pick a printer (nozzle), process and filament profile from your selection and use **Choose STL** for a model of up to 100 MB. The app remembers the last combination per printer. If the sidecar's profile bundle no longer has a profile you selected, **Queue** says so. Without a selection, the fixed default profile is used: Kobra 3 Max with a 0.4 mm nozzle, 0.20 mm Standard and Anycubic PLA. Slice jobs run one at a time. The resulting G-code joins the selected printer's regular queue and follows the **Plate is clear** rule.
+**Slicing.** Use **Choose model** on **Queue**:
+- **STL or STEP** (`.step`/`.stp`) slices with the printer, process and filament profile you pick from your selection. The app remembers the last combination per printer. Without a selection, the fixed default is used: Kobra 3 Max with a 0.4 mm nozzle, 0.20 mm Standard and Anycubic PLA. STEP models are meshed with Gmsh first.
+- **A 3MF project** slices with its own saved settings. Choose one plate or **All plates**: every plate becomes its own queue job. When the app knows the active printer's model, a project for another model asks for confirmation first. Mesh-only 3MF files must be saved as a project or exported to STL. Projects with post-processing scripts are refused.
+- **A sliced `.gcode.3mf`** goes straight into the queue, one job per plate. That also works without the slicer, via **Add G-code to queue** or the OctoPrint-compatible `/api/files/local`.
 
-Use **Edit profile** to change the JSON settings and save them under your own name. You can edit or copy a saved profile and select it for future jobs. Saved profiles live in `/app/data/slicer-profiles` and survive rebuilds. Slice-job status lasts until the app restarts.
+Models can be up to 100 MB. Slice jobs run one at a time. The resulting G-code joins the selected printer's regular queue and follows the **Plate is clear** rule. If the sidecar's profile bundle no longer has a profile you selected, **Queue** says so.
 
-The sidecar fetches the official Anycubic package when it builds. At startup and every 24 hours it checks Anycubic's APT index. For a newer package it verifies the download and reads its profile-bundle version. **Queue** shows an update when that bundle is newer. To install it, set `ANYCUBIC_SLICER_VERSION` to the new Slicer Next package version and rebuild the sidecar.
+**Custom profiles.** **Edit profile** saves changed JSON settings under your own name, in `/app/data/slicer-profiles`. A custom profile replaces the chosen profiles for STL and STEP, and the project settings for a 3MF.
 
-```sh
-ANYCUBIC_SLICER_VERSION=<version> docker compose --profile slicer build --no-cache slicer
-ANYCUBIC_SLICER_VERSION=<version> docker compose --profile slicer up -d slicer
-```
+**Limits.** These Compose variables tune the slicer:
+- `KOBRA_SLICER_CPUS`, default 4;
+- `KOBRA_SLICER_MEMORY`, default 2g;
+- `KOBRA_SLICE_TIMEOUT_SECONDS`, the app's deadline per job;
+- `KOBRA_SLICER_MAX_SLICE_TIME`, the time cap inside the slicer;
+- `KOBRA_SLICER_MAX_TRIANGLES`, the triangle limit per plate, default 1,000,000.
 
-Set `KOBRA_SLICE_TIMEOUT_SECONDS` to change the 120-second slice timeout. Set `ANYCUBIC_PROFILE_CHECK_INTERVAL_SECONDS` to change the check interval or use `0` to disable it. The sidecar has no published HTTP port, and the slice controls appear only while the app can reach it.
+Raise both timeouts together for long slices.
+
+**Updates.** At startup and every 24 hours the sidecar checks Anycubic's APT index. **Queue** shows when a newer profile bundle is available. To install it, rebuild the sidecar.
+
+**Troubleshooting.**
+- If the slice controls are missing, check `Slicer__Enabled`, and look at `docker compose --profile slicer logs slicer`.
+- If the slicer is killed, reduce model complexity or raise its memory limit.
+- For a timeout on a multi-plate project, slice one plate at a time.
 
 ## Running on Kubernetes (Helm)
 

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Xml;
 using Microsoft.AspNetCore.Http.Features;
 
 namespace KobraLanMonitor;
@@ -24,23 +25,56 @@ internal static class SlicerEndpoints
             });
         });
 
-        routes.MapPost("/jobs", async (HttpContext context, SlicerClient slicer, SliceJobs jobs,
-            SliceProfiles profiles, AppSettings settings, CancellationToken ct) =>
+        routes.MapPost("/project", async (HttpContext context, AppSettings settings, PrinterState state, CancellationToken ct) =>
         {
             var printer = settings.ActivePrinter;
             if (printer == null) return Results.Conflict(new { error = "No active printer." });
-            if (await slicer.InfoAsync(ct) == null)
-                return Results.Json(new { error = "The slicer is unavailable." }, statusCode: 503);
+            SetBodyLimit(context, SlicerClient.MaxModelBytes + 64 * 1024);
+            if (!context.Request.HasFormContentType) return Results.BadRequest(new { error = "Multipart form upload required." });
+            var file = (await context.Request.ReadFormAsync(ct)).Files.GetFile("file");
+            if (file == null || file.Length == 0 || !IsProject(file.FileName))
+                return Results.BadRequest(new { error = "Choose a non-empty 3MF project." });
+            if (file.Length > SlicerClient.MaxModelBytes) return TooLarge();
+            try
+            {
+                using var stream = file.OpenReadStream();
+                var project = SlicerArchive.ReadProject(stream);
+                return Results.Ok(new { project.PrinterModel, project.Plates, warning = ModelWarning(project, printer, state) });
+            }
+            catch (Exception ex) when (ex is InvalidDataException or XmlException or JsonException)
+            {
+                return InvalidProject(ex);
+            }
+        });
+
+        routes.MapPost("/jobs", async (HttpContext context, SlicerClient slicer, SliceJobs jobs,
+            SliceProfiles profiles, AppSettings settings, PrinterState state, PrintQueueService queue, CancellationToken ct) =>
+        {
+            var printer = settings.ActivePrinter;
+            if (printer == null) return Results.Conflict(new { error = "No active printer." });
 
             SetBodyLimit(context, SlicerClient.MaxModelBytes + 64 * 1024);
-            var request = context.Request;
-            if (!request.HasFormContentType) return Results.BadRequest(new { error = "Multipart form upload required." });
-            var form = await request.ReadFormAsync(ct);
+            if (!context.Request.HasFormContentType) return Results.BadRequest(new { error = "Multipart form upload required." });
+            var form = await context.Request.ReadFormAsync(ct);
             var file = form.Files.GetFile("file");
-            if (file == null || file.Length == 0 || !Path.GetExtension(file.FileName).Equals(".stl", StringComparison.OrdinalIgnoreCase))
-                return Results.BadRequest(new { error = "Choose a non-empty .stl file." });
-            if (file.Length > SlicerClient.MaxModelBytes)
-                return Results.Json(new { error = "The STL exceeds 100 MB." }, statusCode: 413);
+            if (file == null || file.Length == 0 ||
+                Path.GetExtension(file.FileName).ToLowerInvariant() is not (".stl" or ".3mf" or ".step" or ".stp"))
+                return Results.BadRequest(new { error = "Choose a non-empty STL, STEP or 3MF file." });
+            if (file.Length > SlicerClient.MaxModelBytes) return TooLarge();
+
+            await using var model = file.OpenReadStream();
+            if (SlicerArchive.IsSliced(file.FileName))
+            {
+                try
+                {
+                    var queued = await queue.AddArchiveAsync(printer, file.FileName, model, ct);
+                    return Results.Json(new { queued }, statusCode: 201);
+                }
+                catch (InvalidDataException ex) { return Results.BadRequest(new { error = ex.Message }); }
+            }
+
+            if (await slicer.InfoAsync(ct) == null)
+                return Results.Json(new { error = "The slicer is unavailable." }, statusCode: 503);
 
             SlicePreset? preset = null;
             SliceChoice? choice = null;
@@ -57,8 +91,32 @@ internal static class SlicerEndpoints
                 RememberChoice(settings, printer.Id, choice);
             }
 
-            await using var model = file.OpenReadStream();
-            var job = await jobs.SubmitAsync(printer, file.FileName, model, preset?.Settings, ct, choice);
+            var plate = 0;
+            int[]? plates = null;
+            string? warning = null;
+            if (IsProject(file.FileName))
+            {
+                if (form.TryGetValue("plate", out var selection) && (!int.TryParse(selection.ToString(), out plate) || plate < 0))
+                    return Results.BadRequest(new { error = "Choose a plate from this project, or all plates." });
+
+                try
+                {
+                    var project = SlicerArchive.ReadProject(model);
+                    model.Position = 0;
+                    if (plate > project.Plates.Length)
+                        return Results.BadRequest(new { error = "The selected plate is not in this project." });
+                    plates = plate > 0 ? [plate] : project.Plates.Select(item => item.Number).ToArray();
+                    warning = ModelWarning(project, printer, state);
+                    if (warning != null && !string.Equals(form["confirmedPrinterModel"].ToString(), warning, StringComparison.Ordinal))
+                        return Results.Conflict(new { error = warning });
+                }
+                catch (Exception ex) when (ex is InvalidDataException or XmlException or JsonException)
+                {
+                    return InvalidProject(ex);
+                }
+            }
+
+            var job = await jobs.SubmitAsync(printer, file.FileName, model, preset?.Settings, ct, choice, plates, plate, warning);
             return job == null ? Results.Conflict(new { error = "The slice queue is full. Try again shortly." })
                 : Results.Json(job, statusCode: 202);
         });
@@ -103,6 +161,32 @@ internal static class SlicerEndpoints
             CancellationToken ct) => SaveAsync(id, context, slicer, profiles, ct));
         routes.MapDelete("/profiles/{id:guid}", (Guid id, SliceProfiles profiles) =>
             profiles.Delete(id) ? Results.NoContent() : Results.NotFound());
+    }
+
+    private static bool IsProject(string name) =>
+        name.EndsWith(".3mf", StringComparison.OrdinalIgnoreCase) && !SlicerArchive.IsSliced(name);
+
+    private static IResult TooLarge() => Results.Json(new { error = "The upload exceeds 100 MB." }, statusCode: 413);
+
+    private static IResult InvalidProject(Exception error) => Results.BadRequest(new
+    {
+        error = error is InvalidDataException ? error.Message : "The 3MF project settings or plate information could not be read.",
+    });
+
+    private static string? ModelWarning(SliceProject project, PrinterProfile printer, PrinterState state)
+    {
+        if (string.IsNullOrWhiteSpace(project.PrinterModel) ||
+            state.SlicerPrinterModel is not { } active ||
+            !string.Equals(active.Host, printer.Host, StringComparison.OrdinalIgnoreCase) ||
+            string.IsNullOrWhiteSpace(active.Name))
+            return null;
+
+        static string Normalize(string value) =>
+            string.Concat(value.Where(char.IsLetterOrDigit)).ToLowerInvariant().Replace("anycubic", "");
+
+        var projectModel = Normalize(project.PrinterModel);
+        return projectModel == Normalize(active.Name) || projectModel == Normalize(active.Id) ? null
+            : $"The project targets {project.PrinterModel}, but the active printer is {active.Name}. Check that the selected settings match your printer.";
     }
 
     private static async Task<IResult> SaveAsync(Guid? id, HttpContext context, SlicerClient slicer,

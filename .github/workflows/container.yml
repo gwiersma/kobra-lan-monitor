@@ -68,3 +68,19 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  slicer:
+    # Build check only: the Anycubic Slicer Next image is amd64-only and not published.
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/slicer/Dockerfile
+          platforms: linux/amd64
+          push: false
+          cache-from: type=gha,scope=slicer
+          cache-to: type=gha,scope=slicer,mode=max

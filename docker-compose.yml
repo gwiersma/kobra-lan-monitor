@@ -12,6 +12,8 @@ services:
     environment:
       QueryIntervalSeconds: "2"
       Slicer__Url: http://slicer:8080
+      # auto: the slicer is on for an amd64 host only (Anycubic Slicer Next is amd64-only).
+      Slicer__Enabled: "${KOBRA_SLICER_ENABLED:-auto}"
       Slicer__TimeoutSeconds: "${KOBRA_SLICE_TIMEOUT_SECONDS:-120}"
     volumes:
       # Named volume rather than a ./data bind mount: the container runs as a non-root user,
@@ -21,7 +23,10 @@ services:
 
   slicer:
     profiles: [slicer]
+    # Anycubic Slicer Next only exists for amd64. On other hosts the app turns the slicer off
+    # (Slicer__Enabled=auto); don't start this profile there.
     platform: linux/amd64
+    image: kobra-lan-monitor-slicer:local
     build:
       context: .
       dockerfile: docker/slicer/Dockerfile
@@ -29,8 +34,17 @@ services:
         SLICER_VERSION: "${ANYCUBIC_SLICER_VERSION:-2.0.0.7}"
     restart: unless-stopped
     init: true
+    cpus: "${KOBRA_SLICER_CPUS:-4}"
+    mem_limit: "${KOBRA_SLICER_MEMORY:-2g}"
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=2g
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     environment:
       PROFILE_CHECK_INTERVAL_SECONDS: "${ANYCUBIC_PROFILE_CHECK_INTERVAL_SECONDS:-86400}"
+      SLICER_MAX_TRIANGLES: "${KOBRA_SLICER_MAX_TRIANGLES:-1000000}"
+      SLICER_MAX_SLICE_TIME: "${KOBRA_SLICER_MAX_SLICE_TIME:-120}"
 
 volumes:
   kobra-data:

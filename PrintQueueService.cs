@@ -1,3 +1,5 @@
+using System.IO.Compression;
+
 namespace KobraLanMonitor;
 
 public record QueueView(
@@ -22,8 +24,6 @@ public class PrintQueueService(
     MqttMonitorService mqtt,
     ILogger<PrintQueueService> logger) : BackgroundService
 {
-    private static readonly string[] AllowedExtensions = [".gcode"];
-
     private readonly PrintQueueStore _store = new(AppSettings.DataDirectory);
     private readonly Lock _lock = new();
     private readonly SemaphoreSlim _wake = new(0);
@@ -48,7 +48,7 @@ public class PrintQueueService(
     }
 
     public static bool IsAllowedFile(string fileName) =>
-        AllowedExtensions.Contains(Path.GetExtension(fileName), StringComparer.OrdinalIgnoreCase);
+        fileName.EndsWith(".gcode", StringComparison.OrdinalIgnoreCase) || SlicerArchive.IsSliced(fileName);
 
     private PrinterObservation Observation() => new(
         printerState.ConnectionStatus == "connected",
@@ -74,22 +74,76 @@ public class PrintQueueService(
     public async Task<QueueJob?> AddAsync(string fileName, Stream content, CancellationToken ct, bool hold = false)
     {
         var printer = appSettings.ActivePrinter;
-        return printer == null ? null : await AddForPrinterAsync(printer, fileName, content, ct, hold);
+        if (printer == null) return null;
+        return SlicerArchive.IsSliced(fileName)
+            ? (await AddArchiveAsync(printer, fileName, content, ct, hold))[0]
+            : await AddForPrinterAsync(printer, fileName, content, ct, hold);
     }
 
     internal async Task<QueueJob> AddForPrinterAsync(PrinterProfile printer, string fileName, Stream content,
         CancellationToken ct, bool hold = false)
     {
+        var stored = await StoreAsync(printer, fileName, content, hold, ct);
+        Commit([stored]);
+        return stored;
+    }
+
+    internal async Task<QueueJob[]> AddArchiveAsync(PrinterProfile printer, string fileName, Stream content,
+        CancellationToken ct, bool hold = false, IReadOnlyList<int>? expectedPlates = null)
+    {
+        using var archive = new ZipArchive(content, ZipArchiveMode.Read, leaveOpen: true);
+        var entries = SlicerArchive.ReadGcode(archive);
+        var plates = expectedPlates ?? entries.Keys.ToArray();
+        if (plates.Any(number => !entries.ContainsKey(number)))
+            throw new InvalidDataException("The slicer did not produce G-code for every selected plate.");
+
+        var stored = new List<QueueJob>();
+        try
+        {
+            foreach (var number in plates)
+            {
+                var entry = entries[number];
+                await using var gcode = entry.Open();
+                // Number the jobs only when it tells them apart: a single-plate project stays "name.gcode".
+                var numbered = plates.Count > 1 || entries.Count > 1 || number != 1;
+                var name = SlicerArchive.GcodeName(fileName, numbered ? number : null);
+                stored.Add(await StoreAsync(printer, name, gcode, hold, ct, entry.Length));
+            }
+        }
+        catch
+        {
+            foreach (var job in stored) _store.DeleteFile(job.Id);
+            throw;
+        }
+
+        Commit(stored);
+        return stored.ToArray();
+    }
+
+    private async Task<QueueJob> StoreAsync(PrinterProfile printer, string fileName, Stream content, bool hold,
+        CancellationToken ct, long? archiveLength = null)
+    {
         var id = Guid.NewGuid().ToString("N");
         Directory.CreateDirectory(_store.FilesDirectory);
         var path = _store.PathFor(id);
-        QueueJob stored;
         try
         {
             long size;
             await using (var file = File.Create(path))
             {
-                await content.CopyToAsync(file, ct);
+                if (archiveLength is long length)
+                {
+                    var buffer = new byte[81920];
+                    int read;
+                    while ((read = await content.ReadAsync(buffer, ct)) != 0)
+                    {
+                        if (read > length - file.Length) throw new InvalidDataException("Invalid G-code entry length.");
+                        await file.WriteAsync(buffer.AsMemory(0, read), ct);
+                    }
+                    if (file.Length != length) throw new InvalidDataException("Incomplete G-code entry.");
+                }
+                else
+                    await content.CopyToAsync(file, ct);
                 size = file.Length;
             }
 
@@ -102,11 +156,10 @@ public class PrintQueueService(
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // Metadata is optional, so an unreadable header never blocks queueing the print.
                 logger.LogWarning(ex, "Could not read G-code metadata from {FileName}", fileName);
             }
 
-            stored = new QueueJob
+            return new QueueJob
             {
                 Metadata = metadata,
                 Id = id,
@@ -116,25 +169,38 @@ public class PrintQueueService(
                 SizeBytes = size,
                 Status = hold ? QueueJobStatus.Held : QueueJobStatus.Queued,
             };
-            lock (_lock)
-            {
-                Queue.Add(stored);
-                try { _store.Save(Queue); }
-                catch
-                {
-                    Queue.Remove(id);
-                    throw;
-                }
-            }
         }
         catch
         {
             _store.DeleteFile(id);
             throw;
         }
-        logger.LogInformation("Queued {FileName} ({Size} bytes, {Status}) for printer {Printer}", stored.FileName, stored.SizeBytes, stored.Status, printer.Name);
+    }
+
+    private void Commit(IReadOnlyList<QueueJob> jobs)
+    {
+        try
+        {
+            lock (_lock)
+            {
+                try
+                {
+                    foreach (var job in jobs) Queue.Add(job);
+                    _store.Save(Queue);
+                }
+                catch
+                {
+                    foreach (var job in jobs) Queue.Remove(job.Id);
+                    throw;
+                }
+            }
+        }
+        catch
+        {
+            foreach (var job in jobs) _store.DeleteFile(job.Id);
+            throw;
+        }
         _wake.Release();
-        return stored;
     }
 
     /// <summary>The stored thumbnail of a job, or null if it has none.</summary>

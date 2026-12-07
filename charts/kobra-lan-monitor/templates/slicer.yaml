@@ -1,0 +1,79 @@
+{{- if and .Values.slicer.enabled (eq .Values.slicer.mode "deployment") }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "kobra.slicerName" . }}
+  labels:
+    {{- include "kobra.slicerSelector" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "kobra.slicerSelector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "kobra.slicerSelector" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        {{- include "kobra.slicerContainer" . | nindent 8 }}
+      volumes:
+        - name: slicer-tmp
+          emptyDir:
+            sizeLimit: {{ .Values.slicer.tmpSize }}
+      {{- with merge (dict "kubernetes.io/arch" "amd64") (.Values.slicer.nodeSelector | default dict) }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.slicer.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "kobra.slicerName" . }}
+  labels:
+    {{- include "kobra.slicerSelector" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "kobra.slicerSelector" . | nindent 4 }}
+  ports:
+    - name: slicer-http
+      port: 8080
+      targetPort: slicer-http
+{{- if .Values.slicer.networkPolicy }}
+---
+# The slicer has no login of its own: only the monitor Pods may reach it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "kobra.slicerName" . }}
+  labels:
+    {{- include "kobra.slicerSelector" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "kobra.slicerSelector" . | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "kobra.selectorLabels" . | nindent 14 }}
+      ports:
+        - port: slicer-http
+{{- end }}
+{{- end }}

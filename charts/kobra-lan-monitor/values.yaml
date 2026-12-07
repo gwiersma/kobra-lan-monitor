@@ -103,3 +103,32 @@ readinessProbe:
 nodeSelector: {}
 tolerations: []
 affinity: {}
+
+slicer:
+  enabled: false
+  # sidecar | deployment
+  mode: sidecar
+  image:
+    repository: ghcr.io/gwiersma/kobra-lan-monitor-slicer
+    # Defaults to the chart's appVersion.
+    tag: ""
+    pullPolicy: IfNotPresent
+  # Whole slice request timeout and CLI limits per plate.
+  timeoutSeconds: 120
+  maxTriangles: 1000000
+  maxSliceTime: 120
+  resources:
+    requests:
+      cpu: "500m"
+      memory: 512Mi
+    limits:
+      cpu: "4"
+      memory: 2Gi
+  # Size limit of the slicer's scratch space (/tmp).
+  tmpSize: 2Gi
+  # deployment mode: only the monitor Pods may reach the slicer (needs a CNI that enforces NetworkPolicy).
+  networkPolicy: true
+  # Scheduling for a separate Deployment; kubernetes.io/arch=amd64 is always added, because
+  # Anycubic Slicer Next only exists for amd64. A sidecar pins the whole monitor Pod to amd64.
+  nodeSelector: {}
+  tolerations: []

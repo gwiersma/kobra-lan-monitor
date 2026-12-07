@@ -2,12 +2,14 @@
 
 import json
 import os
+import re
 import shutil
 import signal
 import struct
 import subprocess
 import tempfile
 import threading
+import time
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -18,8 +20,15 @@ from profile_updates import check_updates
 MAX_MODEL = 100 * 1024 * 1024
 MAX_PROFILE = 256 * 1024
 PROFILES = Path("/opt/kobra-slicer/profiles")
+CLI = "/usr/bin/AnycubicSlicerNext"
 VENDOR = Path("/usr/share/AnycubicSlicerNext/resources/profiles/Anycubic")
-MANIFEST = Path("/usr/share/AnycubicSlicerNext/resources/profiles/Anycubic.json")
+# 127.0.0.1 when the app shares the network namespace (Kubernetes sidecar); 0.0.0.0 for a separate container.
+BIND = os.getenv("SLICER_BIND", "0.0.0.0")
+MANIFEST = VENDOR.with_suffix(".json")
+MAX_TRIANGLES = int(os.getenv("SLICER_MAX_TRIANGLES", "1000000"))
+MAX_SLICE_TIME = int(os.getenv("SLICER_MAX_SLICE_TIME", "120"))
+MAX_EXPANDED = 1024 * 1024 * 1024
+MODEL_FILES = ("model.stl", "model.step", "model.stp", "model.3mf")
 KINDS = ("machine", "process", "filament")
 PLURAL = {"machine": "machines", "process": "processes", "filament": "filaments"}
 SLICE_LOCK = threading.Lock()
@@ -90,18 +99,63 @@ def write_selection(selection, work, state):
     return work
 
 
+def validate_project(path):
+    with zipfile.ZipFile(path) as project:
+        entries = project.infolist()
+        names = {entry.filename.casefold() for entry in entries}
+        if (len(entries) != len(names) or len(entries) > 10_000
+                or sum(entry.file_size for entry in entries) > MAX_EXPANDED):
+            raise SliceError("The 3MF archive contains duplicate entries or expands beyond the project limits.")
+        for entry in entries:
+            name = entry.filename
+            if name.startswith("/") or ":" in name or "\\" in name or ".." in name.split("/"):
+                raise SliceError("The 3MF archive contains an invalid entry path.")
+            if name == "Metadata/project_settings.config" or re.fullmatch(
+                    r"Metadata/(process|machine|filament)_settings[^/]*\.config", name):
+                if entry.file_size > 4 * 1024 * 1024:
+                    raise SliceError("The 3MF project settings are too large.")
+                validate_scripts(json.loads(project.read(entry)))
+        for required in ("Metadata/project_settings.config", "Metadata/model_settings.config"):
+            if required not in project.namelist():
+                raise SliceError("Choose a 3MF project with saved settings and plates.")
+
+
+def validate_scripts(settings):
+    scripts = settings.get("post_process", []) if isinstance(settings, dict) else None
+    if isinstance(scripts, str):
+        scripts = [scripts]
+    if not isinstance(scripts, list) or any(not isinstance(script, str) or script.strip() for script in scripts):
+        raise SliceError("Post-processing scripts are not supported.")
+
+
 def unpack_request(path, work, defaults, state=None):
     with zipfile.ZipFile(path) as request:
-        model = request.getinfo("model.stl")
-        if not 0 < model.file_size <= MAX_MODEL:
-            raise SliceError("STL models must be between 1 byte and 100 MB.")
-        with request.open(model) as source, (work / "model.stl").open("wb") as target:
+        models = [entry for entry in request.infolist() if entry.filename in MODEL_FILES]
+        if len(models) != 1 or not 0 < models[0].file_size <= MAX_MODEL:
+            raise SliceError("Provide one STL, STEP or 3MF project between 1 byte and 100 MB.")
+        model = models[0]
+        path = work / model.filename
+        with request.open(model) as source, path.open("wb") as target:
             header = source.read(84)
-            binary = len(header) == 84 and model.file_size == 84 + 50 * struct.unpack_from("<I", header, 80)[0]
-            if not binary and not header.lstrip().startswith(b"solid"):
-                raise SliceError("The uploaded file is not a valid STL model.")
+            if path.suffix == ".stl":
+                binary = len(header) == 84 and model.file_size == 84 + 50 * struct.unpack_from("<I", header, 80)[0]
+                if not binary and not header.lstrip().startswith(b"solid"):
+                    raise SliceError("The uploaded file is not a valid STL model.")
+            elif path.suffix != ".3mf" and not header.lstrip().startswith(b"ISO-10303-21;"):
+                raise SliceError("The uploaded file is not a valid STEP model.")
             target.write(header)
             shutil.copyfileobj(source, target)
+
+        plate = 0
+        if path.suffix == ".3mf":
+            validate_project(path)
+            if "plate.json" in request.namelist():
+                entry = request.getinfo("plate.json")
+                if entry.file_size > 8:
+                    raise SliceError("Invalid plate selection.")
+                plate = json.loads(request.read(entry))
+                if type(plate) is not int or not 1 <= plate <= 64:
+                    raise SliceError("Invalid plate selection.")
 
         names = request.namelist()
         if "profile.json" not in names:
@@ -109,8 +163,8 @@ def unpack_request(path, work, defaults, state=None):
                 info = request.getinfo("selection.json")
                 if info.file_size > 4096:
                     raise SliceError("The profile selection is too large.")
-                return write_selection(json.loads(request.read(info)), work, state)
-            return PROFILES
+                return path, write_selection(json.loads(request.read(info)), work, state), plate
+            return path, None if path.suffix == ".3mf" else PROFILES, plate
         profile = request.getinfo("profile.json")
         if profile.file_size > MAX_PROFILE:
             raise SliceError("The custom profile exceeds 256 KB.")
@@ -123,28 +177,48 @@ def unpack_request(path, work, defaults, state=None):
             config[kind].get(key) != defaults[kind].get(key) for key in ("name", "inherits", "from")
         ):
             raise SliceError(f"The custom {kind} profile has an incompatible base.")
+        validate_scripts(config[kind])
         (work / f"{kind}.json").write_text(json.dumps(config[kind]))
-    return work
+    return path, work, plate
 
 
-def slice_model(work, profiles, timeout):
-    output = work / "out"
-    output.mkdir()
-    with (work / "cli.log").open("wb") as log:
+def run_cli(command, work, timeout, log_name):
+    with (work / log_name).open("wb") as log:
         process = subprocess.Popen(
-            ["/usr/bin/AnycubicSlicerNext", "--slice", "0", "--arrange", "1",
-             "--load-settings", f"{profiles / 'machine.json'};{profiles / 'process.json'}",
-             "--load-filaments", str(profiles / "filament.json"), "--outputdir", str(output),
-             "--export-3mf", "model.gcode.3mf", "model.stl"],
-            cwd=work, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+            command, cwd=work, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
             env={**os.environ, "HOME": str(work), "TMPDIR": str(work)},
         )
         try:
-            process.wait(timeout=timeout)
+            return process.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             os.killpg(process.pid, signal.SIGKILL)
             process.wait()
             raise
+
+
+def slice_model(work, model, profiles, plate, timeout):
+    output = work / "out"
+    output.mkdir()
+    deadline = time.monotonic() + timeout
+    if model.suffix in (".step", ".stp"):
+        mesh = work / "model.stl"
+        result = run_cli(["gmsh", model.name, "-2", "-format", "stl", "-clmax", "1",
+                          "-o", str(mesh), "-v", "2"], work, timeout, "step.log")
+        if result or not mesh.is_file() or not 0 < mesh.stat().st_size <= MAX_MODEL:
+            raise SliceError("Could not convert the STEP model to a printable mesh.")
+        model = mesh
+
+    project = model.suffix == ".3mf"
+    command = [CLI, "--slice", str(plate), "--arrange", "0" if project else "1",
+               "--mtcpp", str(MAX_TRIANGLES), "--mstpp", str(min(MAX_SLICE_TIME, timeout)),
+               "--outputdir", str(output)]
+    if profiles is not None:
+        command += ["--load-settings", f"{profiles / 'machine.json'};{profiles / 'process.json'}",
+                    "--load-filaments", str(profiles / "filament.json")]
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise subprocess.TimeoutExpired(command, timeout)
+    exit_code = run_cli([*command, model.name], work, remaining, "cli.log")
 
     archive = output / "model.gcode.3mf"
     result = output / "result.json"
@@ -154,11 +228,19 @@ def slice_model(work, profiles, timeout):
             detail = json.loads(result.read_text())
         except ValueError:
             pass
-    if process.returncode or detail.get("return_code") != 0 or not archive.is_file():
+    gcode = [file for file in output.glob("plate_*.gcode") if re.fullmatch(r"plate_[1-9][0-9]*\.gcode", file.name)
+             and file.is_file() and (plate == 0 or file.name == f"plate_{plate}.gcode")]
+    size = sum(file.stat().st_size for file in gcode)
+    if exit_code or detail.get("return_code") != 0 or not gcode:
         reason = detail.get("error_string")
         if not reason or reason == "Success.":
-            reason = "Check that the STL is valid and fits the build plate."
-        raise SliceError(f"Anycubic Slicer Next failed (exit {process.returncode}). {reason[:300]}")
+            reason = "Check that the model is valid and fits the build plate."
+        raise SliceError(f"Anycubic Slicer Next failed (exit {exit_code}). {reason[:300]}")
+    if len(gcode) > 64 or size > MAX_EXPANDED:
+        raise SliceError("The slicer output exceeds the plate or G-code size limit.")
+    with zipfile.ZipFile(archive, "w") as result_archive:
+        for file in gcode:
+            result_archive.write(file, f"Metadata/{file.name}")
     return archive
 
 
@@ -211,6 +293,7 @@ class Handler(BaseHTTPRequestHandler):
         if not SLICE_LOCK.acquire(blocking=False):
             self.send_json(409, {"error": "The slicer is busy. Try again shortly."})
             return
+        timeout = min(timeout, MAX_SLICE_TIME)
         try:
             with tempfile.TemporaryDirectory(prefix="slice-") as temp:
                 work = Path(temp)
@@ -223,10 +306,10 @@ class Handler(BaseHTTPRequestHandler):
                         file.write(chunk)
                         length -= len(chunk)
                 try:
-                    profiles = unpack_request(payload, work, self.server.state.defaults, self.server.state)
+                    model, profiles, plate = unpack_request(payload, work, self.server.state.defaults, self.server.state)
                 except (zipfile.BadZipFile, KeyError, ValueError) as error:
                     raise SliceError("Invalid model or profile data.") from error
-                archive = slice_model(work, profiles, timeout)
+                archive = slice_model(work, model, profiles, plate, timeout)
                 self.send_response(200)
                 self.send_header("Content-Type", "application/zip")
                 self.send_header("Content-Length", str(archive.stat().st_size))
@@ -247,6 +330,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    if MAX_TRIANGLES < 1 or not 1 <= MAX_SLICE_TIME <= 3600:
+        raise ValueError("SLICER_MAX_TRIANGLES must be positive and SLICER_MAX_SLICE_TIME must be 1–3600 seconds.")
     state = State()
     interval = int(os.getenv("PROFILE_CHECK_INTERVAL_SECONDS", "86400"))
     if interval > 0:
@@ -255,6 +340,6 @@ if __name__ == "__main__":
             repo, state.package_version, state.package_checksum, state.profile_version, str(MANIFEST).lstrip("/"),
             interval, state.publish,
         ), daemon=True).start()
-    with ThreadingHTTPServer(("0.0.0.0", 8080), Handler) as server:
+    with ThreadingHTTPServer((BIND, 8080), Handler) as server:
         server.state = state
         server.serve_forever()
