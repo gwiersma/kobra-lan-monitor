@@ -59,7 +59,7 @@ spec:
             - name: Slicer__Enabled
               value: "true"
             - name: Slicer__TimeoutSeconds
-              value: {{ .Values.slicer.timeoutSeconds | toString | quote }}
+              value: {{ .Values.slicer.timeoutSeconds | int64 | quote }}
             {{- end }}
             {{- range $name, $value := .Values.env }}
             - name: {{ $name }}

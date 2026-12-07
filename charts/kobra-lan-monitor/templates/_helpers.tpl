@@ -63,9 +63,9 @@ app.kubernetes.io/component: slicer
       value: "127.0.0.1"
     {{- end }}
     - name: SLICER_MAX_TRIANGLES
-      value: {{ .Values.slicer.maxTriangles | toString | quote }}
+      value: {{ .Values.slicer.maxTriangles | int64 | quote }}
     - name: SLICER_MAX_SLICE_TIME
-      value: {{ .Values.slicer.maxSliceTime | toString | quote }}
+      value: {{ .Values.slicer.maxSliceTime | int64 | quote }}
   # exec rather than httpGet: in sidecar mode the slicer listens on 127.0.0.1 only.
   livenessProbe:
     exec: { command: [python3, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=5)"] }

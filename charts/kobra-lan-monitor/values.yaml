@@ -104,10 +104,14 @@ nodeSelector: {}
 tolerations: []
 affinity: {}
 
+# Built-in slicer: headless Anycubic Slicer Next (amd64 only). In deployment mode only the slicer is
+# pinned to amd64 nodes, so the monitor itself still runs anywhere. On a cluster without amd64 nodes,
+# set enabled: false.
 slicer:
-  enabled: false
-  # sidecar | deployment
-  mode: sidecar
+  enabled: true
+  # deployment: own Deployment + Service on an amd64 node (default).
+  # sidecar: container in the monitor Pod; pins the whole Pod to amd64.
+  mode: deployment
   image:
     repository: ghcr.io/gwiersma/kobra-lan-monitor-slicer
     # Defaults to the chart's appVersion.

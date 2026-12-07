@@ -18,8 +18,10 @@ jobs:
       - uses: azure/setup-helm@v4
       - run: helm lint charts/kobra-lan-monitor
       - run: helm template ci charts/kobra-lan-monitor --set ingress.enabled=true > /dev/null
-      - run: helm lint charts/kobra-lan-monitor --set slicer.enabled=true
-      - run: helm lint charts/kobra-lan-monitor --set slicer.enabled=true --set slicer.mode=deployment
+      - run: helm lint charts/kobra-lan-monitor --set slicer.mode=sidecar
+      - run: helm lint charts/kobra-lan-monitor --set slicer.enabled=false
+      # Large numbers must not render in float notation (1000000 -> "1e+06" crashed the slicer).
+      - run: "! helm template ci charts/kobra-lan-monitor | grep -nE '[0-9]e[+-][0-9]'"
 
   publish:
     # Releases only: v1.2.3 publishes chart 1.2.3 with appVersion 1.2.3 (the matching image tag).
