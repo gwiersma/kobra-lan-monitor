@@ -63,6 +63,18 @@ public class SlicerTests
     }
 
     [Fact]
+    public void Custom_profile_cannot_set_post_processing_scripts()
+    {
+        using var template = JsonDocument.Parse("""{"machine":{"name":"Kobra"},"process":{"post_process":[]},"filament":{"name":"PLA"}}""");
+        using var empty = JsonDocument.Parse("""{"machine":{"name":"Kobra"},"process":{"post_process":[]},"filament":{"name":"PLA"}}""");
+        using var blank = JsonDocument.Parse("""{"machine":{"name":"Kobra"},"process":{"post_process":[""]},"filament":{"name":"PLA"}}""");
+        using var script = JsonDocument.Parse("""{"machine":{"name":"Kobra"},"process":{"post_process":["/usr/bin/touch /tmp/x"]},"filament":{"name":"PLA"}}""");
+        Assert.Null(SliceProfiles.Validate(empty.RootElement, template.RootElement));
+        Assert.Null(SliceProfiles.Validate(blank.RootElement, template.RootElement));
+        Assert.Contains("post_process", SliceProfiles.Validate(script.RootElement, template.RootElement));
+    }
+
+    [Fact]
     public void Custom_profile_can_be_saved_reopened_and_updated()
     {
         using var template = JsonDocument.Parse("""{"machine":{"name":"Kobra"},"process":{"layer_height":"0.2"},"filament":{"name":"PLA"}}""");
