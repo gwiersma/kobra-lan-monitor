@@ -467,6 +467,8 @@ Only profiles Slicer Next lists as selectable and that suit the chosen nozzles a
 
 Models can be up to 100 MB. Slice jobs run one at a time. The resulting G-code joins the selected printer's regular queue and follows the **Plate is clear** rule. If the sidecar's profile bundle no longer has a profile you selected, **Queue** says so.
 
+**Slice options.** **Options** changes the most-used settings on top of the chosen profile for STL and STEP: layer height, walls, top and bottom layers, infill density and pattern, supports (on/off, normal or tree, build plate only), brim type and width, auto-arrange and auto-orient. Empty fields keep the profile's value, which is shown greyed out. **Save preset** stores the current options under a name, shared by all printers (in `settings.json`). 3MF projects keep their own settings, so options don't apply to them.
+
 **Custom profiles.** **Edit profile** saves changed JSON settings under your own name, in `/app/data/slicer-profiles`. A custom profile replaces the chosen profiles for STL and STEP, and the project settings for a 3MF.
 
 **Updates.** At startup and every 24 hours the slicer checks Anycubic's APT index. **Queue** shows when a newer profile bundle is available. It arrives with a newer slicer image, or when you rebuild it.

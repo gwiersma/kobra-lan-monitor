@@ -75,6 +75,24 @@ internal sealed class SlicerClient(IHttpClientFactory clients, IConfiguration co
         }
     }
 
+    /// <summary>The profile's values for the slice options (placeholders in the UI).</summary>
+    public async Task<JsonElement?> OptionValuesAsync(string? process, CancellationToken ct)
+    {
+        if (_url == null) return null;
+        using var client = clients.CreateClient(nameof(SlicerClient));
+        client.Timeout = TimeSpan.FromSeconds(10);
+        var query = process == null ? "options" : "options?process=" + Uri.EscapeDataString(process);
+        try
+        {
+            using var response = await client.GetAsync(new Uri(_url, query), ct);
+            return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<JsonElement>(ct) : null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException || ex is OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
     public async Task<string> SliceAsync(string directory, CancellationToken ct)
     {
         using var client = clients.CreateClient(nameof(SlicerClient));
@@ -137,7 +155,7 @@ internal sealed class SliceJobs(
 
     public async Task<SliceJob?> SubmitAsync(PrinterProfile printer, string fileName, Stream model,
         JsonElement? profile, CancellationToken ct, SliceChoice? choice = null,
-        int[]? plates = null, int plate = 0, string? warning = null)
+        int[]? plates = null, int plate = 0, string? warning = null, SliceOptions? options = null)
     {
         if (!_capacity.Wait(0)) return null;
         DirectoryInfo? directory = null;
@@ -166,6 +184,11 @@ internal sealed class SliceJobs(
                     await using var entry = zip.CreateEntry("selection.json").Open();
                     await JsonSerializer.SerializeAsync(entry,
                         new { machine = choice.Machine, process = choice.Process, filament = choice.Filament }, cancellationToken: ct);
+                }
+                if (options is { IsEmpty: false })
+                {
+                    await using var entry = zip.CreateEntry("options.json").Open();
+                    await JsonSerializer.SerializeAsync(entry, options.ToSidecar(), cancellationToken: ct);
                 }
             }
 

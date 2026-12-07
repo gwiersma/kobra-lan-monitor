@@ -6,6 +6,8 @@ namespace KobraLanMonitor;
 
 internal static class SlicerEndpoints
 {
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
     internal static void MapSlicerEndpoints(this WebApplication app)
     {
         var routes = app.MapGroup("/api/slicer");
@@ -116,9 +118,54 @@ internal static class SlicerEndpoints
                 }
             }
 
-            var job = await jobs.SubmitAsync(printer, file.FileName, model, preset?.Settings, ct, choice, plates, plate, warning);
+            SliceOptions? options = null;
+            if (!string.IsNullOrEmpty(form["options"]))
+            {
+                try { options = JsonSerializer.Deserialize<SliceOptions>(form["options"].ToString(), JsonOptions); }
+                catch (JsonException) { return Results.BadRequest(new { error = "Invalid slice options." }); }
+                if (options?.Validate() is { } invalid) return Results.BadRequest(new { error = invalid });
+                if ((options is { ChangesSettings: true } || options?.AutoOrient == true) && IsProject(file.FileName))
+                    return Results.BadRequest(new { error = "Slice options don't apply to 3MF projects: they use their own settings." });
+            }
+
+            var job = await jobs.SubmitAsync(printer, file.FileName, model, preset?.Settings, ct, choice, plates, plate, warning, options);
             return job == null ? Results.Conflict(new { error = "The slice queue is full. Try again shortly." })
                 : Results.Json(job, statusCode: 202);
+        });
+
+        routes.MapGet("/options", async (string? process, SlicerClient slicer, CancellationToken ct) =>
+            await slicer.OptionValuesAsync(process, ct) is { } values ? Results.Ok(values)
+                : Results.Json(new { error = "The slicer is unavailable or doesn't know this profile." }, statusCode: 503));
+
+        routes.MapGet("/option-presets", (AppSettings settings) => Results.Ok(settings.SliceOptionPresets));
+        routes.MapPost("/option-presets", (SaveOptionPreset? request, AppSettings settings) =>
+        {
+            var name = request?.Name?.Trim();
+            if (request?.Options == null || string.IsNullOrEmpty(name) || name.Length > 80)
+                return Results.BadRequest(new { error = "Enter a preset name of up to 80 characters." });
+            if (request.Options.Validate() is { } error) return Results.BadRequest(new { error });
+            lock (settings)
+            {
+                // Saving under an existing name replaces that preset.
+                var index = settings.SliceOptionPresets.FindIndex(item => string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase));
+                if (index < 0 && settings.SliceOptionPresets.Count >= 50)
+                    return Results.BadRequest(new { error = "You can save up to 50 presets." });
+                var preset = new SliceOptionPreset(index < 0 ? Guid.NewGuid().ToString("N") : settings.SliceOptionPresets[index].Id,
+                    name, request.Options);
+                if (index < 0) settings.SliceOptionPresets.Add(preset);
+                else settings.SliceOptionPresets[index] = preset;
+                settings.Save();
+                return Results.Ok(preset);
+            }
+        });
+        routes.MapDelete("/option-presets/{id}", (string id, AppSettings settings) =>
+        {
+            lock (settings)
+            {
+                if (settings.SliceOptionPresets.RemoveAll(item => item.Id == id) == 0) return Results.NotFound();
+                settings.Save();
+                return Results.NoContent();
+            }
         });
 
         routes.MapGet("/catalog", async (SlicerClient slicer, CancellationToken ct) =>
@@ -236,3 +283,5 @@ internal static class SlicerEndpoints
         if (limit is { IsReadOnly: false }) limit.MaxRequestBodySize = maximum;
     }
 }
+
+internal record SaveOptionPreset(string? Name, SliceOptions? Options);
