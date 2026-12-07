@@ -343,4 +343,8 @@ public record AceBox(
     bool? DryingOn,
     int? DryingTargetTemp,
     int? DryingDurationMinutes,
-    string? Version);
+    string? Version)
+{
+    /// <summary>The drying preset for the materials loaded in this unit (#80), or null.</summary>
+    public string? SuggestedDryingPreset => DryingPresets.Suggest(Slots?.Select(s => (string?)s.Type) ?? [])?.Id;
+}

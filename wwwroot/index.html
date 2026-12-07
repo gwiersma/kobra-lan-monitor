@@ -292,6 +292,7 @@
   .drying-form .control-row { flex-wrap: wrap; margin-bottom: 8px; }
   .drying-form label { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; }
   .drying-status { color: var(--muted); font-size: 0.85rem; }
+  .drying-hint { color: var(--muted); font-size: 0.8rem; margin-bottom: 8px; }
   .toggle-btn, .apply-btn, .speed-btn {
     background: transparent; color: var(--accent); border: 1px solid var(--accent);
     border-radius: 6px; padding: 4px 10px; font-size: 0.78rem; cursor: pointer;
@@ -550,6 +551,9 @@
             <div class="spool-grid" data-ace-slots></div>
             <form class="drying-form" novalidate>
               <div class="control-row">
+                <label>Material
+                  <select name="preset"><option value="">Custom</option></select>
+                </label>
                 <label>Drying temp (°C)
                   <input name="temperature" type="number" min="35" max="55" step="1" value="50" required>
                 </label>
@@ -557,6 +561,7 @@
                   <input name="hours" type="number" min="1" max="24" step="any" value="8" required>
                 </label>
               </div>
+              <div class="drying-hint" data-drying-hint></div>
               <div class="control-row">
                 <button type="submit" class="toggle-btn">Start drying</button>
                 <span class="drying-status" data-drying-status></span>
@@ -1009,6 +1014,7 @@
           const element = document.getElementById('aceUnitTemplate').content.firstElementChild.cloneNode(true);
           unit = { element, form: element.querySelector('form'), pending: false };
           unit.form.addEventListener('submit', event => toggleDrying(event, box.id, unit));
+          setupDryingPresets(unit);
           aceUnits.set(box.id, unit);
         }
         // Keep each form's inputs attached while polling, including when a second unit appears.
@@ -1035,6 +1041,52 @@
       return element;
     }
 
+    // Material presets (#80). Starting values only: Anycubic publishes no ACE Pro table, and the
+    // ACE's 55 °C maximum is below what PETG, ABS/ASA, PA and PC usually get in a dryer.
+    let dryingPresets = [];
+    const dryingPresetsLoaded = fetch('/api/drying/presets', { cache: 'no-store' })
+      .then(response => response.ok ? response.json() : [])
+      .then(list => { dryingPresets = list; })
+      .catch(() => {});
+
+    async function setupDryingPresets(unit) {
+      const { form } = unit;
+      await dryingPresetsLoaded;
+      form.elements.preset.append(...dryingPresets.map(preset =>
+        new Option(`${preset.name} — ${preset.targetTemp} °C, ${preset.hours} h`, preset.id)));
+      form.elements.preset.addEventListener('change', () => {
+        unit.dryingTouched = true;
+        applyDryingPreset(form, form.elements.preset.value);
+      });
+      for (const input of [form.elements.temperature, form.elements.hours])
+        input.addEventListener('input', () => {
+          unit.dryingTouched = true;
+          form.elements.preset.value = '';
+        });
+      if (unit.box) renderDrying(unit);
+    }
+
+    function applyDryingPreset(form, id) {
+      const preset = dryingPresets.find(p => p.id === id);
+      if (!preset) return;
+      form.elements.temperature.value = preset.targetTemp;
+      form.elements.hours.value = preset.hours;
+    }
+
+    function renderDryingPreset(unit) {
+      const { form, box } = unit;
+      const suggested = dryingPresets.find(p => p.id === box.suggestedDryingPreset);
+      // Follow the loaded filament until the user picks or types something themselves.
+      if (suggested && !unit.dryingTouched && box.dryingOn !== true && form.elements.preset.value !== suggested.id) {
+        form.elements.preset.value = suggested.id;
+        applyDryingPreset(form, suggested.id);
+      }
+      form.elements.preset.disabled = form.elements.temperature.disabled;
+      form.querySelector('[data-drying-hint]').textContent = (suggested
+        ? `Suggested for the loaded filament: ${suggested.name}. `
+        : '') + 'Starting values; the ACE dries at 55 °C at most.';
+    }
+
     function renderDrying({ box, form, connected, pending }) {
       const on = box.dryingOn === true;
       const available = connected && box.dryingOn != null && !pending;
@@ -1044,6 +1096,7 @@
       button.classList.toggle('on', on);
       button.disabled = !available;
       form.elements.temperature.disabled = form.elements.hours.disabled = !available || on;
+      if (dryingPresets.length) renderDryingPreset(aceUnits.get(box.id));
       form.querySelector('[data-drying-status]').textContent = on
         ? [
             box.dryingTargetTemp > 0 ? `Target ${box.dryingTargetTemp} °C` : 'Drying',
