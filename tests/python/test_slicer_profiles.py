@@ -134,5 +134,60 @@ class OptionTests(unittest.TestCase):
             self.assertEqual(json.loads(Path(source, "process.json").read_text())["layer_height"], "0.2")
 
 
+class ImportTests(unittest.TestCase):
+    """Exported Slicer Next user presets (#27)."""
+
+    def setUp(self):
+        class State:
+            all = PROFILES
+            catalog = server.build_catalog(PROFILES, "1.0")
+        self.state = State
+
+    def export(self, **changes):
+        return {"name": "My fine", "inherits": "0.20 @Kobra 0.4", "from": "User", "print_settings_id": "My fine",
+                "version": "2.0.0.7", **changes}
+
+    def test_resolves_kind_base_and_changed_settings(self):
+        resolved = server.resolve_import(self.export(layer_height="0.12", wall_loops="3", unknown_key="1"), self.state)
+        self.assertEqual((resolved["kind"], resolved["base"], resolved["compatible"], resolved["layerHeight"]),
+                         ("process", "0.20 @Kobra 0.4", ["Kobra 0.4"], "0.12"))
+        self.assertEqual(resolved["settings"], {"layer_height": "0.12", "wall_loops": "3"})
+        self.assertEqual(resolved["ignored"], ["unknown_key"])
+
+    def test_filament_import_and_slice_selection(self):
+        filament = {"name": "Silk PLA", "inherits": "PLA @Kobra 0.4", "from": "User", "filament_type": ["PLA+"]}
+        resolved = server.resolve_import(filament, self.state)
+        self.assertEqual((resolved["kind"], resolved["type"], resolved["vendor"]), ("filament", "PLA+", "Anycubic"))
+        with tempfile.TemporaryDirectory() as temp:
+            work = server.write_selection({"machine": "Kobra 0.4", "process": "My fine", "filament": "Silk PLA",
+                                           "imports": {"process": self.export(wall_loops="4"), "filament": filament}},
+                                          Path(temp), self.state)
+            process = json.loads((work / "process.json").read_text())
+            self.assertEqual((process["name"], process["print_settings_id"], process["inherits"]),
+                             ("My fine", "My fine", "0.20 @Kobra 0.4"))
+            self.assertEqual((process["wall_loops"], process["layer_height"]), ("4", "0.2"))
+            self.assertEqual(json.loads((work / "filament.json").read_text())["filament_type"], ["PLA+"])
+
+    def test_refuses_invalid_and_incompatible_presets(self):
+        for raw, error in [
+            ([], "JSON object"),
+            (self.export(name=""), "no valid name"),
+            (self.export(inherits=""), "inherits setting is empty"),
+            (self.export(inherits="Kobra 0.4"), "printer profiles"),
+            (self.export(inherits="process_base"), "not a process or filament profile"),
+            (self.export(name="0.30 @Kobra 0.6"), "built-in profile"),
+            (self.export(post_process=["/bin/sh x"]), "Post-processing"),
+            (self.export(layer_height=0.12), "must be text"),
+            (self.export(compatible_printers=["Other printer"]), "doesn't suit"),
+        ]:
+            with self.assertRaisesRegex(server.SliceError, error, msg=raw):
+                server.resolve_import(raw, self.state)
+
+    def test_selection_must_match_the_import(self):
+        with tempfile.TemporaryDirectory() as temp, self.assertRaisesRegex(server.SliceError, "doesn't match"):
+            server.write_selection({"machine": "Kobra 0.4", "process": "Other", "filament": "PLA @Kobra 0.4",
+                                    "imports": {"process": self.export()}}, Path(temp), self.state)
+
+
 if __name__ == "__main__":
     unittest.main()

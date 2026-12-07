@@ -50,7 +50,8 @@ internal static class SlicerEndpoints
         });
 
         routes.MapPost("/jobs", async (HttpContext context, SlicerClient slicer, SliceJobs jobs,
-            SliceProfiles profiles, AppSettings settings, PrinterState state, PrintQueueService queue, CancellationToken ct) =>
+            SliceProfiles profiles, SliceImports sliceImports, AppSettings settings, PrinterState state, PrintQueueService queue,
+            CancellationToken ct) =>
         {
             var printer = settings.ActivePrinter;
             if (printer == null) return Results.Conflict(new { error = "No active printer." });
@@ -80,6 +81,7 @@ internal static class SlicerEndpoints
 
             SlicePreset? preset = null;
             SliceChoice? choice = null;
+            Dictionary<string, JsonElement>? importedProfiles = null;
             if (form.TryGetValue("profile", out var value) && !string.IsNullOrEmpty(value))
             {
                 if (!Guid.TryParse(value, out var id) || (preset = profiles.Find(id)) == null)
@@ -91,6 +93,9 @@ internal static class SlicerEndpoints
                 if (printer.SliceProfiles is not { } selection || !SlicerCatalog.IsEnabled(selection, choice))
                     return Results.BadRequest(new { error = "Choose a printer, process and filament profile enabled for this printer." });
                 RememberChoice(settings, printer.Id, choice);
+                foreach (var (kind, name) in new[] { ("process", choice.Process), ("filament", choice.Filament) })
+                    if (sliceImports.Find(kind, name) is { } imported)
+                        (importedProfiles ??= new())[kind] = imported.Profile;
             }
 
             var plate = 0;
@@ -128,7 +133,7 @@ internal static class SlicerEndpoints
                     return Results.BadRequest(new { error = "Slice options don't apply to 3MF projects: they use their own settings." });
             }
 
-            var job = await jobs.SubmitAsync(printer, file.FileName, model, preset?.Settings, ct, choice, plates, plate, warning, options);
+            var job = await jobs.SubmitAsync(printer, file.FileName, model, preset?.Settings, ct, choice, plates, plate, warning, options, importedProfiles);
             return job == null ? Results.Conflict(new { error = "The slice queue is full. Try again shortly." })
                 : Results.Json(job, statusCode: 202);
         });
@@ -168,12 +173,62 @@ internal static class SlicerEndpoints
             }
         });
 
-        routes.MapGet("/catalog", async (SlicerClient slicer, CancellationToken ct) =>
-            await slicer.CatalogAsync(ct) is { } catalog ? Results.Ok(catalog)
+        routes.MapGet("/catalog", async (SlicerClient slicer, SliceImports imports, CancellationToken ct) =>
+            await slicer.CatalogAsync(ct) is { } catalog ? Results.Ok(catalog.WithImports(imports.List()))
                 : Results.Json(new { error = "The slicer is unavailable." }, statusCode: 503));
 
-        routes.MapPut("/selection", async (SliceProfileSelection? request, SlicerClient slicer, AppSettings settings,
-            CancellationToken ct) =>
+        routes.MapGet("/imports", (SliceImports imports) => Results.Ok(imports.List()
+            .Select(item => new { item.Id, item.Kind, item.Name, item.Base, item.Compatible, item.Imported })));
+        routes.MapPost("/imports", async (HttpContext context, SlicerClient slicer, SliceImports imports, CancellationToken ct) =>
+        {
+            SetBodyLimit(context, 8 * 1024 * 1024);
+            if (!context.Request.HasFormContentType) return Results.BadRequest(new { error = "Multipart form upload required." });
+            var form = await context.Request.ReadFormAsync(ct);
+            var file = form.Files.GetFile("file");
+            if (file == null || file.Length == 0 || Path.GetExtension(file.FileName).ToLowerInvariant() is not (".json" or ".zip"))
+                return Results.BadRequest(new { error = "Choose a .json profile or a .zip with profiles exported from Anycubic Slicer Next." });
+            if (await slicer.InfoAsync(ct) == null)
+                return Results.Json(new { error = "The slicer is unavailable." }, statusCode: 503);
+
+            List<(string File, JsonElement? Profile, string? Error)> entries;
+            try
+            {
+                await using var content = file.OpenReadStream();
+                entries = SliceImports.ReadUpload(file.FileName, content);
+            }
+            catch (InvalidDataException ex) { return Results.BadRequest(new { error = ex.Message }); }
+
+            var results = new List<object>();
+            foreach (var (name, profile, readError) in entries)
+            {
+                var (check, error) = profile is { } json ? await slicer.CheckImportAsync(json, ct) : (null, readError);
+                var saved = check != null ? imports.Save(check, profile!.Value) : null;
+                if (check != null && saved == null) error = $"You can import up to {SliceImports.MaxImports} profiles.";
+                results.Add(new { file = name, name = saved?.Name, kind = saved?.Kind, ignored = check?.Ignored ?? [], error = saved == null ? error : null });
+            }
+            return Results.Ok(new { results });
+        });
+        routes.MapDelete("/imports/{id:guid}", (Guid id, SliceImports imports, AppSettings settings) =>
+        {
+            if (imports.Delete(id) is not { } removed) return Results.NotFound();
+            // Printers stop offering the removed profile.
+            lock (settings)
+            {
+                for (var index = 0; index < settings.Printers.Count; index++)
+                {
+                    if (settings.Printers[index].SliceProfiles is not { } selection) continue;
+                    var updated = removed.Kind == "process"
+                        ? selection with { Processes = selection.Processes.Where(name => name != removed.Name).ToArray() }
+                        : selection with { Filaments = selection.Filaments.Where(name => name != removed.Name).ToArray() };
+                    settings.Printers[index] = settings.Printers[index] with { SliceProfiles = SlicerCatalog.Normalize(updated, selection.Last) };
+                }
+                settings.Save();
+            }
+            return Results.NoContent();
+        });
+
+        routes.MapPut("/selection", async (SliceProfileSelection? request, SlicerClient slicer, SliceImports imports,
+            AppSettings settings, CancellationToken ct) =>
         {
             var printer = settings.ActivePrinter;
             if (printer == null) return Results.Conflict(new { error = "No active printer." });
@@ -181,7 +236,7 @@ internal static class SlicerEndpoints
                 return Results.BadRequest(new { error = "Expected machines, processes and filaments." });
             if (await slicer.CatalogAsync(ct) is not { } catalog)
                 return Results.Json(new { error = "The slicer is unavailable." }, statusCode: 503);
-            if (catalog.Validate(request) is { } error) return Results.BadRequest(new { error });
+            if (catalog.WithImports(imports.List()).Validate(request) is { } error) return Results.BadRequest(new { error });
 
             var selection = SlicerCatalog.Normalize(request, printer.SliceProfiles?.Last);
             lock (settings)

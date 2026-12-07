@@ -185,6 +185,13 @@
   .profile-editor .checks label { display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 0;
     font-size: 0.9rem; overflow-wrap: anywhere; }
   .profile-editor .checks input { width: auto; flex: none; }
+  .profile-editor .hint { margin: 0 0 8px; font-size: 0.85rem; color: var(--muted); }
+  .profile-editor .imports { list-style: none; margin: 0 0 8px; padding: 0; }
+  .profile-editor .imports li { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 6px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+  .profile-editor .imports li:last-child { border-bottom: 0; }
+  .profile-editor .imports small { display: block; color: var(--muted); }
+  .profile-editor .imports button { flex: none; }
   #selectionProcesses:empty::before, #selectionFilaments:empty::before { content: "Choose a nozzle first."; color: var(--muted); font-size: 0.85rem; }
   .profile-editor textarea { min-height: 120px; height: 36dvh; resize: vertical; font-family: monospace; }
 
@@ -314,6 +321,15 @@
         <legend>Filament profiles</legend>
         <input type="search" id="selectionFilamentSearch" placeholder="Search filaments" aria-label="Search filaments">
         <div class="checks" id="selectionFilaments"></div>
+      </fieldset>
+      <fieldset>
+        <legend>Imported profiles</legend>
+        <p class="hint">Process or filament profiles exported from Anycubic Slicer Next (a <code>.json</code> file, or a
+          <code>.zip</code> preset bundle). They must be based on an Anycubic profile. Imported profiles show up in the
+          lists above, marked <em>imported</em>.</p>
+        <ul class="imports" id="selectionImports"></ul>
+        <button class="secondary" type="button" id="importSliceProfiles">Import profiles</button>
+        <input type="file" id="importSliceFile" accept=".json,.zip,application/json,application/zip" hidden>
       </fieldset>
       <div class="msg" id="sliceSelectionMessage" role="status"></div>
       <div class="actions">

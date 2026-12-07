@@ -18,6 +18,7 @@ builder.Services.AddSingleton<PrintQueueService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<PrintQueueService>());
 builder.Services.AddSingleton<SlicerClient>();
 builder.Services.AddSingleton(new SliceProfiles(AppSettings.DataDirectory));
+builder.Services.AddSingleton(new SliceImports(AppSettings.DataDirectory));
 builder.Services.AddSingleton<SliceJobs>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<SliceJobs>());
 builder.Services.AddSingleton<HomeAssistantMqttService>();
