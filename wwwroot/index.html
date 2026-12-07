@@ -985,6 +985,7 @@
         const res = await fetch(`/api/files/thumbnail?target=local&fileName=${encodeURIComponent(filename)}`, { cache: 'no-store' });
         if (!res.ok) { img.hidden = true; return; }
         const data = await res.json();
+        if (!data.thumbnailBase64) { img.hidden = true; return; }
         img.src = `data:image/png;base64,${data.thumbnailBase64}`;
         img.hidden = false;
       } catch (err) {
