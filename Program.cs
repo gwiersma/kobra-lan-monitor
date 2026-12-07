@@ -55,5 +55,6 @@ app.MapPrinterControlEndpoints();
 app.MapQueueEndpoints();
 app.MapSettingsEndpoints();
 app.MapOctoPrintEndpoints();
+app.MapMoonrakerEndpoints();
 
 app.Run();
