@@ -153,6 +153,7 @@ public class PrintQueueService(
                 var (meta, thumbnail) = GcodeMetadataReader.Read(path);
                 metadata = meta;
                 if (thumbnail != null) await File.WriteAllBytesAsync(_store.ThumbnailPathFor(id), thumbnail.Data, ct);
+                else RenderPreview(id, path, meta.FilamentColours.FirstOrDefault());
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -203,13 +204,45 @@ public class PrintQueueService(
         _wake.Release();
     }
 
-    /// <summary>The stored thumbnail of a job, or null if it has none.</summary>
+    /// <summary>
+    /// The job's thumbnail: the one in its G-code, otherwise one rendered from the toolpath (made on
+    /// first request for jobs added before rendering existed). Null when neither is possible.
+    /// </summary>
     public (string Path, string ContentType)? Thumbnail(string jobId)
     {
-        string? contentType;
-        lock (_lock) contentType = Queue.Find(jobId)?.Metadata?.ThumbnailContentType;
+        QueueJob? job;
+        lock (_lock) job = Queue.Find(jobId);
+        if (job == null) return null;
         var path = _store.ThumbnailPathFor(jobId);
-        return contentType != null && File.Exists(path) ? (path, contentType) : null;
+        if (job.Metadata?.ThumbnailContentType is { } contentType && File.Exists(path)) return (path, contentType);
+        var preview = _store.PreviewPathFor(jobId);
+        if (!File.Exists(preview) && File.Exists(_store.PathFor(jobId)))
+            RenderPreview(jobId, _store.PathFor(jobId), job.Metadata?.FilamentColours.FirstOrDefault());
+        return File.Exists(preview) ? (preview, "image/png") : null;
+    }
+
+    /// <summary>The stored G-code of a job (for the layer viewer), or null.</summary>
+    public string? GcodePath(string jobId)
+    {
+        lock (_lock) if (Queue.Find(jobId) == null) return null;
+        var path = _store.PathFor(jobId);
+        return File.Exists(path) ? path : null;
+    }
+
+    private void RenderPreview(string jobId, string gcodePath, string? colour)
+    {
+        try
+        {
+            if (GcodePreview.Render(gcodePath, colour) is not { } png) return;
+            var target = _store.PreviewPathFor(jobId);
+            var temporary = target + ".tmp";
+            File.WriteAllBytes(temporary, png);
+            File.Move(temporary, target, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "Could not render a preview for queue job {JobId}", jobId);
+        }
     }
 
     public PrintQueue.RemoveResult Remove(string jobId)

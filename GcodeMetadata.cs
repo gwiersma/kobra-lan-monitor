@@ -17,6 +17,8 @@ public record GcodeMetadata
     public double? FilamentGrams { get; init; }
     public IReadOnlyList<string> FilamentTypes { get; init; } = [];
     public IReadOnlyList<string> FilamentColours { get; init; } = [];
+    public IReadOnlyList<double> FilamentMmPerFilament { get; init; } = [];     // one per filament, in slot order
+    public IReadOnlyList<double> FilamentGramsPerFilament { get; init; } = [];
     public string? ThumbnailContentType { get; init; }  // null when the file had no thumbnail
 }
 
@@ -81,6 +83,8 @@ public static partial class GcodeMetadataReader
             EstimatedSportSeconds = ParseDuration(Get(values, "estimated printing time (sport mode)")),
             FilamentMm = SumNumbers(Get(values, "filament used [mm]")),
             FilamentGrams = SumNumbers(Get(values, "total filament used [g]")) ?? SumNumbers(Get(values, "filament used [g]")),
+            FilamentMmPerFilament = Numbers(Get(values, "filament used [mm]")),
+            FilamentGramsPerFilament = Numbers(Get(values, "filament used [g]")),
             FilamentTypes = SplitList(Get(values, "filament_type")),
             FilamentColours = SplitList(Get(values, "filament_colour")),
             ThumbnailContentType = thumbnail?.ContentType,
@@ -188,6 +192,11 @@ public static partial class GcodeMetadataReader
         int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : null;
 
     /// <summary>Multi-material prints list one value per filament ("120.5, 33.1"); this sums them.</summary>
+    private static IReadOnlyList<double> Numbers(string? value) => string.IsNullOrWhiteSpace(value) ? []
+        : value.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(part => double.TryParse(part, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? Math.Round(n, 2) : double.NaN)
+            .Where(double.IsFinite).ToArray();
+
     private static double? SumNumbers(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return null;

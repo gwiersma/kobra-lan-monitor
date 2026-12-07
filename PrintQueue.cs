@@ -355,6 +355,8 @@ public class PrintQueueStore(string dataDirectory)
     public string PathFor(string jobId) => Path.Combine(FilesDirectory, jobId + ".gcode");
 
     public string ThumbnailPathFor(string jobId) => Path.Combine(FilesDirectory, jobId + ".thumb");
+    /// <summary>Thumbnail rendered from the toolpath, for G-code without one (#26).</summary>
+    public string PreviewPathFor(string jobId) => Path.Combine(FilesDirectory, jobId + ".preview.png");
 
     private record QueueFileContent(List<QueueJob> Jobs, List<string> PausedPrinters);
 
@@ -389,7 +391,7 @@ public class PrintQueueStore(string dataDirectory)
 
     public void DeleteFile(string jobId)
     {
-        foreach (var path in new[] { PathFor(jobId), ThumbnailPathFor(jobId) })
+        foreach (var path in new[] { PathFor(jobId), ThumbnailPathFor(jobId), PreviewPathFor(jobId) })
             if (File.Exists(path)) File.Delete(path);
     }
 }
