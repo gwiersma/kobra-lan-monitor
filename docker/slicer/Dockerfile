@@ -6,18 +6,18 @@
 #
 # amd64 only: Anycubic publishes no arm64 build.
 #
-# Build:  docker build -t kobra-slicer docker/slicer
-# Pin:    --build-arg SLICER_VERSION=2.0.0.7 (default: newest in the repo)
+# Build:  docker build -t kobra-slicer -f docker/slicer/Dockerfile .
+# Pin:    --build-arg SLICER_VERSION=2.0.0.7 (default: tested version)
 FROM ubuntu:24.04
 
 ARG ANYCUBIC_REPO=https://cdn-platform-slicer.anycubicloud.com/prod
-ARG SLICER_VERSION=""
+ARG SLICER_VERSION=2.0.0.7
 
 ENV DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
 
 RUN set -eux; \
     apt-get update; \
-    apt-get install -y --no-install-recommends ca-certificates curl; \
+    apt-get install -y --no-install-recommends ca-certificates curl python3; \
     curl -fsSL "$ANYCUBIC_REPO/dists/noble/main/binary-amd64/Packages" > /tmp/Packages; \
     # One stanza per version; pick the requested one, or the last (newest) one.
     awk -v want="$SLICER_VERSION" 'BEGIN{RS=""} /Package: anycubicslicernext/ { if (want == "" || index($0, "Version: 1:" want "\n") || index($0, "Version: " want "\n")) last=$0 } END{print last}' /tmp/Packages > /tmp/pkg; \
@@ -28,9 +28,16 @@ RUN set -eux; \
     echo "$sha256  /tmp/slicer.deb" | sha256sum -c -; \
     apt-get install -y --no-install-recommends /tmp/slicer.deb; \
     sed -n 's/^Version: //p' /tmp/pkg > /etc/anycubic-slicer-version; \
+    sed -n 's/^SHA256: //p' /tmp/pkg > /etc/anycubic-slicer-sha256; \
     rm -rf /tmp/slicer.deb /tmp/Packages /tmp/pkg /var/lib/apt/lists/*; \
     useradd -m -u 1654 slicer
 
+WORKDIR /opt/kobra-slicer
+COPY tools/flatten_slicer_profiles.py docker/slicer/server.py docker/slicer/profile_updates.py ./
+RUN python3 flatten_slicer_profiles.py /usr/share/AnycubicSlicerNext/resources/profiles/Anycubic profiles \
+    "Anycubic Kobra 3 Max 0.4 nozzle" \
+    "0.20mm Standard @Anycubic Kobra 3 Max 0.4 nozzle" \
+    "Anycubic PLA @Anycubic Kobra 3 Max 0.4 nozzle"
+
 USER slicer
-WORKDIR /work
-ENTRYPOINT ["/usr/bin/AnycubicSlicerNext"]
+ENTRYPOINT ["python3", "-u", "/opt/kobra-slicer/server.py"]

@@ -3,19 +3,34 @@ services:
     # Published for linux/amd64 and linux/arm64 (Raspberry Pi). Use a version tag (e.g. :1.1.0)
     # to pin, :latest for the newest release, or :edge for the current master branch.
     image: ghcr.io/gwiersma/kobra-lan-monitor:latest
-    # To build from this checkout instead, uncomment the next line and run `docker compose up --build`.
-    # build: .
+    # To build from this checkout instead, run `docker compose up --build`.
+    build: .
     container_name: kobra-lan-monitor
     restart: unless-stopped
     ports:
       - "8899:8899"
     environment:
       QueryIntervalSeconds: "2"
+      Slicer__Url: http://slicer:8080
+      Slicer__TimeoutSeconds: "${KOBRA_SLICE_TIMEOUT_SECONDS:-120}"
     volumes:
       # Named volume rather than a ./data bind mount: the container runs as a non-root user,
       # and a named volume inherits the image's ownership of /app/data, so it's writable
       # without any host-side chown.
       - kobra-data:/app/data
+
+  slicer:
+    profiles: [slicer]
+    platform: linux/amd64
+    build:
+      context: .
+      dockerfile: docker/slicer/Dockerfile
+      args:
+        SLICER_VERSION: "${ANYCUBIC_SLICER_VERSION:-2.0.0.7}"
+    restart: unless-stopped
+    init: true
+    environment:
+      PROFILE_CHECK_INTERVAL_SECONDS: "${ANYCUBIC_PROFILE_CHECK_INTERVAL_SECONDS:-86400}"
 
 volumes:
   kobra-data:

@@ -74,53 +74,65 @@ public class PrintQueueService(
     public async Task<QueueJob?> AddAsync(string fileName, Stream content, CancellationToken ct, bool hold = false)
     {
         var printer = appSettings.ActivePrinter;
-        if (printer == null) return null;
+        return printer == null ? null : await AddForPrinterAsync(printer, fileName, content, ct, hold);
+    }
 
+    internal async Task<QueueJob> AddForPrinterAsync(PrinterProfile printer, string fileName, Stream content,
+        CancellationToken ct, bool hold = false)
+    {
         var id = Guid.NewGuid().ToString("N");
         Directory.CreateDirectory(_store.FilesDirectory);
         var path = _store.PathFor(id);
-        long size;
+        QueueJob stored;
         try
         {
-            await using var file = File.Create(path);
-            await content.CopyToAsync(file, ct);
-            size = file.Length;
+            long size;
+            await using (var file = File.Create(path))
+            {
+                await content.CopyToAsync(file, ct);
+                size = file.Length;
+            }
+
+            GcodeMetadata? metadata = null;
+            try
+            {
+                var (meta, thumbnail) = GcodeMetadataReader.Read(path);
+                metadata = meta;
+                if (thumbnail != null) await File.WriteAllBytesAsync(_store.ThumbnailPathFor(id), thumbnail.Data, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Metadata is optional, so an unreadable header never blocks queueing the print.
+                logger.LogWarning(ex, "Could not read G-code metadata from {FileName}", fileName);
+            }
+
+            stored = new QueueJob
+            {
+                Metadata = metadata,
+                Id = id,
+                PrinterId = printer.Id,
+                FileName = Path.GetFileName(fileName),
+                AddedAt = DateTimeOffset.UtcNow,
+                SizeBytes = size,
+                Status = hold ? QueueJobStatus.Held : QueueJobStatus.Queued,
+            };
+            lock (_lock)
+            {
+                Queue.Add(stored);
+                try { _store.Save(Queue); }
+                catch
+                {
+                    Queue.Remove(id);
+                    throw;
+                }
+            }
         }
         catch
         {
-            File.Delete(path);
+            _store.DeleteFile(id);
             throw;
         }
-
-        GcodeMetadata? metadata = null;
-        try
-        {
-            var (meta, thumbnail) = GcodeMetadataReader.Read(path);
-            metadata = meta;
-            if (thumbnail != null) await File.WriteAllBytesAsync(_store.ThumbnailPathFor(id), thumbnail.Data, ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            // Metadata is a nice-to-have: an unreadable header never blocks queueing the print.
-            logger.LogWarning(ex, "Could not read G-code metadata from {FileName}", fileName);
-        }
-
-        var stored = new QueueJob
-        {
-            Metadata = metadata,
-            Id = id,
-            PrinterId = printer.Id,
-            FileName = Path.GetFileName(fileName),
-            AddedAt = DateTimeOffset.UtcNow,
-            SizeBytes = size,
-            Status = hold ? QueueJobStatus.Held : QueueJobStatus.Queued,
-        };
-        lock (_lock)
-        {
-            Queue.Add(stored);
-            _store.Save(Queue);
-        }
-        logger.LogInformation("Queued {FileName} ({Size} bytes, {Status}) for printer {Printer}", stored.FileName, size, stored.Status, printer.Name);
+        logger.LogInformation("Queued {FileName} ({Size} bytes, {Status}) for printer {Printer}", stored.FileName, stored.SizeBytes, stored.Status, printer.Name);
         _wake.Release();
         return stored;
     }

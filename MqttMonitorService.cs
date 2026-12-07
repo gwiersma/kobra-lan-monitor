@@ -205,7 +205,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
     /// confirmed, not an inference: {"type":"multiColorBox","action":"setDry","data":{"multi_color_box":
     /// [{"id":0,"drying_status":{"status":1,"target_temp":50,"duration":480}}]}}.
     /// </summary>
-    public async Task<bool> SendDryingControlAsync(bool on, int targetTemp, int durationMinutes, CancellationToken ct)
+    public async Task<bool> SendDryingControlAsync(int boxId, bool on, int targetTemp, int durationMinutes, CancellationToken ct)
     {
         var client = _currentClient;
         var topic = _multiColorBoxCommandTopic;
@@ -225,7 +225,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
             {
                 multi_color_box = new[]
                 {
-                    new { id = 0, drying_status = new { status = on ? 1 : 0, target_temp = targetTemp, duration = durationMinutes } },
+                    new { id = boxId, drying_status = new { status = on ? 1 : 0, target_temp = targetTemp, duration = durationMinutes } },
                 },
             },
         };
@@ -235,7 +235,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
             .WithPayload(JsonSerializer.Serialize(payload))
             .Build();
 
-        logger.LogInformation("Setting drying: on={On} targetTemp={TargetTemp} duration={Duration}", on, targetTemp, durationMinutes);
+        logger.LogInformation("Setting ACE {BoxId} drying: on={On} targetTemp={TargetTemp} duration={Duration}", boxId, on, targetTemp, durationMinutes);
         await client.PublishAsync(message, ct);
         return true;
     }

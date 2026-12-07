@@ -23,14 +23,10 @@ public class PrinterState
     public int? LightBrightness { get; set; }
     public int? LightType { get; set; }
     public int? PrintSpeedMode { get; set; }
-    public List<FilamentSlot>? FilamentSlots { get; set; }
-    public int? BoxTemp { get; set; }
-    public int? BoxId { get; set; }
-    public int? LoadedSlot { get; set; }
-    public bool? DryingOn { get; set; }
-    public int? DryingTargetTemp { get; set; }
     public string? PrinterVersion { get; set; }
-    public string? AceProVersion { get; set; }
+    public string? AceProVersion => _aceBoxes.FirstOrDefault()?.Version;
+
+    private IReadOnlyList<AceBox> _aceBoxes = [];
 
     // The real OTA check-for-updates exchange (confirmed 13/09/2026 via Rinkhals' own working
     // check_updates.py, github.com/jbatonnet/Rinkhals): gkapi auto-publishes reportVersion on
@@ -82,13 +78,8 @@ public class PrinterState
             LightBrightness = null;
             LightType = null;
             PrintSpeedMode = null;
-            FilamentSlots = null;
-            BoxTemp = null;
-            LoadedSlot = null;
-            DryingOn = null;
-            DryingTargetTemp = null;
+            _aceBoxes = [];
             PrinterVersion = null;
-            AceProVersion = null;
             LatestOtaData = null;
             LatestOtaAt = null;
             LastUpdated = null;
@@ -196,66 +187,81 @@ public class PrinterState
                     break;
 
                 case "multiColorBox":
-                    if (data.TryGetProperty("multi_color_box", out var boxes) && boxes.ValueKind == JsonValueKind.Array
-                        && boxes.GetArrayLength() > 0)
-                    {
-                        var box = boxes[0];
-                        if (box.TryGetProperty("temp", out var boxTemp) && boxTemp.TryGetInt32(out var bt2))
-                            BoxTemp = bt2;
-                        // The real feed/unwind box_id (14/09/2026): live testing showed feedFilament/
-                        // unwindFilament publish fine but do nothing physically when box_id defaults to
-                        // 0 -- this is the real ACE Pro's own reported id, captured so those commands can
-                        // use it instead of guessing 0 is correct.
-                        if (box.TryGetProperty("id", out var boxId) && boxId.TryGetInt32(out var bid))
-                            BoxId = bid;
-                        // Confirmed 13/09/2026 against a real multiColorBox/getInfo report: it carries
-                        // id/status/model_id/auto_feed/loaded_slot/feed_status/temp/humidity/drying_status/
-                        // slots and genuinely no version field at any level -- these three key names will
-                        // never match on this printer. Left in defensively rather than removed in case a
-                        // future firmware version adds one, but the real ACE Pro version can currently
-                        // only come from the check-for-updates OTA exchange itself (AceProVersion stays
-                        // null until that succeeds), not from passive status polling.
-                        foreach (var key in (string[])["mcu_version", "firmware_version", "version"])
-                        {
-                            if (box.TryGetProperty(key, out var av) && av.ValueKind == JsonValueKind.String)
-                            {
-                                AceProVersion = av.GetString();
-                                break;
-                            }
-                        }
-                        if (box.TryGetProperty("loaded_slot", out var ls) && ls.TryGetInt32(out var loadedSlot))
-                            LoadedSlot = loadedSlot;
-                        if (box.TryGetProperty("drying_status", out var dryStatus) && dryStatus.ValueKind == JsonValueKind.Object)
-                        {
-                            if (dryStatus.TryGetProperty("status", out var ds) && ds.TryGetInt32(out var dryOn))
-                                DryingOn = dryOn == 1;
-                            if (dryStatus.TryGetProperty("target_temp", out var dt) && dt.TryGetInt32(out var dryTarget))
-                                DryingTargetTemp = dryTarget;
-                        }
-
-                        if (box.TryGetProperty("slots", out var slots) && slots.ValueKind == JsonValueKind.Array)
-                        {
-                            var parsedSlots = new List<FilamentSlot>();
-                            foreach (var slot in slots.EnumerateArray())
-                            {
-                                var index = slot.TryGetProperty("index", out var idx) && idx.TryGetInt32(out var i) ? i : 0;
-                                var type = slot.TryGetProperty("type", out var ty) && ty.ValueKind == JsonValueKind.String ? ty.GetString() ?? "" : "";
-                                var colorHex = "#888888";
-                                if (slot.TryGetProperty("color", out var color) && color.ValueKind == JsonValueKind.Array
-                                    && color.GetArrayLength() >= 3)
-                                {
-                                    var r = color[0].GetInt32();
-                                    var g = color[1].GetInt32();
-                                    var b = color[2].GetInt32();
-                                    colorHex = $"#{r:X2}{g:X2}{b:X2}";
-                                }
-                                parsedSlots.Add(new FilamentSlot(index, type, colorHex));
-                            }
-                            FilamentSlots = parsedSlots;
-                        }
-                    }
+                    if (data.TryGetProperty("multi_color_box", out var boxes) && boxes.ValueKind == JsonValueKind.Array)
+                        ApplyAceReport(boxes, ReadString(payload, "action"));
                     break;
             }
+        }
+    }
+
+    // getInfo lists every attached box. Command reports can describe only the targeted unit.
+    private void ApplyAceReport(JsonElement boxes, string? action)
+    {
+        var complete = action == "getInfo" || action == null && boxes.GetArrayLength() == 0;
+        var known = _aceBoxes.ToDictionary(box => box.Id);
+        var updated = complete ? new Dictionary<int, AceBox>() : known;
+        foreach (var box in boxes.EnumerateArray())
+        {
+            if (box.ValueKind != JsonValueKind.Object) continue;
+            var id = ReadInt(box, "id");
+            if (id == null && !box.TryGetProperty("id", out _) && boxes.GetArrayLength() == 1 && known.Count <= 1)
+                id = _aceBoxes.FirstOrDefault()?.Id ?? 0;
+            // Negative IDs can appear as placeholders for units that are not fitted.
+            if (id is null or < 0) continue;
+            if (!complete && action is not (null or "report" or "auto") && !known.ContainsKey(id.Value))
+                continue;
+
+            var previous = complete ? null : known.GetValueOrDefault(id.Value);
+            var drying = box.TryGetProperty("drying_status", out var dryingStatus)
+                && dryingStatus.ValueKind == JsonValueKind.Object;
+            var running = drying ? ReadInt(dryingStatus, "status") : null;
+            updated[id.Value] = new AceBox(
+                id.Value,
+                ReadInt(box, "temp") ?? previous?.Temperature,
+                ReadInt(box, "loaded_slot") ?? previous?.LoadedSlot,
+                box.TryGetProperty("slots", out var slots) && slots.ValueKind == JsonValueKind.Array
+                    ? ReadSlots(slots) : previous?.Slots,
+                running.HasValue ? running.Value != 0 : previous?.DryingOn,
+                (drying ? ReadInt(dryingStatus, "target_temp") : null) ?? previous?.DryingTargetTemp,
+                drying && dryingStatus.TryGetProperty("duration", out _)
+                    ? ReadInt(dryingStatus, "duration") : previous?.DryingDurationMinutes,
+                ReadString(box, "mcu_version") ?? ReadString(box, "firmware_version") ?? ReadString(box, "version")
+                    ?? previous?.Version);
+        }
+        _aceBoxes = updated.Values.OrderBy(box => box.Id).ToArray();
+    }
+
+    private static List<FilamentSlot> ReadSlots(JsonElement slots)
+    {
+        var result = new List<FilamentSlot>();
+        foreach (var slot in slots.EnumerateArray())
+        {
+            if (slot.ValueKind != JsonValueKind.Object || ReadInt(slot, "index") is not int index || index < 0)
+                continue;
+            var colorHex = "#888888";
+            if (slot.TryGetProperty("color", out var color) && color.ValueKind == JsonValueKind.Array
+                && color.GetArrayLength() >= 3 && color[0].ValueKind == JsonValueKind.Number
+                && color[1].ValueKind == JsonValueKind.Number && color[2].ValueKind == JsonValueKind.Number
+                && color[0].TryGetByte(out var red) && color[1].TryGetByte(out var green) && color[2].TryGetByte(out var blue))
+                colorHex = $"#{red:X2}{green:X2}{blue:X2}";
+            result.Add(new FilamentSlot(index, ReadString(slot, "type") ?? "", colorHex));
+        }
+        return result;
+    }
+
+    private static int? ReadInt(JsonElement source, string key) =>
+        source.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Number
+            && value.TryGetInt32(out var number) ? number : null;
+
+    private static string? ReadString(JsonElement source, string key) =>
+        source.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    public int? ResolveAceBoxId(int? requestedId)
+    {
+        lock (_lock)
+        {
+            if (requestedId == null) return _aceBoxes.FirstOrDefault()?.Id ?? 0;
+            return _aceBoxes.Any(box => box.Id == requestedId) ? requestedId : null;
         }
     }
 
@@ -263,13 +269,15 @@ public class PrinterState
     {
         lock (_lock)
         {
+            var primaryAce = _aceBoxes.FirstOrDefault();
             return new PrinterStateSnapshot(
                 ConnectionStatus, Error, State, Progress, CurrLayer, TotalLayers,
                 RemainTimeSeconds, ElapsedTimeSeconds, Filename, NozzleTemp, NozzleTargetTemp, BedTemp, BedTargetTemp,
-                FanSpeedPct, LightOn, LightBrightness, LightType, PrintSpeedMode, FilamentSlots, BoxTemp, LoadedSlot,
-                DryingOn, DryingTargetTemp, PrinterVersion, AceProVersion,
+                FanSpeedPct, LightOn, LightBrightness, LightType, PrintSpeedMode, primaryAce?.Slots, primaryAce?.Temperature, primaryAce?.LoadedSlot,
+                primaryAce?.DryingOn, primaryAce?.DryingTargetTemp, primaryAce?.DryingDurationMinutes,
+                PrinterVersion, primaryAce?.Version,
                 LatestOtaData, LatestOtaAt,
-                LastUpdated, RawByTopic.ToDictionary(kv => kv.Key, kv => kv.Value));
+                LastUpdated, RawByTopic.ToDictionary(kv => kv.Key, kv => kv.Value), _aceBoxes);
         }
     }
 }
@@ -298,11 +306,24 @@ public record PrinterStateSnapshot(
     int? LoadedSlot,
     bool? DryingOn,
     int? DryingTargetTemp,
+    int? DryingDurationMinutes,
     string? PrinterVersion,
     string? AceProVersion,
     JsonElement? LatestOtaData,
     DateTimeOffset? LatestOtaAt,
     DateTimeOffset? LastUpdated,
-    Dictionary<string, JsonElement> Raw);
+    Dictionary<string, JsonElement> Raw,
+    IReadOnlyList<AceBox> AceBoxes);
 
 public record FilamentSlot(int Index, string Type, string ColorHex);
+
+
+public record AceBox(
+    int Id,
+    int? Temperature,
+    int? LoadedSlot,
+    List<FilamentSlot>? Slots,
+    bool? DryingOn,
+    int? DryingTargetTemp,
+    int? DryingDurationMinutes,
+    string? Version);

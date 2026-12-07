@@ -15,7 +15,7 @@ Live status, camera streaming, print control, ACE (multi-material) filament and 
 - Genuine continuous camera stream (MJPEG, low latency — no polling), with its own Start/Stop control — fully independent of Slicer Next. Optionally point it at a separate network (RTSP/IP) camera per printer instead of the printer's own onboard one — the onboard video pipeline has been observed dropping when more than one app has its camera panel open at once, so a dedicated camera sidesteps that entirely. Only shown once one's actually configured; otherwise the onboard camera works exactly as it always has.
 - Pause / Resume / Emergency Stop
 - File browser (local storage + USB): list, folder navigation, delete, preview thumbnails, upload from your PC, and start a print from any file
-- ACE box: filament colours/types, active-slot indicator, drying on/off
+- ACE units: filament colours, material types, active slots and adjustable drying settings per detected unit
 - Controls card — light on/off, nozzle/bed temperature, fan speed, print-speed-mode adjustment mid-print (each confirmed live: a commanded value shows up as the real target temp/speed on the printer itself, not just in the UI). Light brightness isn't included — confirmed via Slicer Next's own UI that this light hardware isn't dimmable, on/off is all it supports.
 - Auto/Light/Dark theme, shared across both tabs — follows your OS by default, or pick one explicitly via the toggle in the nav bar
 - Multiple printers — add, rename, and switch between as many Anycubic printers as you own from the nav bar. Only one is ever actively connected/monitored at a time; switching is a deliberate reconnect, not several MQTT sessions running at once
@@ -32,7 +32,7 @@ Managing the queue:
 - **Order:** move waiting jobs up or down with the arrow buttons.
 - **Copies:** print a job several times with − / +. Every copy needs its own **Plate is clear** confirmation.
 - **When something goes wrong:** if a print fails or is cancelled (or the upload/start fails), the job is marked failed and **the queue pauses**. Nothing else starts until you press **Resume queue**. **Retry** puts the failed job back at the front and keeps the copies that already printed.
-- **History:** finished and failed jobs, with time and duration. **Print again** queues a job from history again. Deleting it from history also deletes its stored G-code.
+- **History:** failed jobs are visible by default. Enable **Show completed prints** to see successful jobs with their time and duration. **Print again** queues a job from history again. Deleting it from history also deletes its stored G-code.
 - **Pause:** you can pause the queue yourself at any time.
 
 ### Printing from your slicer
@@ -353,7 +353,7 @@ Image tags:
 - `1.2.3` / `1.2`: a specific release.
 - `edge`: the current `master` branch.
 
-To build the image yourself instead, uncomment `build: .` in `docker-compose.yml` and run `docker compose up -d --build`. Without compose:
+To build the image yourself from a checkout, run `docker compose up -d --build`. Without compose:
 
 ```
 docker run -d --name kobra-lan-monitor -p 8899:8899 -v kobra-data:/app/data ghcr.io/gwiersma/kobra-lan-monitor:latest
@@ -362,7 +362,28 @@ docker run -d --name kobra-lan-monitor -p 8899:8899 -v kobra-data:/app/data ghcr
 - The image bundles Linux ffmpeg, so the camera stream works out of the box. No `ffmpeg.exe` is needed.
 - Settings are stored in the `kobra-data` named volume (mounted at `/app/data`), so they survive `docker compose down`/`up` and image upgrades. `docker compose down -v` deletes them.
 - The container runs as a non-root user and exposes a `/healthz` endpoint used by its built-in healthcheck.
-- The app only makes outgoing connections to the printer (HTTP + MQTT on your LAN), so the default bridge network is fine. No `network_mode: host` is needed.
+- The default bridge network supports the app’s outgoing HTTP and MQTT connections to the printer on your LAN.
+
+### Built-in STL slicer (Linux amd64)
+
+Build and enable the optional Anycubic Slicer Next sidecar from a checkout.
+
+```sh
+docker compose --profile slicer up -d --build
+```
+
+On **Queue**, select a profile and use **Choose STL** to slice a model of up to 100 MB. The default profile is Kobra 3 Max with a 0.4 mm nozzle, 0.20 mm Standard and Anycubic PLA. Check that the selected profile matches your printer. Slice jobs run one at a time. The resulting G-code joins the selected printer's regular queue and follows the **Plate is clear** rule.
+
+Use **Edit profile** to change the JSON settings and save them under your own name. You can edit or copy a saved profile and select it for future jobs. Saved profiles live in `/app/data/slicer-profiles` and survive rebuilds. Slice-job status lasts until the app restarts.
+
+The sidecar fetches the official Anycubic package when it builds. At startup and every 24 hours it checks Anycubic's APT index. For a newer package it verifies the download and reads its profile-bundle version. **Queue** shows an update when that bundle is newer. To install it, set `ANYCUBIC_SLICER_VERSION` to the new Slicer Next package version and rebuild the sidecar.
+
+```sh
+ANYCUBIC_SLICER_VERSION=<version> docker compose --profile slicer build --no-cache slicer
+ANYCUBIC_SLICER_VERSION=<version> docker compose --profile slicer up -d slicer
+```
+
+Set `KOBRA_SLICE_TIMEOUT_SECONDS` to change the 120-second slice timeout. Set `ANYCUBIC_PROFILE_CHECK_INTERVAL_SECONDS` to change the check interval or use `0` to disable it. The sidecar has no published HTTP port, and the slice controls appear only while the app can reach it.
 
 ## Running on Kubernetes (Helm)
 

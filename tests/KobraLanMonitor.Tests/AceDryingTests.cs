@@ -1,0 +1,97 @@
+using System.Text.Json;
+using KobraLanMonitor;
+using Xunit;
+
+namespace KobraLanMonitor.Tests;
+
+public class AceDryingTests
+{
+    [Fact]
+    public void Reports_dryer_settings_and_clears_them_when_the_printer_changes()
+    {
+        using var report = JsonDocument.Parse("""
+            {"data":{"multi_color_box":[{"drying_status":{"status":1,"target_temp":47,"duration":390}}]}}
+            """);
+        var state = new PrinterState();
+        state.ApplyMessage("multiColorBox", report.RootElement);
+
+        var snapshot = state.Snapshot();
+        Assert.True(snapshot.DryingOn);
+        Assert.Equal(47, snapshot.DryingTargetTemp);
+        Assert.Equal(390, snapshot.DryingDurationMinutes);
+
+        state.Reset();
+        snapshot = state.Snapshot();
+        Assert.Null(snapshot.DryingOn);
+        Assert.Null(snapshot.DryingTargetTemp);
+        Assert.Null(snapshot.DryingDurationMinutes);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"duration":null}""")]
+    public void Accepts_reports_without_a_drying_duration(string dryingStatus)
+    {
+        using var status = JsonDocument.Parse(dryingStatus);
+        var report = JsonSerializer.SerializeToElement(new
+        {
+            action = "getInfo",
+            data = new { multi_color_box = new[] { new { id = 0, drying_status = status.RootElement } } },
+        });
+        var state = new PrinterState();
+        state.ApplyMessage("multiColorBox", report);
+
+        Assert.Null(state.Snapshot().DryingDurationMinutes);
+    }
+
+    [Fact]
+    public void Tracks_detected_boxes_by_id_and_keeps_other_units_after_a_dryer_report()
+    {
+        var state = new PrinterState();
+        using var inventory = JsonDocument.Parse("""
+            {"action":"getInfo","data":{"multi_color_box":[
+              {"id":5,"temp":27,"loaded_slot":2,"slots":[{"index":2,"type":"PETG","color":[1,2,3]}],
+               "drying_status":{"status":0,"target_temp":0,"duration":0}},
+              {"id":-1,"temp":0},
+              {"id":2,"temp":45,"loaded_slot":0,"slots":[{"index":0,"type":"PLA","color":[200,50,5]}],
+               "drying_status":{"status":1,"target_temp":50,"duration":480}}
+            ]}}
+            """);
+        state.ApplyMessage("multiColorBox", inventory.RootElement);
+
+        using var start = JsonDocument.Parse("""
+            {"action":"setDry","data":{"multi_color_box":[
+              {"id":5,"drying_status":{"status":1,"target_temp":45,"duration":360}}
+            ]}}
+            """);
+        state.ApplyMessage("multiColorBox", start.RootElement);
+        Assert.Collection(state.Snapshot().AceBoxes,
+            first =>
+            {
+                Assert.Equal(2, first.Id);
+                Assert.Equal(480, first.DryingDurationMinutes);
+                Assert.Equal(0, first.LoadedSlot);
+            },
+            second =>
+            {
+                Assert.Equal(5, second.Id);
+                Assert.Equal(360, second.DryingDurationMinutes);
+                Assert.Equal(45, second.DryingTargetTemp);
+                Assert.Equal("PETG", Assert.Single(second.Slots!).Type);
+            });
+        Assert.Equal(2, state.ResolveAceBoxId(null));
+        Assert.Equal(5, state.ResolveAceBoxId(5));
+        Assert.Null(state.ResolveAceBoxId(0));
+        Assert.Null(state.ResolveAceBoxId(-1));
+
+        using var single = JsonDocument.Parse("""{"action":"getInfo","data":{"multi_color_box":[{"id":5}]}}""");
+        state.ApplyMessage("multiColorBox", single.RootElement);
+        Assert.Equal(5, Assert.Single(state.Snapshot().AceBoxes).Id);
+        Assert.Null(state.ResolveAceBoxId(2));
+
+        using var empty = JsonDocument.Parse("""{"action":"getInfo","data":{"multi_color_box":[]}}""");
+        state.ApplyMessage("multiColorBox", empty.RootElement);
+        Assert.Empty(state.Snapshot().AceBoxes);
+        Assert.Null(state.ResolveAceBoxId(5));
+    }
+}

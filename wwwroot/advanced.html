@@ -133,6 +133,7 @@
 
   .feature { padding: 6px 0; border-bottom: 1px solid var(--border); }
   .feature:last-child { border-bottom: none; padding-bottom: 0; }
+  #aceBoxSelector[hidden] { display: none; }
   .feature-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .feature-name { font-weight: 600; font-size: 0.88rem; }
   .feature-line { color: var(--muted); font-size: 0.78rem; margin-top: 2px; }
@@ -516,7 +517,10 @@
   </div>
 
   <div class="card">
-    <h2>Filament (ACE Pro)</h2>
+    <h2>Filament (ACE)</h2>
+    <div class="feature-controls" id="aceBoxSelector" hidden>
+      <label>ACE <select id="aceBoxSelect"></select></label>
+    </div>
     <div class="feature">
       <div class="feature-head">
         <span class="feature-name">Feed filament</span>
@@ -534,7 +538,7 @@
       <div class="feature-controls">
         <span class="control-label">Slot</span>
         <input type="number" id="feedSlotIndex" value="0" min="0" max="3">
-        <button class="apply-btn" onclick="feedFilament()">Feed</button>
+        <button class="apply-btn" id="feedAceBtn" onclick="feedFilament()" disabled>Feed</button>
       </div>
       <div class="control-status" id="feedResult"></div>
     </div>
@@ -555,7 +559,7 @@
       <div class="feature-controls">
         <span class="control-label">Slot</span>
         <input type="number" id="unwindSlotIndex" value="0" min="0" max="3">
-        <button class="apply-btn" onclick="unwindFilament()">Unwind</button>
+        <button class="apply-btn" id="unwindAceBtn" onclick="unwindFilament()" disabled>Unwind</button>
       </div>
       <div class="control-status" id="unwindResult"></div>
     </div>
@@ -809,6 +813,32 @@ async function queryPosition() {
   }
 }
 
+function renderAceSelection(boxes) {
+  const selector = document.getElementById('aceBoxSelect');
+  const current = selector.value;
+  const ids = boxes.map(box => String(box.id));
+  if (selector.options.length !== ids.length || ids.some((id, i) => selector.options[i].value !== id)) {
+    selector.replaceChildren(...ids.map(id => new Option(`ACE ${Number(id) + 1}`, id)));
+    if (ids.includes(current)) selector.value = current;
+  }
+  document.getElementById('aceBoxSelector').hidden = ids.length < 2;
+  document.getElementById('feedAceBtn').disabled = document.getElementById('unwindAceBtn').disabled = !ids.length;
+}
+
+async function loadAceSelection() {
+  try {
+    const response = await fetch('/api/status', { cache: 'no-store' });
+    if (!response.ok) return renderAceSelection([]);
+    const status = await response.json();
+    renderAceSelection(status.connectionStatus === 'connected' ? status.aceBoxes ?? [] : []);
+  } catch {
+    renderAceSelection([]);
+  }
+}
+
+loadAceSelection();
+setInterval(loadAceSelection, 5000);
+
 // Fire-and-forget (14/09/2026): live testing showed this genuinely feeds filament on real
 // hardware, but the printer never sends back a reply the app can wait for -- "Sent" is honest
 // here, "confirmed fed" isn't, so watching the printer is still the only real confirmation.
@@ -816,7 +846,8 @@ async function feedFilament() {
   const el = document.getElementById('feedResult');
   const slotIndex = parseInt(document.getElementById('feedSlotIndex').value, 10) || 0;
   el.textContent = 'Sending...';
-  const r = await post('/api/advanced/feed-filament', { slotIndex });
+  const boxId = Number(document.getElementById('aceBoxSelect').value);
+  const r = await post('/api/advanced/feed-filament', { boxId, slotIndex });
   el.textContent = r.ok
     ? 'Sent -- watch the printer to confirm it actually fed.'
     : 'Failed: no live connection to printer.';
@@ -826,7 +857,8 @@ async function unwindFilament() {
   const el = document.getElementById('unwindResult');
   const slotIndex = parseInt(document.getElementById('unwindSlotIndex').value, 10) || 0;
   el.textContent = 'Sending (this is a guess at the command name -- may do nothing)...';
-  const r = await post('/api/advanced/unwind-filament', { slotIndex });
+  const boxId = Number(document.getElementById('aceBoxSelect').value);
+  const r = await post('/api/advanced/unwind-filament', { boxId, slotIndex });
   el.textContent = r.ok
     ? "Sent -- but this is still just a guessed command name, so a successful send doesn't confirm it's right. Watch the printer."
     : 'Failed: no live connection to printer.';
@@ -987,7 +1019,11 @@ async function deletePrinter(id) {
 
 async function switchPrinter(id) {
   try {
-    await fetch(`/api/printers/${id}/activate`, { method: 'POST' });
+    const response = await fetch(`/api/printers/${id}/activate`, { method: 'POST' });
+    if (response.ok) {
+      renderAceSelection([]);
+      loadAceSelection();
+    }
     await loadPrinters();
   } catch (err) {
     // Nothing further to do here -- the user will notice via the Home tab if this failed.
