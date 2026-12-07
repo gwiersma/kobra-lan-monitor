@@ -21,7 +21,7 @@
   let previousJobs = '';
   let previousProfiles = '';
 
-  // Slicer Next profiles enabled for the active printer (#31).
+  // Slicer profiles enabled for the active printer (#31).
   const choice = { machine: field('sliceMachine'), process: field('sliceProcess'), filament: field('sliceFilament') };
   const selectionDialog = field('sliceSelection');
   const defaultProfileText = selector.options[0].textContent;
@@ -65,10 +65,10 @@
       field('sliceControls').hidden = !available;
       chooseButton.disabled = uploading;
       if (available) {
-        field('sliceBundle').textContent = `Anycubic Slicer Next ${info.packageVersion} · profile bundle ${info.profileVersion}`;
+        field('sliceBundle').textContent = `OrcaSlicer ${info.packageVersion} · Anycubic profiles ${info.profileVersion}`;
         field('sliceUpdate').hidden = !info.availableProfileVersion;
         field('sliceUpdate').textContent = info.availableProfileVersion
-          ? `Anycubic profile bundle ${info.availableProfileVersion} is available in Slicer Next ${info.availablePackageVersion}. Rebuild the slicer sidecar to use it.`
+          ? `OrcaSlicer ${info.availablePackageVersion} (Anycubic profiles ${info.availableProfileVersion}) is available. Update the slicer image to use it.`
           : '';
         if (catalog?.version !== info.profileVersion) loadCatalog();
         renderChoice();
@@ -301,7 +301,7 @@
 
   async function openSelection() {
     if (!catalog && !await loadCatalog()) {
-      message('sliceMessage', 'Could not load the Slicer Next profiles.', true);
+      message('sliceMessage', 'Could not load the slicer profiles.', true);
       return;
     }
     const models = [...new Set(catalog.machines.map(machine => machine.model).filter(Boolean))].sort();

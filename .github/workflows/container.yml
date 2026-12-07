@@ -82,7 +82,7 @@ jobs:
           cache-to: type=gha,mode=max
 
   slicer:
-    # Anycubic Slicer Next only exists for amd64, so this image is amd64-only.
+    # Headless OrcaSlicer, for amd64 and arm64 (arm64 is built under QEMU).
     needs: test
     runs-on: ubuntu-latest
     concurrency:
@@ -93,6 +93,7 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
 
       - name: Log in to GHCR
@@ -103,7 +104,9 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Resolve the Anycubic package for edge
+      # edge follows the newest OrcaSlicer release; the nightly run rebuilds only when there is a newer one.
+      # Tagged releases use the version pinned in the Dockerfile.
+      - name: Resolve the OrcaSlicer release for edge
         id: package
         if: github.ref == 'refs/heads/master'
         env:
@@ -114,13 +117,16 @@ jobs:
           if [[ "$EVENT_NAME" == schedule ]]; then
             config=$(docker buildx imagetools inspect "$SLICER_IMAGE:edge" --format '{{json .Image}}')
             published=$(jq -er '.config.Labels["org.opencontainers.image.version"] // empty' <<< "$config")
-            if [[ "$published" == edge ]]; then
-              published=$(sed -n 's/^ARG SLICER_VERSION=//p' docker/slicer/Dockerfile)
+            if ! [[ "$published" =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
+              published=$(sed -n 's/^ARG ORCA_VERSION=//p' docker/slicer/Dockerfile)
             fi
             args=(--published "$published")
           fi
-          version=$(python3 docker/slicer/profile_updates.py "${args[@]}")
-          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+          build_args=$(python3 docker/slicer/orca_updates.py "${args[@]}")
+          {
+            printf 'version=%s\n' "$(sed -n 's/^ORCA_VERSION=//p' <<< "$build_args")"
+            printf 'build-args<<EOF\n%s\nEOF\n' "$build_args"
+          } >> "$GITHUB_OUTPUT"
 
       # Same tags as the app image: v1.2.3 -> 1.2.3, 1.2, latest; master -> edge; PRs build only.
       - id: meta
@@ -140,11 +146,11 @@ jobs:
         with:
           context: .
           file: docker/slicer/Dockerfile
-          platforms: linux/amd64
+          platforms: linux/amd64,linux/arm64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
-          build-args: ${{ steps.package.outputs.version != '' && format('SLICER_VERSION={0}', steps.package.outputs.version) || '' }}
-          # Keep the Dockerfile's version label, which describes the bundled slicer package.
+          build-args: ${{ steps.package.outputs.build-args }}
+          # Keep the Dockerfile's version label, which says which OrcaSlicer is bundled.
           labels: org.opencontainers.image.revision=${{ github.sha }}
           pull: true
           no-cache: ${{ inputs.rebuild == true }}

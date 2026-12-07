@@ -1,4 +1,4 @@
-"""Private HTTP adapter for Anycubic Slicer Next."""
+"""Private HTTP adapter for headless OrcaSlicer, with OrcaSlicer's Anycubic profiles."""
 
 import hmac
 import json
@@ -17,13 +17,16 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from flatten_slicer_profiles import SETTINGS_ID, flatten, flatten_for_cli, load_all
-from profile_updates import ANYCUBIC_REPO, check_updates
+from orca_updates import check_updates
 
 MAX_MODEL = 100 * 1024 * 1024
 MAX_PROFILE = 256 * 1024
 PROFILES = Path("/opt/kobra-slicer/profiles")
-CLI = "/usr/bin/AnycubicSlicerNext"
-VENDOR = Path("/usr/share/AnycubicSlicerNext/resources/profiles/Anycubic")
+# orca-slicer-env sets up the library path of the unpacked AppImage, like its AppRun does.
+CLI = ["/opt/orca/libexec/orca-slicer-env", "/opt/orca/bin/orca-slicer"]
+VENDOR = Path("/opt/orca-profiles/Anycubic")
+# The printer profiles that sliced at build time (check_profiles.py); only these are offered.
+VERIFIED = Path("/opt/kobra-slicer/verified-machines.json")
 # 127.0.0.1 when the app shares the network namespace (Kubernetes sidecar); 0.0.0.0 for a separate container.
 BIND = os.getenv("SLICER_BIND", "0.0.0.0")
 MANIFEST = VENDOR.with_suffix(".json")
@@ -42,12 +45,11 @@ class SliceError(Exception):
 
 class State:
     def __init__(self):
-        self.package_version = Path("/etc/anycubic-slicer-version").read_text().strip()
-        self.package_checksum = Path("/etc/anycubic-slicer-sha256").read_text().strip()
+        self.package_version = Path("/etc/orca-slicer-version").read_text().strip()
         self.profile_version = json.loads(MANIFEST.read_text())["version"]
         self.defaults = {kind: json.loads((PROFILES / f"{kind}.json").read_text()) for kind in KINDS}
         self.all = load_all(VENDOR)
-        self.catalog = build_catalog(self.all, self.profile_version)
+        self.catalog = build_catalog(self.all, self.profile_version, set(json.loads(VERIFIED.read_text())))
         self.update = None
 
     def publish(self, update):
@@ -58,11 +60,16 @@ def _first(value):
     return value[0] if isinstance(value, list) and value else value
 
 
-def build_catalog(profiles, version):
-    """The selectable (instantiation "true") Anycubic profiles, with what the UI needs to filter."""
+def build_catalog(profiles, version, verified=None):
+    """The selectable (instantiation "true") Anycubic profiles, with what the UI needs to filter.
+
+    verified: the printer profiles that sliced at build time; other printers are left out.
+    """
     machines, processes, filaments = [], [], []
     for name, data in profiles.items():
         if data.get("instantiation") != "true":
+            continue
+        if data.get("type") == "machine" and verified is not None and name not in verified:
             continue
         flat = flatten(name, profiles)
         kind = data.get("type")
@@ -89,7 +96,7 @@ IMPORT_METADATA = {"name", "inherits", "from", "version", "type", "instantiation
 
 
 def resolve_import(raw, state):
-    """Checks an exported Slicer Next process or filament preset (#27) against the system profiles.
+    """Checks an exported OrcaSlicer process or filament preset (#27) against the system profiles.
 
     Returns the catalog entry plus the settings it changes. A preset must be based on (inherit from) a
     selectable Anycubic process or filament profile of this bundle.
@@ -102,7 +109,7 @@ def resolve_import(raw, state):
     name = name.strip()
     base = raw.get("inherits")
     if not isinstance(base, str) or not base:
-        raise SliceError(f"{name}: only profiles based on an Anycubic Slicer Next profile can be imported "
+        raise SliceError(f"{name}: only profiles based on an Anycubic profile in OrcaSlicer can be imported "
                          "(its inherits setting is empty).")
     kind = next((kind for kind in ("process", "filament")
                  if any(item["name"] == base for item in state.catalog[PLURAL[kind]])), None)
@@ -112,7 +119,7 @@ def resolve_import(raw, state):
         raise SliceError(f"{name}: it is based on \"{base[:120]}\", which is not a process or filament profile "
                          f"in Anycubic profile bundle {state.catalog['version']}.")
     if any(item["name"] == name for items in PLURAL.values() for item in state.catalog[items]):
-        raise SliceError(f"{name}: a built-in profile already has this name. Rename it in Slicer Next first.")
+        raise SliceError(f"{name}: a built-in profile already has this name. Rename it in OrcaSlicer first.")
     try:
         validate_scripts(raw)
     except SliceError as error:
@@ -283,7 +290,7 @@ def unpack_request(path, work, defaults, state=None):
 
 
 # Slice options that may be changed on top of the chosen profile (#24): process key -> (kind, limits).
-# Every value was checked to slice with Anycubic Slicer Next 2.0.0.7.
+# Every value was checked to slice with OrcaSlicer 2.5.3.
 INFILL_PATTERNS = ("rectilinear", "alignedrectilinear", "grid", "line", "cubic", "triangles", "tri-hexagon",
                    "gyroid", "honeycomb", "3dhoneycomb", "adaptivecubic", "lightning", "concentric",
                    "crosshatch", "supportcubic", "hilbertcurve", "archimedeanchords", "octagramspiral")
@@ -378,7 +385,8 @@ def slice_model(work, model, profiles, plate, timeout, arrange=True, orient=Fals
         model = mesh
 
     project = model.suffix == ".3mf"
-    command = [CLI, "--slice", str(plate), "--arrange", "1" if arrange and not project else "0",
+    (work / "data").mkdir(exist_ok=True)
+    command = [*CLI, "--datadir", str(work / "data"), "--slice", str(plate), "--arrange", "1" if arrange and not project else "0",
                "--orient", "1" if orient and not project else "0",
                "--mtcpp", str(MAX_TRIANGLES), "--mstpp", str(min(MAX_SLICE_TIME, timeout)),
                "--outputdir", str(output)]
@@ -405,7 +413,7 @@ def slice_model(work, model, profiles, plate, timeout, arrange=True, orient=Fals
         reason = detail.get("error_string")
         if not reason or reason == "Success.":
             reason = "Check that the model is valid and fits the build plate."
-        raise SliceError(f"Anycubic Slicer Next failed (exit {exit_code}). {reason[:300]}")
+        raise SliceError(f"OrcaSlicer failed (exit {exit_code}). {reason[:300]}")
     if len(gcode) > 64 or size > MAX_EXPANDED:
         raise SliceError("The slicer output exceeds the plate or G-code size limit.")
     with zipfile.ZipFile(archive, "w") as result_archive:
@@ -579,10 +587,8 @@ if __name__ == "__main__":
     state = State()
     interval = int(os.getenv("PROFILE_CHECK_INTERVAL_SECONDS", "86400"))
     if interval > 0:
-        repo = os.getenv("ANYCUBIC_REPO", ANYCUBIC_REPO).rstrip("/")
         threading.Thread(target=check_updates, args=(
-            repo, state.package_version, state.package_checksum, state.profile_version, str(MANIFEST).lstrip("/"),
-            interval, state.publish,
+            state.package_version, state.profile_version, interval, state.publish,
         ), daemon=True).start()
     with ThreadingHTTPServer((BIND, 8080), Handler) as server:
         server.state = state

@@ -6,7 +6,7 @@ namespace KobraLanMonitor;
 
 /// <summary>
 /// Renders a thumbnail from the extrusion moves in G-code (#26), for files without an embedded
-/// thumbnail. Anycubic Slicer Next's command line has no OpenGL, so its G-code never has one.
+/// thumbnail. the slicer sidecar's command line (OrcaSlicer) has no OpenGL, so its G-code never has one.
 ///
 /// The view is isometric from the front left, with a depth buffer, coloured by active tool
 /// and shaded by height. Moves before the first layer marker (purge lines from the start

@@ -21,15 +21,15 @@ internal sealed class SlicerClient(IHttpClientFactory clients, IConfiguration co
         && url.Scheme is "http" or "https" ? url : null;
 
     /// <summary>
-    /// Slicer:Enabled is auto (default), true or false. Anycubic Slicer Next only exists for amd64, so
-    /// auto turns the slicer on for an amd64 host only. Use true when the slicer runs on another
-    /// (amd64) machine than this app.
+    /// Slicer:Enabled is auto (default), true or false. The slicer image (OrcaSlicer) exists for amd64
+    /// and arm64, so auto turns the slicer on for those hosts. Use true when the slicer runs on another
+    /// machine than this app.
     /// </summary>
     internal static bool IsEnabled(string? setting, Architecture architecture) => setting?.Trim().ToLowerInvariant() switch
     {
         "true" => true,
         "false" => false,
-        _ => architecture == Architecture.X64,
+        _ => architecture is Architecture.X64 or Architecture.Arm64,
     };
     private readonly int _timeout = Math.Clamp(configuration.GetValue("Slicer:TimeoutSeconds", 120), 1, 3600);
 

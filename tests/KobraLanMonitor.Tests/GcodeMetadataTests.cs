@@ -19,6 +19,24 @@ public class GcodeMetadataTests
         GcodeMetadataReader.Read(new MemoryStream(Encoding.UTF8.GetBytes(text)));
 
     [Fact]
+    public void Reads_real_orcaslicer_output_from_the_slicer_sidecar()
+    {
+        // Real output of the sidecar: OrcaSlicer 2.5.3 CLI, 20 mm cube, "Anycubic Kobra S1 Max 0.4 nozzle" /
+        // "0.20mm Standard" / "Anycubic PETG", 20% infill. Only the layers after the first were cut out.
+        var (meta, thumb) = GcodeMetadataReader.Read(Path.Combine(AppContext.BaseDirectory, "Fixtures", "orcaslicer-2.5.3-kobras1max.gcode"));
+
+        Assert.Equal("OrcaSlicer 2.5.3", meta.GeneratedBy);
+        Assert.Equal("Anycubic Kobra S1 Max", meta.PrinterModel);
+        Assert.Equal(100, meta.LayerCount);
+        Assert.Equal(21 * 60 + 8, meta.EstimatedSeconds);
+        Assert.Equal(1336.44, meta.FilamentMm);
+        Assert.Equal(4.08, meta.FilamentGrams);
+        Assert.Equal(["PETG"], meta.FilamentTypes);
+        Assert.Equal(["#F2754E"], meta.FilamentColours);
+        Assert.Null(thumb); // no OpenGL on the command line: the app renders one (#56)
+    }
+
+    [Fact]
     public void Reads_real_anycubic_slicer_next_output()
     {
         var (meta, thumb) = GcodeMetadataReader.Read(Fixture);

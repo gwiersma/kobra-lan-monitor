@@ -1,10 +1,7 @@
-This image bundles the Anycubic Slicer Next Debian package @PACKAGE_VERSION@.
-Anycubic Slicer Next is licensed under GNU AGPL v3. See /usr/LICENSE.txt.
+This image bundles OrcaSlicer @ORCA_VERSION@ (https://github.com/OrcaSlicer/OrcaSlicer), licensed under
+the GNU Affero General Public License v3 (OrcaSlicer-LICENSE.txt in this folder). The binary is the
+official release AppImage, unpacked unchanged in /opt/orca. Its complete corresponding source is the OrcaSlicer repository at commit
+@ORCA_COMMIT@ (tag v@ORCA_VERSION@), which also holds the Anycubic profiles copied to /opt/orca-profiles.
 
-Anycubic publishes source at https://github.com/ANYCUBIC-3D/AnycubicSlicerNext.
-See https://github.com/ANYCUBIC-3D/AnycubicSlicerNext/tags for upstream tags.
-An exact source revision for the bundled binary has not been verified.
-
-The Kobra LAN Monitor slicer adapter is MIT-licensed. See LICENSE in this directory.
-The image build files and adapter source are at
-https://github.com/gwiersma/kobra-lan-monitor/tree/master/docker/slicer.
+The HTTP adapter around it (/opt/kobra-slicer) and the image build files are part of Kobra LAN Monitor
+(https://github.com/gwiersma/kobra-lan-monitor), MIT licensed (LICENSE in this folder).

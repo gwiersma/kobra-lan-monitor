@@ -132,12 +132,7 @@ spec:
           {{- end }}
         - name: tmp
           emptyDir: {}
-      {{- /* Anycubic Slicer Next only exists for amd64, so a slicer sidecar pins the Pod to amd64 nodes. */}}
-      {{- $nodeSelector := .Values.nodeSelector | default dict }}
-      {{- if and .Values.slicer.enabled (eq .Values.slicer.mode "sidecar") }}
-      {{- $nodeSelector = merge (dict "kubernetes.io/arch" "amd64") $nodeSelector }}
-      {{- end }}
-      {{- with $nodeSelector }}
+      {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
       {{- end }}

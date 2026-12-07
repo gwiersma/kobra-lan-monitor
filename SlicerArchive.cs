@@ -52,7 +52,7 @@ internal static partial class SlicerArchive
     {
         var entries = archive.Entries.Where(entry => entry.FullName == name).Take(2).ToArray();
         if (entries.Length != 1 || entries[0].Length is <= 0 or > MaxSettingsBytes)
-            throw new InvalidDataException("Choose a 3MF project saved by OrcaSlicer or Anycubic Slicer Next, with project settings and plates.");
+            throw new InvalidDataException("Choose a 3MF project saved by OrcaSlicer, with project settings and plates.");
         var bytes = new byte[(int)entries[0].Length];
         using var entry = entries[0].Open();
         try { entry.ReadExactly(bytes); }

@@ -191,25 +191,25 @@ This should list one lane per ACE slot. The app only answers what OrcaSlicer nee
 
 ## Built-in slicer
 
-The optional slicer runs the official [Anycubic Slicer Next](https://www.anycubic.com/pages/anycubic-slicer-next) Linux package headless, so you can slice STL, STEP and 3MF files straight into the print queue. To deploy it, see [Docker](#with-the-built-in-slicer-amd64-only) or [Kubernetes](#kubernetes-helm).
+The optional slicer runs [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) headless with its Anycubic printer, process and filament profiles, so you can slice STL, STEP and 3MF files straight into the print queue. It runs on amd64 and arm64. To deploy it, see [Docker](#with-the-built-in-slicer) or [Kubernetes](#kubernetes-helm).
 
 **When the slicer is on.** The app setting `Slicer__Enabled` decides:
 
 | Value | Slicer function |
 | --- | --- |
-| `auto` (default) | On when the app runs on amd64, off otherwise. |
-| `true` | Always on. Use this when the slicer runs on another amd64 machine or node. The Helm chart sets this. |
+| `auto` (default) | On when the app runs on amd64 or arm64, off otherwise. |
+| `true` | Always on. Use this when the slicer runs on another machine or node. The Helm chart sets this. |
 | `false` | Always off. |
 
 The slicer must also be reachable on `Slicer__Url`. Without a reachable slicer, **Queue** hides the slice controls.
 
-**Choosing profiles.** The first time **Queue** finds the sidecar, it asks which Anycubic Slicer Next profiles this printer uses:
+**Choosing profiles.** The first time **Queue** finds the sidecar, it asks which Anycubic profiles this printer uses:
 - the printer model, suggested from the printer's name;
 - one or more nozzles;
 - the process profiles (layer heights), with the *Standard* ones ticked by default;
 - the filament profiles, with Anycubic's own filaments for that nozzle ticked by default.
 
-Only profiles Slicer Next lists as selectable and that suit the chosen nozzles are offered. You can choose **Set up later**, and change the choice at any time with **Choose profiles**. Each printer keeps its own choice.
+Only profiles OrcaSlicer lists as selectable and that suit the chosen nozzles are offered. The image only offers printers whose profiles sliced when it was built: the Kobra 3, Kobra 3 V2, Kobra 3 Max, Kobra S1, Kobra S1 Max, Kobra X and most other current Anycubic models. The old Kobra Max, Kobra Plus, Vyper and Predator profiles don't slice in OrcaSlicer's command line and aren't offered. You can choose **Set up later**, and change the choice at any time with **Choose profiles**. Each printer keeps its own choice.
 
 **Slicing.** Use **Choose model** on **Queue**:
 - **STL or STEP** (`.step`/`.stp`) slices with the printer, process and filament profile you pick from your selection. The app remembers the last combination per printer. Without a selection, a fixed default is used (Kobra 3 Max, 0.4 mm nozzle, 0.20 mm Standard, Anycubic PLA), so choose your profiles first. STEP models are meshed with Gmsh first.
@@ -218,22 +218,24 @@ Only profiles Slicer Next lists as selectable and that suit the chosen nozzles a
 
 Models can be up to 100 MB. Slice jobs run one at a time. The resulting G-code joins the selected printer's queue **on hold**. The slice card then shows a preview: a thumbnail, the estimated time, the layer count and the filament used per filament (length and weight). **Add to queue** releases it, after which it follows the **Plate is clear** rule. **Discard** removes it, and **Layers** opens a layer viewer in the browser (isometric or top view, works on a phone). If the sidecar's profile bundle no longer has a profile you selected, **Queue** says so.
 
-**Thumbnails.** Slicer Next's command line can't render thumbnails (no OpenGL), so for G-code without an embedded thumbnail the app renders one from the toolpath. It uses each tool's filament colour when the G-code provides it. This also applies to G-code uploaded from other slicers.
+**Thumbnails.** OrcaSlicer's command line can't render thumbnails (no OpenGL), so for G-code without an embedded thumbnail the app renders one from the toolpath. It uses each tool's filament colour when the G-code provides it. This also applies to G-code uploaded from other slicers.
 
-**Importing profiles.** In **Choose profiles → Imported profiles**, **Import profiles** takes process or filament profiles exported from Anycubic Slicer Next: a single `.json` file, or a `.zip` such as a preset bundle. A profile must be based on an Anycubic process or filament profile in the sidecar's bundle. The sidecar checks it, and refuses unknown base profiles, printer profiles, post-processing scripts, settings of the wrong type and profiles that suit none of the printers. Settings Slicer Next doesn't know are ignored and listed. Imported profiles appear in the profile lists marked *imported*. They are kept in `/app/data/slicer-imports` as exported, so they survive app and sidecar updates, and are applied on top of the current version of their base profile each time you slice. **Delete** removes one; printers then stop offering it.
+**Importing profiles.** In **Choose profiles → Imported profiles**, **Import profiles** takes process or filament profiles exported from OrcaSlicer: a single `.json` file, or a `.zip` such as a preset bundle. A profile must be based on an Anycubic process or filament profile in the sidecar's bundle. The sidecar checks it, and refuses unknown base profiles, printer profiles, post-processing scripts, settings of the wrong type and profiles that suit none of the printers. Settings OrcaSlicer doesn't know are ignored and listed. Imported profiles appear in the profile lists marked *imported*. They are kept in `/app/data/slicer-imports` as exported, so they survive app and sidecar updates, and are applied on top of the current version of their base profile each time you slice. **Delete** removes one; printers then stop offering it.
 
 **Slice options.** **Options** changes the most-used settings on top of the chosen profile for STL and STEP: layer height, walls, top and bottom layers, infill density and pattern, supports (on/off, normal or tree, build plate only), brim type and width, auto-arrange and auto-orient. Empty fields keep the profile's value, which is shown greyed out. **Save preset** stores the current options under a name, shared by all printers (in `settings.json`). 3MF projects keep their own settings, so options don't apply to them.
 
 **Custom profiles.** **Edit profile** saves changed JSON settings under your own name, in `/app/data/slicer-profiles`. A custom profile replaces the chosen profiles for STL and STEP, and the project settings for a 3MF.
 
-**Updates.** At startup and every 24 hours the slicer checks Anycubic's APT index. **Queue** shows when a newer profile bundle is available. It arrives with a newer slicer image, or when you rebuild it.
+**Updates.** At startup and every 24 hours the slicer checks OrcaSlicer's GitHub releases (`api.github.com` and `raw.githubusercontent.com`). **Queue** shows when a newer OrcaSlicer, with its Anycubic profile version, is available. It arrives with a newer slicer image. Set `PROFILE_CHECK_INTERVAL_SECONDS=0` on the slicer to turn the check off.
 
 **Troubleshooting.**
 - If the slice controls are missing, check `Slicer__Enabled` and the slicer's logs.
 - If the slicer is killed, reduce model complexity or raise its memory limit.
 - For a timeout on a multi-plate project, slice one plate at a time.
 
-**Bundled version and source.** The default slicer build bundles Anycubic Slicer Next 2.0.0.7, licensed under the GNU AGPL v3 (`/usr/LICENSE.txt` in the image). The image records its installed Debian package version in `/etc/anycubic-slicer-version` and includes a source notice at `/usr/share/doc/kobra-slicer/NOTICE`. The [upstream source repository](https://github.com/ANYCUBIC-3D/AnycubicSlicerNext) publishes [tags](https://github.com/ANYCUBIC-3D/AnycubicSlicerNext/tags). We could not verify a corresponding tag or revision for the 2.0.0.7 binary. The MIT-licensed adapter and the [image build files](docker/slicer/) are in this repository.
+**Bundled version and source.** The slicer image bundles the official OrcaSlicer 2.5.3 AppImage for its architecture, unpacked unchanged in `/opt/orca`, and the Anycubic profiles from the OrcaSlicer source at the same release ([`v2.5.3`](https://github.com/OrcaSlicer/OrcaSlicer/tree/v2.5.3), commit `40c0512`). OrcaSlicer is licensed under the GNU AGPL v3; the license and a source notice with the exact commit are in `/usr/share/doc/kobra-slicer/` in the image. The build checks each AppImage against the SHA-256 GitHub publishes for it. The MIT-licensed adapter and the [image build files](docker/slicer/) are in this repository.
+
+**Compared to Anycubic Slicer Next.** Earlier versions bundled Anycubic Slicer Next, which only exists for amd64. OrcaSlicer runs on both architectures and has Anycubic profiles for the current Kobra printers. A G-code sliced by the image matches what OrcaSlicer itself produces with the same profiles (the build checks this). Profiles exported from Slicer Next can still be imported when their base profile also exists in OrcaSlicer.
 
 ## Home Assistant (MQTT Discovery)
 
@@ -483,9 +485,9 @@ Without Compose:
 docker run -d --name kobra-lan-monitor -p 8899:8899 -v kobra-data:/app/data ghcr.io/gwiersma/kobra-lan-monitor:latest
 ```
 
-#### With the built-in slicer (amd64 only)
+#### With the built-in slicer
 
-The [built-in slicer](#built-in-slicer) runs in a second container, `ghcr.io/gwiersma/kobra-lan-monitor-slicer`. Anycubic only publishes Slicer Next for amd64, so this needs an amd64 host. On a Raspberry Pi, skip this: the app hides the slicer and everything else works.
+The [built-in slicer](#built-in-slicer) runs in a second container, `ghcr.io/gwiersma/kobra-lan-monitor-slicer` (linux/amd64 and linux/arm64).
 
 Start both containers with the `slicer` profile:
 
@@ -493,19 +495,20 @@ Start both containers with the `slicer` profile:
 docker compose --profile slicer up -d
 ```
 
-Use the same tag for the app and the slicer image. They are published together. Add `--build` to build both from a checkout. The slicer build downloads Slicer Next from Anycubic's APT repository and checks its SHA-256. Set `ANYCUBIC_SLICER_VERSION` to build another Slicer Next version.
+Use the same tag for the app and the slicer image. They are published together. Add `--build` to build both from a checkout. The slicer build downloads the OrcaSlicer AppImage from GitHub and checks its SHA-256. To build another OrcaSlicer release, pass the build arguments `python3 docker/slicer/orca_updates.py` prints.
 
-The published slicer `edge` tag uses the newest package from Anycubic's APT index. A weekly CI check rebuilds and republishes it when the index contains a newer version than the image. Release tags and local builds use the version pinned in the Dockerfile by default.
+The published slicer `edge` tag uses the newest OrcaSlicer release. A scheduled CI check rebuilds and republishes it when there is a newer release than the image. Release tags and local builds use the version pinned in the Dockerfile.
 
 The slicer container is hardened: read-only, all capabilities dropped, and a 2 GB tmpfs for `/tmp`. Its port is not published; only the app talks to it. The app also authenticates to it with a token: on first start it writes a random token to the small `slicer-token` volume, and the slicer reads it from there (read-only). Other containers on the same Docker network get `401` from everything but `/healthz`. To set the token yourself, use `Slicer__Token` on the app and `SLICER_TOKEN` on the slicer. These variables (in a `.env` file next to `docker-compose.yml`, or in your shell) tune it:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `KOBRA_SLICER_ENABLED` | `auto` | `auto`: slicer on when the app runs on amd64. `true`/`false` force it. |
+| `KOBRA_SLICER_ENABLED` | `auto` | `auto`: slicer on when the app runs on amd64 or arm64. `true`/`false` force it. |
 | `KOBRA_SLICER_CPUS` / `KOBRA_SLICER_MEMORY` | `4` / `2g` | CPU and memory limit of the slicer container. |
 | `KOBRA_SLICE_TIMEOUT_SECONDS` | `120` | The app's deadline per slice job. |
 | `KOBRA_SLICER_MAX_SLICE_TIME` | `120` | Time cap inside the slicer. Raise it together with the timeout above. |
 | `KOBRA_SLICER_MAX_TRIANGLES` | `1000000` | Triangle limit per plate. |
+| `KOBRA_SLICER_UPDATE_CHECK_SECONDS` | `86400` | How often the slicer checks for a newer OrcaSlicer release; `0` turns it off. |
 
 Check the slicer with `docker compose --profile slicer logs slicer`.
 
@@ -536,13 +539,13 @@ Then open http://localhost:8899/ and complete the setup form. Every release `vX.
 helm install kobra oci://ghcr.io/gwiersma/charts/kobra-lan-monitor --version <X.Y.Z> -n kobra --create-namespace
 ```
 
-**The slicer on Kubernetes.** Anycubic only publishes Slicer Next for amd64, so the slicer always runs on an amd64 node. Pick the mode that fits your cluster:
+**The slicer on Kubernetes.** The slicer image is multi-arch, so it runs on amd64 and arm64 nodes. Pick the mode that fits your cluster:
 
-| Cluster | Values | Result |
+| Wanted | Values | Result |
 | --- | --- | --- |
-| amd64, or mixed amd64 + arm64 | defaults (`slicer.mode=deployment`) | The slicer gets its own Deployment on an amd64 node; the app runs on any node. A NetworkPolicy lets only the app reach the slicer. |
-| amd64, one Pod wanted | `--set slicer.mode=sidecar` | The slicer runs inside the app's Pod. That pins the Pod to amd64. |
-| arm64 only (e.g. Raspberry Pi) | `--set slicer.enabled=false` | No slicer; the app hides the slice controls. |
+| Separate Pod (default) | `slicer.mode=deployment` | The slicer gets its own Deployment; a NetworkPolicy lets only the app reach it. Use `slicer.nodeSelector` to keep slicing off small nodes. |
+| One Pod | `--set slicer.mode=sidecar` | The slicer runs inside the app's Pod. |
+| No slicer | `--set slicer.enabled=false` | The app hides the slice controls. |
 
 Check it with `kubectl -n kobra get pods -o wide`. In deployment mode the slicer Pod is called `kobra-kobra-lan-monitor-slicer-…`.
 
@@ -598,7 +601,6 @@ Dates next to some files are deliberately blank: for files tied to a print task 
 - This uses an undocumented protocol. A firmware update can change or break it without warning.
 - No raw G-code (homing, arbitrary M/G-codes): the stock LAN protocol doesn't offer it. Only custom firmware such as Rinkhals has that.
 - No firmware update notifications: the printer doesn't report available updates over LAN (see #91).
-- The built-in slicer needs an amd64 host; on arm64 everything else works.
 - One printer is connected at a time.
 - ACE slot mapping at print start follows community captures and is being verified on a printer.
 
