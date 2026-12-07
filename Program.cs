@@ -560,6 +560,7 @@ app.MapGet("/api/queue/{id}/mapping", (string id, PrintQueueService queue, Print
         slots = boxes.SelectMany(box => (box.Slots ?? []).Select(slot => new
         {
             box = box.Id, slot = slot.Index, type = slot.Type, colour = slot.ColorHex, usable = slot.Usable && slot.Type != "",
+            remaining = slot.RemainingPercent,
         })),
     });
 });

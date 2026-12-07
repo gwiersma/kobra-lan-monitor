@@ -250,7 +250,9 @@ public class PrinterState
                 && color[1].ValueKind == JsonValueKind.Number && color[2].ValueKind == JsonValueKind.Number
                 && color[0].TryGetByte(out var red) && color[1].TryGetByte(out var green) && color[2].TryGetByte(out var blue))
                 colorHex = $"#{red:X2}{green:X2}{blue:X2}";
-            result.Add(new FilamentSlot(index, ReadString(slot, "type") ?? "", colorHex, ReadInt(slot, "status")));
+            var remaining = ReadInt(slot, "consumables_percent") is int percent and >= 0 and <= 100 ? percent
+                : ReadInt(slot, "weight") is int weight and >= 0 and <= 100 ? weight : (int?)null;
+            result.Add(new FilamentSlot(index, ReadString(slot, "type") ?? "", colorHex, ReadInt(slot, "status"), remaining));
         }
         return result;
     }
@@ -322,7 +324,10 @@ public record PrinterStateSnapshot(
     IReadOnlyList<AceBox> AceBoxes);
 
 // Status 5 means loaded and ready (community captures: Rinkhals, Kobralink, kobracontrol).
-public record FilamentSlot(int Index, string Type, string ColorHex, int? Status = null)
+/// <param name="RemainingPercent">Filament left on the spool, 0–100, when the ACE reports it (#58): from
+/// "consumables_percent", or "weight" when that is 0–100 (Kobralink reads weight as a percentage,
+/// kobracontrol as grams; neither is verified on an ACE).</param>
+public record FilamentSlot(int Index, string Type, string ColorHex, int? Status = null, int? RemainingPercent = null)
 {
     public const int Ready = 5;
     /// <summary>False only when the printer reports a status other than ready.</summary>

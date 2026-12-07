@@ -6,7 +6,8 @@ window.aceMapping = (() => {
   let jobId = null;
   let data = null;
 
-  const slotLabel = slot => `ACE ${slot.box + 1} · slot ${slot.slot + 1} · ${slot.type || 'empty'}`;
+  const slotLabel = slot => `ACE ${slot.box + 1} · slot ${slot.slot + 1} · ${slot.type || 'empty'}`
+    + (slot.remaining != null && slot.type ? ` · ${slot.remaining}%` : '');
 
   async function request(url, options) {
     const response = await fetch(url, { cache: 'no-store', ...options });
