@@ -154,6 +154,21 @@
   .profile-editor [hidden] { display: none; }
   .profile-editor::backdrop { background: rgb(0 0 0 / 55%); }
   .profile-editor label { display: grid; gap: 6px; margin: 10px 0; }
+  .slice-choice[hidden] { display: none; }
+  .slice-choice { display: flex; flex-wrap: wrap; gap: 10px; flex: 1 1 100%; }
+  .slice-choice label { display: grid; flex: 1 1 200px; gap: 6px; min-width: 0; }
+  .slice-choice select { color: var(--text); background: var(--bg); border: 1px solid var(--border);
+    border-radius: 6px; padding: 8px; width: 100%; font-size: 1rem; }
+  .profile-editor select { color: var(--text); background: var(--bg); border: 1px solid var(--border);
+    border-radius: 6px; padding: 8px; width: 100%; font-size: 1rem; }
+  .profile-editor fieldset { border: 1px solid var(--border); border-radius: 8px; margin: 10px 0; padding: 8px 10px; min-width: 0; }
+  .profile-editor legend { font-size: 0.9rem; padding: 0 4px; }
+  .profile-editor .checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px 12px;
+    max-height: 28dvh; overflow: auto; }
+  .profile-editor .checks label { display: flex; align-items: center; gap: 8px; margin: 0; padding: 6px 0;
+    font-size: 0.9rem; overflow-wrap: anywhere; }
+  .profile-editor .checks input { width: auto; flex: none; }
+  #selectionProcesses:empty::before, #selectionFilaments:empty::before { content: "Choose a nozzle first."; color: var(--muted); font-size: 0.85rem; }
   .profile-editor textarea { min-height: 120px; height: 36dvh; resize: vertical; font-family: monospace; }
 
   button.secondary {
@@ -206,10 +221,17 @@
     <div id="sliceControls">
       <p id="sliceBundle"></p>
       <p id="sliceUpdate" role="status" hidden></p>
+      <p id="sliceMissing" role="status" hidden></p>
       <div class="slice-form">
-        <label for="sliceProfile">Profile
+        <div class="slice-choice" id="sliceChoice" hidden>
+          <label for="sliceMachine">Printer <select id="sliceMachine"></select></label>
+          <label for="sliceProcess">Process <select id="sliceProcess"></select></label>
+          <label for="sliceFilament">Filament <select id="sliceFilament"></select></label>
+        </div>
+        <label for="sliceProfile">Custom profile
           <select id="sliceProfile"><option value="">Kobra 3 Max · 0.4 mm · 0.20 mm Standard · PLA</option></select>
         </label>
+        <button class="secondary" type="button" id="chooseSliceProfiles">Choose profiles</button>
         <button class="secondary" type="button" id="editSliceProfile">Edit profile</button>
         <button class="primary" type="button" id="chooseSliceFile">Choose STL</button>
         <input type="file" id="sliceFile" accept=".stl" hidden>
@@ -218,6 +240,27 @@
     <div class="msg" id="sliceMessage" role="status"></div>
     <ul class="slice-jobs" id="sliceJobs" aria-live="polite"></ul>
   </section>
+
+  <dialog class="profile-editor slicer" id="sliceSelection" aria-labelledby="sliceSelectionTitle">
+    <h2 id="sliceSelectionTitle">Slicer profiles for this printer</h2>
+    <p>Choose which Anycubic Slicer Next profiles you can slice with on <strong id="sliceSelectionPrinter"></strong>.
+      You can change this later with <em>Choose profiles</em>.</p>
+    <form id="sliceSelectionForm">
+      <label for="selectionModel">Printer model <select id="selectionModel"></select></label>
+      <fieldset><legend>Nozzles</legend><div class="checks" id="selectionMachines"></div></fieldset>
+      <fieldset><legend>Process profiles</legend><div class="checks" id="selectionProcesses"></div></fieldset>
+      <fieldset>
+        <legend>Filament profiles</legend>
+        <input type="search" id="selectionFilamentSearch" placeholder="Search filaments" aria-label="Search filaments">
+        <div class="checks" id="selectionFilaments"></div>
+      </fieldset>
+      <div class="msg" id="sliceSelectionMessage" role="status"></div>
+      <div class="actions">
+        <button class="primary" type="submit" id="saveSliceSelection">Save profiles</button>
+        <button class="secondary" type="button" id="laterSliceSelection">Set up later</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog class="profile-editor slicer" id="sliceProfileEditor" aria-labelledby="sliceProfileTitle">
     <h2 id="sliceProfileTitle">Slicer profile</h2>

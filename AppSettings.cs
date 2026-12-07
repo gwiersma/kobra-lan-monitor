@@ -20,7 +20,9 @@ public record PrinterProfile(
     // unit, in Jason's case) that has no rotate option of its own, only flip, in its vendor
     // app. Applies to whichever camera source is currently active, not source-specific --
     // simplest thing that actually matches "remember it" without extra per-source state.
-    int CameraRotationDeg = 0)
+    int CameraRotationDeg = 0,
+    // Which Anycubic Slicer Next profiles the built-in slicer offers for this printer. Null until chosen.
+    SliceProfileSelection? SliceProfiles = null)
 {
     [JsonIgnore]
     public bool HasNetworkCamera => !string.IsNullOrWhiteSpace(NetworkCameraHost);
@@ -31,6 +33,12 @@ public record PrinterProfile(
     public string BuildNetworkCameraRtspUrl() =>
         $"rtsp://{NetworkCameraUsername}:{NetworkCameraPassword}@{NetworkCameraHost}:554{NetworkCameraRtspPath}";
 }
+
+/// <summary>The Slicer Next profiles enabled for one printer (catalog names), plus the last combination used.</summary>
+public record SliceProfileSelection(string[] Machines, string[] Processes, string[] Filaments, SliceChoice? Last = null);
+
+/// <summary>One machine + process + filament combination to slice with.</summary>
+public record SliceChoice(string Machine, string Process, string Filament);
 
 public class AppSettings
 {

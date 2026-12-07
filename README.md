@@ -374,7 +374,15 @@ Build and enable the optional Anycubic Slicer Next sidecar from a checkout.
 docker compose --profile slicer up -d --build
 ```
 
-On **Queue**, select a profile and use **Choose STL** to slice a model of up to 100 MB. The default profile is Kobra 3 Max with a 0.4 mm nozzle, 0.20 mm Standard and Anycubic PLA. Check that the selected profile matches your printer. Slice jobs run one at a time. The resulting G-code joins the selected printer's regular queue and follows the **Plate is clear** rule.
+The first time **Queue** finds the sidecar, it asks which Anycubic Slicer Next profiles this printer uses:
+- the printer model, suggested from the printer's name;
+- one or more nozzles;
+- the process profiles (layer heights), with the *Standard* ones ticked by default;
+- the filament profiles, with Anycubic's own filaments for that nozzle ticked by default.
+
+Only profiles Slicer Next lists as selectable and that suit the chosen nozzles are offered. You can choose **Set up later**, and change the choice at any time with **Choose profiles**. Each printer keeps its own choice.
+
+To slice, pick a printer (nozzle), process and filament profile from your selection and use **Choose STL** for a model of up to 100 MB. The app remembers the last combination per printer. If the sidecar's profile bundle no longer has a profile you selected, **Queue** says so. Without a selection, the fixed default profile is used: Kobra 3 Max with a 0.4 mm nozzle, 0.20 mm Standard and Anycubic PLA. Slice jobs run one at a time. The resulting G-code joins the selected printer's regular queue and follows the **Plate is clear** rule.
 
 Use **Edit profile** to change the JSON settings and save them under your own name. You can edit or copy a saved profile and select it for future jobs. Saved profiles live in `/app/data/slicer-profiles` and survive rebuilds. Slice-job status lasts until the app restarts.
 
