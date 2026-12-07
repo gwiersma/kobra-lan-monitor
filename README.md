@@ -60,7 +60,18 @@ The endpoint accepts `.gcode` and `.gcode.3mf`. To upload from a script, use the
 curl -H "X-Api-Key: <key>" -F file=@model.gcode -F print=true http://<host-ip>:8899/api/files/local
 ```
 
-The API key only works for `/api/version` and `/api/files/local`. It gives no access to the rest of the app.
+The API key only works for the slicer endpoints (`/api/version`, `/api/files/local` and the Moonraker subset below). It can upload and put a job in line, nothing else.
+
+#### OrcaSlicer: sync the ACE slots
+
+OrcaSlicer 2.5 and later can also connect as a **Moonraker** printer. Then it reads the ACE slots (material and colour) from the app, the same way Slicer Next syncs them, and uploads to the queue.
+
+1. In OrcaSlicer, switch to Advanced mode, open the printer settings and set **Printer Agent** to `Moonraker`.
+2. Connect the printer with the app's address (e.g. `kobra.example.com`, port 443 with SSL, or the IP with port 8899) and the API key from the Queue tab as the password/API key.
+3. Use OrcaSlicer's filament **Sync** to fill its slots from the ACE.
+4. **Send** puts the job on hold in the queue; **Print** puts it in line. Both wait for a clear plate as usual.
+
+The app answers only what OrcaSlicer needs for this: `/server/info`, `/printer/objects/query`, the `lane_data` database namespace (one lane per ACE slot, tool number = unit × 4 + slot), `/server/files/upload` and the print-start command (`SDCARD_PRINT_FILE`). Other G-code, such as pause or cancel, is refused. There is no websocket, so OrcaSlicer's live status panel stays empty.
 
 **Clear queue** (next to *Pause queue*) removes every waiting job of the active printer in one go, including jobs on hold, after a confirmation. A print that is already uploading or running continues, and history and other printers stay untouched.
 

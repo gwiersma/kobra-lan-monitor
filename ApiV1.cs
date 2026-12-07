@@ -125,7 +125,8 @@ public static class ApiV1
 
 /// <summary>
 /// Machine authentication, checked before the browser-cookie login:
-/// - slicer endpoints (OctoPrint subset) take the slicer key in X-Api-Key;
+/// - slicer endpoints (OctoPrint subset, and the Moonraker subset under /server and /printer) take
+///   the slicer key in X-Api-Key;
 /// - /api/v1/* takes the API token as "Authorization: Bearer …" or X-Api-Key;
 /// - the camera stream also accepts the API token as ?token=…, because Home Assistant's MJPEG
 ///   camera can't send headers. Without a token it falls back to the normal cookie login.
@@ -141,7 +142,10 @@ public static class ApiAuth
     public static Kind Classify(PathString path)
     {
         if (path.Equals("/api/version", StringComparison.OrdinalIgnoreCase)
-            || path.Equals("/api/files/local", StringComparison.OrdinalIgnoreCase)) return Kind.Slicer;
+            || path.Equals("/api/files/local", StringComparison.OrdinalIgnoreCase)
+            // The Moonraker subset for OrcaSlicer's printer agent (#92).
+            || path.StartsWithSegments("/server", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWithSegments("/printer", StringComparison.OrdinalIgnoreCase)) return Kind.Slicer;
         if (path.StartsWithSegments("/api/v1", StringComparison.OrdinalIgnoreCase)) return Kind.Api;
         if (path.Equals("/api/stream.mjpg", StringComparison.OrdinalIgnoreCase)) return Kind.Stream;
         return Kind.None;
