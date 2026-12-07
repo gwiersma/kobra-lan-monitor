@@ -370,13 +370,17 @@ docker run -d --name kobra-lan-monitor -p 8899:8899 -v kobra-data:/app/data ghcr
 
 The optional slicer sidecar runs the official [Anycubic Slicer Next](https://www.anycubic.com/pages/anycubic-slicer-next) Linux package (AGPL-3.0) headless. Anycubic only publishes that package for amd64. So the slicer works on an amd64 host only. On a Raspberry Pi or another arm64 host the slicer function stays off, and everything else works as usual.
 
-Build and start it from a checkout:
+Start it with the `slicer` profile:
 
 ```sh
-docker compose --profile slicer up -d --build
+docker compose --profile slicer up -d
 ```
 
-The image build downloads the package from Anycubic's APT repository and checks its SHA-256. Set `ANYCUBIC_SLICER_VERSION` to build another Slicer Next version.
+The slicer image `ghcr.io/gwiersma/kobra-lan-monitor-slicer` is published for amd64 with the same tags as the app image (`latest`, a version such as `1.2.0`, or `edge` for master). Use the same tag for both.
+
+To build it yourself, add `--build`. The build downloads the package from Anycubic's APT repository and checks its SHA-256. Set `ANYCUBIC_SLICER_VERSION` to build another Slicer Next version.
+
+The image contains Anycubic Slicer Next, licensed under the GNU AGPL v3 (`/usr/LICENSE.txt` in the image). Anycubic publishes its source at [github.com/ANYCUBIC-3D/AnycubicSlicerNext](https://github.com/ANYCUBIC-3D/AnycubicSlicerNext).
 
 **When the slicer is on.** The app setting `Slicer__Enabled` decides:
 
