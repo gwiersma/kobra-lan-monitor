@@ -535,6 +535,9 @@ app.MapPost("/api/queue/{id}/release", (string id, PrintQueueService queue) => q
 app.MapGet("/api/queue/{id}/thumbnail", (string id, PrintQueueService queue) =>
     queue.Thumbnail(id) is { } thumb ? Results.File(thumb.Path, thumb.ContentType) : Results.NotFound());
 
+app.MapGet("/api/queue/{id}/gcode", (string id, PrintQueueService queue) =>
+    queue.GcodePath(id) is { } path ? Results.File(path, "text/x-gcode", enableRangeProcessing: true) : Results.NotFound());
+
 app.MapPost("/api/queue/{id}/move", (string id, MoveJobRequest req, PrintQueueService queue) =>
     req.Direction is "up" or "down" && queue.Move(id, req.Direction == "up" ? -1 : 1)
         ? Results.Ok(new { ok = true })

@@ -13,7 +13,7 @@
   const plateSelector = field('slicePlate');
   const confirmed = field('sliceModelConfirmed');
   let projectFile;
-  const labels = { waiting: 'Waiting', slicing: 'Slicing', done: 'Added to print queue', failed: 'Failed' };
+  const labels = { waiting: 'Waiting', slicing: 'Slicing', done: 'Sliced', failed: 'Failed' };
   let editing = '';
   let rendering = false;
   let uploading = false;
@@ -86,15 +86,18 @@
           previousProfiles = profileList;
         }
       }
-      const jobList = JSON.stringify(items);
+      // Finished jobs show a preview of what was sliced (slice-preview.js, #26).
+      const preview = window.slicePreview;
+      const jobList = JSON.stringify(items) + (preview ? await preview.key(items) : '');
       if (jobList !== previousJobs) {
-        const rows = items.map(job => {
+        previousJobs = jobList;
+        const rows = await Promise.all(items.map(async job => {
           const row = document.createElement('li');
           row.textContent = `${job.fileName} · ${labels[job.status]}${job.error ? ' · ' + job.error : ''}${job.warning ? ' · ' + job.warning : ''}`;
+          if (preview && job.status === 'done' && job.queueJobIds?.length) row.append(await preview.render(job));
           return row;
-        });
+        }));
         jobs.replaceChildren(...rows);
-        previousJobs = jobList;
       }
     } catch {
       field('sliceControls').hidden = true;
@@ -490,4 +493,5 @@
 
   refreshSlices();
   setInterval(refreshSlices, 3000);
+  if (window.slicePreview) window.slicePreview.changed = () => { previousJobs = ''; refreshSlices(); window.refresh?.(); };
 })();

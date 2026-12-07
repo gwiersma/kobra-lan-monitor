@@ -6,7 +6,8 @@ using System.Threading.Channels;
 
 namespace KobraLanMonitor;
 
-internal record SliceJob(Guid Id, string PrinterId, string FileName, string Status, string? Error = null, string? Warning = null);
+internal record SliceJob(Guid Id, string PrinterId, string FileName, string Status, string? Error = null, string? Warning = null,
+    string[]? QueueJobIds = null);
 internal record SlicerInfo(string PackageVersion, string ProfileVersion,
     string? AvailablePackageVersion, string? AvailableProfileVersion);
 
@@ -257,13 +258,16 @@ internal sealed class SliceJobs(
     {
         var job = SetStatus(work.Id, "slicing");
         string? error = null;
+        string[]? queueJobIds = null;
         try
         {
             var archivePath = await slicer.SliceAsync(work.Directory, ct);
             if (!settings.Printers.Any(printer => printer.Id == work.Printer.Id))
                 throw new SliceException("The selected printer was removed while this model was slicing.");
             await using var archive = File.OpenRead(archivePath);
-            await queue.AddArchiveAsync(work.Printer, job.FileName, archive, ct, expectedPlates: work.Plates);
+            // Held until the user checks the preview and chooses Add to queue (#26).
+            var queued = await queue.AddArchiveAsync(work.Printer, job.FileName, archive, ct, hold: true, expectedPlates: work.Plates);
+            queueJobIds = queued.Select(item => item.Id).ToArray();
         }
         catch (Exception ex) when (ex is SliceException or InvalidDataException)
         {
@@ -277,17 +281,17 @@ internal sealed class SliceJobs(
         finally
         {
             Cleanup(work.Directory);
-            SetStatus(job.Id, error == null ? "done" : "failed", error);
+            SetStatus(job.Id, error == null ? "done" : "failed", error, queueJobIds);
             _capacity.Release();
         }
     }
 
-    private SliceJob SetStatus(Guid id, string status, string? error = null)
+    private SliceJob SetStatus(Guid id, string status, string? error = null, string[]? queueJobIds = null)
     {
         lock (_lock)
         {
             var index = _jobs.FindIndex(job => job.Id == id);
-            var job = _jobs[index] = _jobs[index] with { Status = status, Error = error };
+            var job = _jobs[index] = _jobs[index] with { Status = status, Error = error, QueueJobIds = queueJobIds };
             var finished = _jobs.Where(job => job.Status is "done" or "failed").Skip(20).Select(job => job.Id).ToHashSet();
             _jobs.RemoveAll(job => finished.Contains(job.Id));
             return job;
