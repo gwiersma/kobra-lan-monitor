@@ -35,6 +35,27 @@ internal record SlicerCatalog(string Version, CatalogMachine[] Machines, Catalog
     }
 
     /// <summary>
+    /// The catalog with imported presets (#27) added to the processes and filaments. An import whose
+    /// base profile is no longer in the bundle is left out, like a removed profile.
+    /// </summary>
+    public SlicerCatalog WithImports(IEnumerable<ImportedProfile> imports)
+    {
+        var list = imports.ToArray();
+        CatalogProfile[] Add(string kind, CatalogProfile[] profiles)
+        {
+            var names = profiles.Select(profile => profile.Name).ToHashSet(StringComparer.Ordinal);
+            var machines = Machines.Select(machine => machine.Name).ToHashSet(StringComparer.Ordinal);
+            return profiles.Concat(list
+                    .Where(item => item.Kind == kind && names.Contains(item.Base) && !names.Contains(item.Name))
+                    .Select(item => new CatalogProfile(item.Name, item.Compatible.Where(machines.Contains).ToArray(),
+                        item.LayerHeight, item.Type, item.Vendor, Imported: true)))
+                .Where(profile => !profile.Imported || profile.Compatible.Length > 0)
+                .ToArray();
+        }
+        return this with { Processes = Add("process", Processes), Filaments = Add("filament", Filaments) };
+    }
+
+    /// <summary>
     /// Normalizes a selection for storage: duplicates removed, and the last used combination kept
     /// only while all three of its profiles are still selected.
     /// </summary>
@@ -52,4 +73,5 @@ internal record SlicerCatalog(string Version, CatalogMachine[] Machines, Catalog
 
 internal record CatalogMachine(string Name, string? Model, string? Nozzle);
 
-internal record CatalogProfile(string Name, string[] Compatible, string? LayerHeight = null, string? Type = null, string? Vendor = null);
+internal record CatalogProfile(string Name, string[] Compatible, string? LayerHeight = null, string? Type = null,
+    string? Vendor = null, bool Imported = false);

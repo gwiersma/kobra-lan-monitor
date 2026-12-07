@@ -75,6 +75,30 @@ internal sealed class SlicerClient(IHttpClientFactory clients, IConfiguration co
         }
     }
 
+    /// <summary>Checks an exported preset with the sidecar. Returns the result, or the sidecar's error.</summary>
+    public async Task<(ImportCheck? Check, string? Error)> CheckImportAsync(JsonElement profile, CancellationToken ct)
+    {
+        if (_url == null) return (null, "The slicer is unavailable.");
+        using var client = clients.CreateClient(nameof(SlicerClient));
+        client.Timeout = TimeSpan.FromSeconds(15);
+        try
+        {
+            // A sized body: the sidecar reads Content-Length and doesn't accept chunked requests.
+            using var content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(profile));
+            content.Headers.ContentType = new("application/json");
+            using var response = await client.PostAsync(new Uri(_url, "imports/check"), content, ct);
+            if (response.IsSuccessStatusCode)
+                return (await response.Content.ReadFromJsonAsync<ImportCheck>(JsonOptions, ct), null);
+            var error = response.Content.Headers.ContentType?.MediaType == "application/json"
+                ? await response.Content.ReadFromJsonAsync<SidecarError>(JsonOptions, ct) : null;
+            return (null, error?.Error ?? "The slicer could not check this profile.");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException || ex is OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            return (null, "The slicer is unavailable.");
+        }
+    }
+
     /// <summary>The profile's values for the slice options (placeholders in the UI).</summary>
     public async Task<JsonElement?> OptionValuesAsync(string? process, CancellationToken ct)
     {
@@ -155,7 +179,8 @@ internal sealed class SliceJobs(
 
     public async Task<SliceJob?> SubmitAsync(PrinterProfile printer, string fileName, Stream model,
         JsonElement? profile, CancellationToken ct, SliceChoice? choice = null,
-        int[]? plates = null, int plate = 0, string? warning = null, SliceOptions? options = null)
+        int[]? plates = null, int plate = 0, string? warning = null, SliceOptions? options = null,
+        IReadOnlyDictionary<string, JsonElement>? imports = null)
     {
         if (!_capacity.Wait(0)) return null;
         DirectoryInfo? directory = null;
@@ -183,7 +208,9 @@ internal sealed class SliceJobs(
                     // The sidecar flattens these catalog profiles itself (selection.json).
                     await using var entry = zip.CreateEntry("selection.json").Open();
                     await JsonSerializer.SerializeAsync(entry,
-                        new { machine = choice.Machine, process = choice.Process, filament = choice.Filament }, cancellationToken: ct);
+                        new { machine = choice.Machine, process = choice.Process, filament = choice.Filament, imports },
+                        new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull },
+                        ct);
                 }
                 if (options is { IsEmpty: false })
                 {

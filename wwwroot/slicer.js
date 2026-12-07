@@ -34,6 +34,8 @@
   let autoOpened = false;
   const draft = { machines: new Set(), processes: new Set(), filaments: new Set() };
   const short = name => name.replace(' @Anycubic ', ' @ ');
+  // Imported profiles (#27) are marked in the lists.
+  const label = kind => item => short(item.name) + (catalogIndex?.[kind].get(item.name)?.imported ? ' · imported' : '');
 
   function message(id, text, failed = false) {
     const element = field(id);
@@ -126,7 +128,8 @@
 
   function fill(select, names, preferred) {
     const current = select.value || preferred;
-    select.replaceChildren(...names.map(name => new Option(short(name), name)));
+    const kind = select === choice.process ? 'processes' : select === choice.filament ? 'filaments' : null;
+    select.replaceChildren(...names.map(name => new Option(kind ? label(kind)({ name }) : short(name), name)));
     if (names.includes(current)) select.value = current;
   }
 
@@ -207,7 +210,7 @@
     const filaments = suitsDraft(catalog.filaments);
     prune(draft.filaments, filaments);
     const shown = filaments.filter(item => !query || `${item.name} ${item.type} ${item.vendor}`.toLowerCase().includes(query));
-    checkboxes(field('selectionFilaments'), shown, draft.filaments, item => short(item.name));
+    checkboxes(field('selectionFilaments'), shown, draft.filaments, label('filaments'));
   }
 
   function renderSelection() {
@@ -216,9 +219,82 @@
     checkboxes(field('selectionMachines'), machines, draft.machines, machine => `${machine.nozzle} mm nozzle`, renderSelection);
     const processes = suitsDraft(catalog.processes);
     prune(draft.processes, processes);
-    checkboxes(field('selectionProcesses'), processes, draft.processes, item => short(item.name));
+    checkboxes(field('selectionProcesses'), processes, draft.processes, label('processes'));
     renderFilaments();
   }
+
+  // --- Imported profiles ---
+  async function renderImports() {
+    let items = [];
+    try { items = await request(api + '/imports'); } catch { /* shown as empty */ }
+    const list = field('selectionImports');
+    list.replaceChildren(...items.map(item => {
+      const row = document.createElement('li');
+      const text = document.createElement('span');
+      const detail = document.createElement('small');
+      detail.textContent = `${item.kind} · based on ${short(item.base)}`;
+      text.append(item.name, detail);
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'secondary';
+      remove.textContent = 'Delete';
+      remove.setAttribute('aria-label', `Delete imported profile ${item.name}`);
+      remove.addEventListener('click', async () => {
+        if (!confirm(`Delete the imported profile "${item.name}"? Printers stop offering it.`)) return;
+        try {
+          await request(`${api}/imports/${item.id}`, { method: 'DELETE' });
+          draft[item.kind === 'process' ? 'processes' : 'filaments'].delete(item.name);
+          await reloadAfterImport();
+        } catch (error) {
+          message('sliceSelectionMessage', error.message, true);
+        }
+      });
+      row.append(text, remove);
+      return row;
+    }));
+    list.hidden = !items.length;
+  }
+
+  async function reloadAfterImport() {
+    catalog = null;
+    await loadCatalog();
+    if (catalog) renderSelection();
+    await renderImports();
+  }
+
+  field('importSliceProfiles').addEventListener('click', () => field('importSliceFile').click());
+  field('importSliceFile').addEventListener('change', async event => {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file) return;
+    const button = field('importSliceProfiles');
+    button.disabled = true;
+    message('sliceSelectionMessage', `Importing ${file.name}…`);
+    try {
+      const body = new FormData();
+      body.append('file', file);
+      const { results } = await request(api + '/imports', { method: 'POST', body });
+      const imported = results.filter(result => !result.error);
+      const failed = results.filter(result => result.error);
+      await reloadAfterImport();
+      // Enable new imports that suit the chosen nozzles; Save profiles stores the choice.
+      for (const result of imported) {
+        const kind = result.kind === 'process' ? 'processes' : 'filaments';
+        if (catalogIndex?.[kind].get(result.name)?.compatible.some(name => draft.machines.has(name))) draft[kind].add(result.name);
+      }
+      renderSelection();
+      const ignored = [...new Set(imported.flatMap(result => result.ignored))];
+      const parts = [];
+      if (imported.length) parts.push(`Imported ${imported.map(result => result.name).join(', ')}. Save profiles to use them on this printer.`);
+      if (ignored.length) parts.push(`Ignored unknown settings: ${ignored.slice(0, 8).join(', ')}${ignored.length > 8 ? '…' : ''}.`);
+      parts.push(...failed.map(result => `${result.file}: ${result.error}`));
+      message('sliceSelectionMessage', parts.join(' '), failed.length > 0);
+    } catch (error) {
+      message('sliceSelectionMessage', error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  });
 
   async function openSelection() {
     if (!catalog && !await loadCatalog()) {
@@ -242,6 +318,7 @@
     field('selectionFilamentSearch').value = '';
     message('sliceSelectionMessage', '');
     renderSelection();
+    renderImports();
     selectionDialog.showModal();
   }
 
