@@ -452,3 +452,34 @@ public class QueueManagementTests
         }
     }
 }
+
+public class ClearQueueTests
+{
+    private static QueueJob Job(string id, QueueJobStatus status, string printer = "p1") => new()
+    {
+        Id = id, PrinterId = printer, FileName = id + ".gcode", Status = status,
+    };
+
+    [Fact]
+    public void Clears_queued_and_held_jobs_of_one_printer_only()
+    {
+        var q = new PrintQueue([
+            Job("queued", QueueJobStatus.Queued), Job("held", QueueJobStatus.Held),
+            Job("printing", QueueJobStatus.Printing), Job("uploading", QueueJobStatus.Uploading),
+            Job("starting", QueueJobStatus.Starting), Job("done", QueueJobStatus.Completed),
+            Job("failed", QueueJobStatus.Failed), Job("other", QueueJobStatus.Queued, printer: "p2"),
+        ]);
+        // The constructor puts jobs that were uploading at startup back in line; set it afterwards.
+        q.Find("uploading")!.Status = QueueJobStatus.Uploading;
+
+        var removed = q.ClearPending("p1");
+
+        Assert.Equal(["queued", "held"], removed);
+        Assert.Equal(["printing", "uploading", "starting", "done", "failed"], q.JobsFor("p1").Select(j => j.Id));
+        Assert.Single(q.JobsFor("p2"));
+    }
+
+    [Fact]
+    public void Clearing_an_empty_queue_removes_nothing() =>
+        Assert.Empty(new PrintQueue([Job("done", QueueJobStatus.Completed)]).ClearPending("p1"));
+}

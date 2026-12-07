@@ -56,6 +56,8 @@ curl -H "X-Api-Key: <key>" -F file=@model.gcode -F print=true http://<host-ip>:8
 
 The API key only works for `/api/version` and `/api/files/local`. It gives no access to the rest of the app.
 
+**Clear queue** (next to *Pause queue*) removes every waiting job of the active printer in one go, including jobs on hold, after a confirmation. A print that is already uploading or running continues, and history and other printers stay untouched.
+
 ## Login options
 
 You choose during setup, and can change it later under **Advanced → Login & security**:
