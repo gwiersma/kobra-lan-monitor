@@ -8,8 +8,8 @@ namespace KobraLanMonitor;
 /// Renders a thumbnail from the extrusion moves in G-code (#26), for files without an embedded
 /// thumbnail. Anycubic Slicer Next's command line has no OpenGL, so its G-code never has one.
 ///
-/// The view is isometric from the front left, with a depth buffer, coloured with the first filament
-/// colour and shaded by height. Moves before the first layer marker (purge lines from the start
+/// The view is isometric from the front left, with a depth buffer, coloured by active tool
+/// and shaded by height. Moves before the first layer marker (purge lines from the start
 /// G-code) are left out when the file has layer markers. No dependencies: the PNG is written here.
 /// </summary>
 public static class GcodePreview
@@ -23,13 +23,13 @@ public static class GcodePreview
     private static readonly (double X, double Y, double Z) Up = Cross(Toward, Right);
 
     /// <summary>A PNG of the print, or null when the G-code has no extrusion moves.</summary>
-    public static byte[]? Render(string path, string? colour = null)
+    public static byte[]? Render(string path, IReadOnlyList<string>? colours = null)
     {
         // Pass 1: the screen bounds of everything that's drawn.
         double minX = double.MaxValue, maxX = double.MinValue, minY = double.MaxValue, maxY = double.MinValue;
         double minZ = double.MaxValue, maxZ = double.MinValue;
         var count = 0;
-        Walk(path, (from, to) =>
+        Walk(path, (from, to, _) =>
         {
             foreach (var p in new[] { from, to })
             {
@@ -46,7 +46,8 @@ public static class GcodePreview
         var offsetX = (Size - (maxX - minX) * scale) / 2 - minX * scale;
         var offsetY = (Size - (maxY - minY) * scale) / 2 - minY * scale;
         var height = Math.Max(maxZ - minZ, 0.001);
-        var (red, green, blue) = ParseColour(colour) ?? (0x5B, 0x9B, 0xFF);
+        var palette = colours?.Select(ParseColour).ToArray() ?? [];
+        var fallback = palette.FirstOrDefault() ?? (0x5B, 0x9B, 0xFF);
         var pixels = new byte[Size * Size * 4];
         var depth = new float[Size * Size];
         Array.Fill(depth, float.MinValue);
@@ -54,8 +55,9 @@ public static class GcodePreview
         var pen = scale < 4 ? 2 : 1;
 
         // Pass 2: draw every extrusion as a line, nearest point wins.
-        Walk(path, (from, to) =>
+        Walk(path, (from, to, tool) =>
         {
+            var (red, green, blue) = tool < palette.Length ? palette[tool] ?? fallback : fallback;
             double x0 = Dot(from, Right) * scale + offsetX, y0 = -Dot(from, Up) * scale + offsetY;
             double x1 = Dot(to, Right) * scale + offsetX, y1 = -Dot(to, Up) * scale + offsetY;
             double d0 = Dot(from, Toward), d1 = Dot(to, Toward);
@@ -91,11 +93,12 @@ public static class GcodePreview
     private readonly record struct Point(double X, double Y, double Z);
 
     /// <summary>Calls draw for every extruding XY move (G0/G1; arcs as straight lines).</summary>
-    private static void Walk(string path, Action<Point, Point> draw)
+    private static void Walk(string path, Action<Point, Point, int> draw)
     {
         var hasLayers = HasLayerMarkers(path);
         var printing = !hasLayers;
         double x = 0, y = 0, z = 0, e = 0;
+        var tool = 0;
         bool absolute = true, absoluteE = true;
         using var reader = new StreamReader(path, System.Text.Encoding.UTF8, true, 1 << 16);
         while (reader.ReadLine() is { } raw)
@@ -123,6 +126,9 @@ public static class GcodePreview
                 case "G0" or "G1" or "G2" or "G3" or "G00" or "G01" or "G02" or "G03":
                     break;
                 default:
+                    if (command.Length > 1 && command[0] is 'T' or 't'
+                        && int.TryParse(command[1..], NumberStyles.None, CultureInfo.InvariantCulture, out var selectedTool))
+                        tool = selectedTool;
                     continue;
             }
 
@@ -143,7 +149,7 @@ public static class GcodePreview
                 }
             }
             if (printing && moved && extruded > 0 && command is not ("G0" or "G00"))
-                draw(new Point(x, y, z), new Point(nx, ny, nz));
+                draw(new Point(x, y, z), new Point(nx, ny, nz), tool);
             (x, y, z) = (nx, ny, nz);
         }
     }
