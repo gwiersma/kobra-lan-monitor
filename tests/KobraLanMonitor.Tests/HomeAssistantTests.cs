@@ -74,7 +74,7 @@ public class HaDiscoveryTests
     {
         // The state payload is ApiV1.StatusResponse with web (camelCase) naming; every
         // value_json.<name> the configs use must exist in it.
-        var status = ApiV1.BuildStatus(new PrinterState().Snapshot(),
+        var status = ApiV1.BuildStatus(AceState().Snapshot(),
             new QueueView("abc123", "Kobra", false, null, false, false, false, false, []));
         var json = JsonSerializer.Serialize(status, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         var root = JsonDocument.Parse(json).RootElement;
@@ -87,6 +87,83 @@ public class HaDiscoveryTests
                 if (m.Groups[2].Success) Assert.True(v.TryGetProperty(m.Groups[2].Value, out _), template);
             }
         }
+    }
+
+    /// <summary>A printer with the ACE Pro from a real Kobra S1 Max capture.</summary>
+    private static PrinterState AceState()
+    {
+        var state = new PrinterState();
+        using var report = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "ace-pro-s1max-no-rfid.json")));
+        state.ApplyMessage("multiColorBox", report.RootElement);
+        return state;
+    }
+
+    [Fact]
+    public void Ace_speed_and_drying_entities()
+    {
+        var c = Configs();
+        foreach (var key in new[] { "ace_temp", "ace_humidity", "ace_loaded_slot", "ace_slot_1", "ace_slot_4", "ace_dry_target", "ace_dry_remaining", "ace_dry_preset" })
+            Assert.True(c.ContainsKey($"homeassistant/sensor/kobra_abc123/{key}/config"), key);
+        Assert.True(c.ContainsKey("homeassistant/binary_sensor/kobra_abc123/ace_drying/config"));
+        Assert.True(c.ContainsKey("homeassistant/binary_sensor/kobra_abc123/ace_auto_feed/config"));
+        Assert.Equal("kobra_lan_monitor/abc123/cmd/ace_dry_start",
+            c["homeassistant/button/kobra_abc123/ace_dry_start/config"].GetProperty("command_topic").GetString());
+
+        var speed = c["homeassistant/select/kobra_abc123/speed_mode/config"];
+        Assert.Equal("kobra_lan_monitor/abc123/cmd/speed_mode", speed.GetProperty("command_topic").GetString());
+        Assert.Equal("kobra_lan_monitor/abc123/state", speed.GetProperty("state_topic").GetString());
+        Assert.Equal(["Silent", "Standard", "Sport"], speed.GetProperty("options").EnumerateArray().Select(o => o.GetString()));
+
+        var slot = c["homeassistant/sensor/kobra_abc123/ace_slot_2/config"];
+        Assert.Contains("selectattr('slot', 'eq', 2)", slot.GetProperty("value_template").GetString());
+        Assert.Contains("remaining_percent", slot.GetProperty("json_attributes_template").GetString());
+    }
+
+    [Fact]
+    public void Status_numbers_ace_slots_from_one()
+    {
+        var status = ApiV1.BuildStatus(AceState().Snapshot(),
+            new QueueView("abc123", "Kobra", false, null, false, false, false, false, []));
+        Assert.NotNull(status.Ace);
+        Assert.Equal(27, status.Ace.Temp);
+        Assert.Equal(21, status.Ace.Humidity);
+        Assert.Equal(4, status.Ace.LoadedSlot); // loaded_slot 3 on the wire
+        Assert.True(status.Ace.AutoFeed);
+        Assert.False(status.Ace.Drying);
+        Assert.Equal([1, 2, 3, 4], status.Ace.Slots.Select(s => s.Slot));
+        Assert.Equal("ASA", status.Ace.Slots[1].Type);
+        Assert.Equal("#212721", status.Ace.Slots[1].Color);
+        Assert.Null(status.Ace.Slots[1].RemainingPercent); // no RFID tag: unknown, not empty
+    }
+
+    [Fact]
+    public void Status_without_ace_has_no_ace_block()
+    {
+        var status = ApiV1.BuildStatus(new PrinterState().Snapshot(),
+            new QueueView("abc123", "Kobra", false, null, false, false, false, false, []));
+        Assert.Null(status.Ace);
+    }
+
+    [Fact]
+    public void Drying_uses_the_preset_for_the_loaded_materials()
+    {
+        // PETG, ASA, PETG and PLA+ loaded: PLA is the most heat-sensitive.
+        Assert.Equal((45, 360), HaDiscovery.DryingSettings(AceState().AceBoxes[0]));
+        Assert.Equal((HaDiscovery.DefaultDryingTemp, HaDiscovery.DefaultDryingMinutes),
+            HaDiscovery.DryingSettings(new AceBox(0, null, null, [], null, null, null, null)));
+    }
+
+    [Fact]
+    public void Drying_remaining_time_and_run_out_refill_are_read()
+    {
+        using var report = JsonDocument.Parse("""
+            {"action":"getInfo","data":{"multi_color_box":[{"id":0,"auto_feed":0,"drying_status":{"status":1,"target_temp":45,"duration":360,"remain_time":125}}]}}
+            """);
+        var state = new PrinterState();
+        state.ApplyMessage("multiColorBox", report.RootElement);
+        var box = state.AceBoxes[0];
+        Assert.Equal(125, box.DryingRemainingMinutes);
+        Assert.False(box.AutoFeed);
     }
 
     [Fact]
@@ -107,6 +184,12 @@ public class HaDiscoveryTests
     [InlineData("kobra_lan_monitor/abc123/cmd/light", "ON", HaDiscovery.CommandKind.LightOn)]
     [InlineData("kobra_lan_monitor/abc123/cmd/light", "off", HaDiscovery.CommandKind.LightOff)]
     [InlineData("kobra_lan_monitor/abc123/cmd/light", "toggle", HaDiscovery.CommandKind.None)]
+    [InlineData("kobra_lan_monitor/abc123/cmd/speed_mode", "Silent", HaDiscovery.CommandKind.SpeedSilent)]
+    [InlineData("kobra_lan_monitor/abc123/cmd/speed_mode", "Standard", HaDiscovery.CommandKind.SpeedStandard)]
+    [InlineData("kobra_lan_monitor/abc123/cmd/speed_mode", "Sport", HaDiscovery.CommandKind.SpeedSport)]
+    [InlineData("kobra_lan_monitor/abc123/cmd/speed_mode", "Ludicrous", HaDiscovery.CommandKind.None)]
+    [InlineData("kobra_lan_monitor/abc123/cmd/ace_dry_start", "PRESS", HaDiscovery.CommandKind.DryStart)]
+    [InlineData("kobra_lan_monitor/abc123/cmd/ace_dry_stop", "PRESS", HaDiscovery.CommandKind.DryStop)]
     [InlineData("kobra_lan_monitor/abc123/cmd/format_disk", "PRESS", HaDiscovery.CommandKind.None)]
     [InlineData("kobra_lan_monitor/abc123/state", "{}", HaDiscovery.CommandKind.None)]
     [InlineData("other/abc123/cmd/stop", "PRESS", HaDiscovery.CommandKind.None)]

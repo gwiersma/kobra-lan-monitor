@@ -153,11 +153,14 @@ Entities, per printer profile (only the active printer gets live updates):
 | Binary sensors | Printer connected, Printing, Queue paused, Plate clear, Plate needs clearing |
 | Buttons | Pause print, Resume print, Stop print (same as EMERGENCY STOP), Plate is clear |
 | Switch | Light |
+| Select | Print speed (Silent, Standard, Sport) |
+| ACE (first unit) | Temperature, Humidity, Active slot, Slot 1–4 (material; colour, remaining % and ready as attributes), Run-out refill, Drying, Drying temperature/remaining, Drying preset, Start/Stop drying |
 
 Notes:
 - **Availability:** printer entities go *unavailable* when the printer is offline, and everything does when the app stops (MQTT last will).
 - **Publishing:** state is published only when something changes, and retained.
 - **Plate is clear:** the button follows the same rules as in the web UI; it's refused while the printer is busy or offline.
+- **Start drying** uses the preset for the loaded materials (the most heat-sensitive one wins), or 50 °C for 8 hours when none is known. Slots are numbered 1–4, as on the printer.
 - **Broker problems:** a wrong or unreachable broker never blocks the app. It retries with backoff (5 s up to 5 min).
 
 Docker/Helm: `HomeAssistant__Enabled=true`, `HomeAssistant__Host`, `HomeAssistant__Port`, `HomeAssistant__Username`, `HomeAssistant__Password`, `HomeAssistant__UseTls`, `HomeAssistant__DiscoveryPrefix` (default `homeassistant`), `HomeAssistant__BaseTopic` (default `kobra_lan_monitor`). Environment variables win over the settings page. In Helm, put the plain values under `env:` and the password in `extraEnv` from a Secret.

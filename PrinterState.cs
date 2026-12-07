@@ -233,7 +233,10 @@ public class PrinterState
                     ? ReadInt(dryingStatus, "duration") : previous?.DryingDurationMinutes,
                 ReadString(box, "mcu_version") ?? ReadString(box, "firmware_version") ?? ReadString(box, "version")
                     ?? previous?.Version,
-                ReadInt(box, "humidity") is int humidity and >= 0 and <= 100 ? humidity : previous?.Humidity);
+                ReadInt(box, "humidity") is int humidity and >= 0 and <= 100 ? humidity : previous?.Humidity,
+                drying && dryingStatus.TryGetProperty("remain_time", out _)
+                    ? ReadInt(dryingStatus, "remain_time") : previous?.DryingRemainingMinutes,
+                ReadInt(box, "auto_feed") is int autoFeed ? autoFeed != 0 : previous?.AutoFeed);
         }
         _aceBoxes = updated.Values.OrderBy(box => box.Id).ToArray();
     }
@@ -349,7 +352,11 @@ public record AceBox(
     int? DryingDurationMinutes,
     string? Version,
     /// <summary>Relative humidity inside the unit in %, as the ACE reports it (#87).</summary>
-    int? Humidity = null)
+    int? Humidity = null,
+    /// <summary>Drying time left in minutes ("drying_status.remain_time", same unit as "duration").</summary>
+    int? DryingRemainingMinutes = null,
+    /// <summary>Run-out refill: the ACE switches to a matching spool when one runs out ("auto_feed").</summary>
+    bool? AutoFeed = null)
 {
     /// <summary>The drying preset for the materials loaded in this unit (#80), or null.</summary>
     public string? SuggestedDryingPreset => DryingPresets.Suggest(Slots?.Select(s => (string?)s.Type) ?? [])?.Id;

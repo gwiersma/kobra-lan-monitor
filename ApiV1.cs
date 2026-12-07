@@ -24,7 +24,24 @@ public static class ApiV1
         int? BedTarget,
         int? FanPercent,
         bool? LightOn,
-        QueueStatus Queue);
+        QueueStatus Queue,
+        int? SpeedMode = null,
+        AceStatus? Ace = null);
+
+    /// <summary>The first ACE unit. Slots are numbered from 1 here, as on the printer's screen.</summary>
+    public record AceStatus(
+        int? Temp,
+        int? Humidity,
+        int? LoadedSlot,
+        bool? AutoFeed,
+        bool? Drying,
+        int? DryingTargetTemp,
+        int? DryingDurationMinutes,
+        int? DryingRemainingMinutes,
+        string? DryingPreset,
+        IReadOnlyList<AceSlotStatus> Slots);
+
+    public record AceSlotStatus(int Slot, string Type, string Color, int? RemainingPercent, bool Ready);
 
     public record QueueStatus(
         int Waiting,
@@ -69,8 +86,25 @@ public static class ApiV1
             BedTarget: s.BedTargetTemp,
             FanPercent: s.FanSpeedPct,
             LightOn: s.LightOn,
-            Queue: queue);
+            Queue: queue,
+            SpeedMode: s.PrintSpeedMode,
+            Ace: BuildAce(s.AceBoxes.FirstOrDefault()));
     }
+
+    private static AceStatus? BuildAce(AceBox? box) => box == null ? null : new AceStatus(
+        Temp: box.Temperature,
+        Humidity: box.Humidity,
+        // The printer reports -1 (or nothing) when no slot is loaded.
+        LoadedSlot: box.LoadedSlot is int loaded and >= 0 ? loaded + 1 : null,
+        AutoFeed: box.AutoFeed,
+        Drying: box.DryingOn,
+        DryingTargetTemp: box.DryingTargetTemp,
+        DryingDurationMinutes: box.DryingDurationMinutes,
+        DryingRemainingMinutes: box.DryingRemainingMinutes,
+        DryingPreset: box.SuggestedDryingPreset,
+        Slots: (box.Slots ?? []).OrderBy(slot => slot.Index)
+            .Select(slot => new AceSlotStatus(slot.Index + 1, slot.Type, slot.ColorHex, slot.RemainingPercent, slot.Usable && slot.Type != ""))
+            .ToArray());
 
     // Limits match what the printer itself accepts in Slicer Next; anything outside is refused
     // here rather than sent and silently clamped.

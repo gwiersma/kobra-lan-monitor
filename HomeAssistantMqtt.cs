@@ -118,11 +118,48 @@ public static class HaDiscovery
             ["value_template"] = "{{ 'ON' if value_json.lightOn else 'OFF' }}",
             ["icon"] = "mdi:lightbulb",
         });
+
+        // "None" makes HA show the select as unknown instead of logging an invalid option.
+        yield return new("select", "speed_mode", "Print speed", new JsonObject
+        {
+            ["value_template"] = "{{ {1: 'Silent', 2: 'Standard', 3: 'Sport'}.get(value_json.speedMode) }}",
+            ["options"] = new JsonArray("Silent", "Standard", "Sport"),
+            ["icon"] = "mdi:speedometer",
+        });
+
+        // ACE: the first unit, as on the dashboard. Without an ACE everything reads "unknown".
+        const string ace = "value_json.ace";
+        yield return new("sensor", "ace_temp", "ACE temperature", Sensor($"{{{{ {ace}.temp if {ace} else none }}}}", "°C", "temperature", "measurement"));
+        yield return new("sensor", "ace_humidity", "ACE humidity", Sensor($"{{{{ {ace}.humidity if {ace} else none }}}}", "%", "humidity", "measurement"));
+        yield return new("sensor", "ace_loaded_slot", "ACE active slot", Sensor($"{{{{ {ace}.loadedSlot if {ace} else none }}}}", icon: "mdi:printer-3d-nozzle"));
+        for (var n = 1; n <= AceSlots; n++)
+        {
+            var slot = $"{{% set s = ({ace}.slots if {ace} else []) | selectattr('slot', 'eq', {n}) | first %}}";
+            var config = Sensor(slot + "{{ (s.type or 'empty') if s else none }}", icon: "mdi:printer-3d-nozzle-outline");
+            config["json_attributes_template"] = slot
+                + "{{ {'color': s.color, 'remaining_percent': s.remainingPercent, 'ready': s.ready} | tojson if s else '{}' }}";
+            yield return new("sensor", $"ace_slot_{n}", $"ACE slot {n}", config);
+        }
+        yield return new("binary_sensor", "ace_auto_feed", "ACE run-out refill", Binary($"{ace} and {ace}.autoFeed", icon: "mdi:swap-horizontal"));
+        yield return new("binary_sensor", "ace_drying", "ACE drying", Binary($"{ace} and {ace}.drying", "running"));
+        yield return new("sensor", "ace_dry_target", "ACE drying temperature", Sensor($"{{{{ {ace}.dryingTargetTemp if {ace} and {ace}.drying else none }}}}", "°C", "temperature"));
+        yield return new("sensor", "ace_dry_remaining", "ACE drying remaining", Sensor($"{{{{ {ace}.dryingRemainingMinutes if {ace} and {ace}.drying else none }}}}", "min", "duration"));
+        yield return new("sensor", "ace_dry_preset", "ACE drying preset", Sensor($"{{{{ ({ace}.dryingPreset or 'default') if {ace} else none }}}}", icon: "mdi:fan"));
+        yield return new("button", "ace_dry_start", "Start drying", new JsonObject { ["icon"] = "mdi:fan" });
+        yield return new("button", "ace_dry_stop", "Stop drying", new JsonObject { ["icon"] = "mdi:fan-off" });
     }
+
+    /// <summary>Slots per ACE unit (ACE Pro: 4).</summary>
+    public const int AceSlots = 4;
+
+    /// <summary>Drying settings when no loaded material has a preset: the same as the web UI's defaults.</summary>
+    public const int DefaultDryingTemp = 50, DefaultDryingMinutes = 480;
 
     /// <summary>Keys of entities whose state only means something while the printer is connected.</summary>
     private static readonly HashSet<string> NeedsPrinter = ["state", "progress", "layer", "total_layers", "remaining", "elapsed", "file",
-        "nozzle_temp", "nozzle_target", "bed_temp", "bed_target", "fan", "printing", "pause", "resume", "stop", "light"];
+        "nozzle_temp", "nozzle_target", "bed_temp", "bed_target", "fan", "printing", "pause", "resume", "stop", "light",
+        "speed_mode", "ace_temp", "ace_humidity", "ace_loaded_slot", "ace_slot_1", "ace_slot_2", "ace_slot_3", "ace_slot_4",
+        "ace_auto_feed", "ace_drying", "ace_dry_target", "ace_dry_remaining", "ace_dry_preset", "ace_dry_start", "ace_dry_stop"];
 
     /// <summary>All discovery messages (topic, JSON payload) for one printer profile.</summary>
     public static IEnumerable<(string Topic, string Payload)> Configs(HomeAssistantSettings s, PrinterProfile printer, string? firmware)
@@ -152,7 +189,7 @@ public static class HaDiscovery
             c["availability_mode"] = "all";
 
             if (e.Component != "button") c["state_topic"] = StateTopic(s, printer.Id);
-            if (e.Component is "button" or "switch")
+            if (e.Component is "button" or "switch" or "select")
             {
                 c["command_topic"] = CommandTopic(s, printer.Id, e.Key);
                 if (e.Component == "button") c["payload_press"] = "PRESS";
@@ -165,7 +202,7 @@ public static class HaDiscovery
     public static IEnumerable<string> ConfigTopics(HomeAssistantSettings s, string printerId) =>
         Entities().Select(e => $"{s.DiscoveryPrefix}/{e.Component}/kobra_{printerId}/{e.Key}/config");
 
-    public enum CommandKind { None, Pause, Resume, Stop, PlateCleared, LightOn, LightOff }
+    public enum CommandKind { None, Pause, Resume, Stop, PlateCleared, LightOn, LightOff, SpeedSilent, SpeedStandard, SpeedSport, DryStart, DryStop }
 
     /// <summary>Parses a command message; the printer id must be a known profile.</summary>
     public static (string PrinterId, CommandKind Kind) ParseCommand(HomeAssistantSettings s, string topic, string payload)
@@ -181,10 +218,25 @@ public static class HaDiscovery
             "stop" => CommandKind.Stop,
             "plate_cleared" => CommandKind.PlateCleared,
             "light" => payload.Trim().ToUpperInvariant() switch { "ON" => CommandKind.LightOn, "OFF" => CommandKind.LightOff, _ => CommandKind.None },
+            "speed_mode" => payload.Trim().ToUpperInvariant() switch
+            {
+                "SILENT" => CommandKind.SpeedSilent,
+                "STANDARD" => CommandKind.SpeedStandard,
+                "SPORT" => CommandKind.SpeedSport,
+                _ => CommandKind.None,
+            },
+            "ace_dry_start" => CommandKind.DryStart,
+            "ace_dry_stop" => CommandKind.DryStop,
             _ => CommandKind.None,
         };
         return (parts[0], kind);
     }
+
+    /// <summary>Temperature and time for drying this unit: its suggested preset, or the defaults.</summary>
+    public static (int TargetTemp, int Minutes) DryingSettings(AceBox box) =>
+        DryingPresets.All.FirstOrDefault(p => p.Id == box.SuggestedDryingPreset) is { } preset
+            ? (preset.TargetTemp, preset.Hours * 60)
+            : (DefaultDryingTemp, DefaultDryingMinutes);
 
     private static string Slug(string name)
     {
@@ -399,6 +451,11 @@ public class HomeAssistantMqttService(
                 HaDiscovery.CommandKind.PlateCleared => queue.ConfirmPlateClear(),
                 HaDiscovery.CommandKind.LightOn => await printerMqtt.SendLightControlAsync(printerState.LightType ?? 1, true, 100, ct),
                 HaDiscovery.CommandKind.LightOff => await printerMqtt.SendLightControlAsync(printerState.LightType ?? 1, false, 100, ct),
+                HaDiscovery.CommandKind.SpeedSilent => await SetSpeedModeAsync(1, ct),
+                HaDiscovery.CommandKind.SpeedStandard => await SetSpeedModeAsync(2, ct),
+                HaDiscovery.CommandKind.SpeedSport => await SetSpeedModeAsync(3, ct),
+                HaDiscovery.CommandKind.DryStart => await SetDryingAsync(true, ct),
+                HaDiscovery.CommandKind.DryStop => await SetDryingAsync(false, ct),
                 _ => false,
             };
             if (!ok) logger.LogWarning("Home Assistant: {Command} was not carried out (printer busy or not connected)", kind);
@@ -407,5 +464,16 @@ public class HomeAssistantMqttService(
         {
             logger.LogWarning(ex, "Home Assistant: {Command} failed", kind);
         }
+    }
+
+    private Task<bool> SetSpeedModeAsync(int mode, CancellationToken ct) =>
+        printerMqtt.SendPrintUpdateAsync(new Dictionary<string, object> { ["print_speed_mode"] = mode }, ct);
+
+    /// <summary>Drying on the first ACE, with the preset for the loaded materials (as the web UI suggests).</summary>
+    private async Task<bool> SetDryingAsync(bool on, CancellationToken ct)
+    {
+        if (printerState.ResolveAceBoxId(null) is not int boxId || printerState.AceBoxes.Count == 0) return false;
+        var (temp, minutes) = HaDiscovery.DryingSettings(printerState.AceBoxes[0]);
+        return await printerMqtt.SendDryingControlAsync(boxId, on, temp, minutes, ct);
     }
 }
