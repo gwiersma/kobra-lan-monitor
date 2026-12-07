@@ -166,6 +166,9 @@ button.secondary.small { min-height: 40px; font-size: 0.85rem; }
 .layer-viewer .layer-controls input { flex: 1; min-width: 0; }
 .layer-viewer .layer-top { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
 .layer-viewer .layer-top input { width: auto; }
+.layer-viewer .layer-hint { color: var(--muted); font-size: 0.85rem; text-align: center; margin: 4px 0 0; }
+.layer-viewer canvas[hidden] { display: none; }
+.job-thumb { cursor: pointer; }
 .profile-editor {
   width: min(660px, calc(100% - 24px)); max-height: 90dvh; padding: 16px;
   color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
