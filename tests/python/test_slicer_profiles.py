@@ -1,5 +1,6 @@
 """Unit tests for the profile flattening and the slicer catalog (run: python3 -m unittest discover tests/python)."""
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -208,6 +209,38 @@ class ImportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp, self.assertRaisesRegex(server.SliceError, "doesn't match"):
             server.write_selection({"machine": "Kobra 0.4", "process": "Other", "filament": "PLA @Kobra 0.4",
                                     "imports": {"process": self.export()}}, Path(temp), self.state)
+
+
+class TokenTests(unittest.TestCase):
+    """The shared slicer token (#55)."""
+
+    def setUp(self):
+        self.saved = {key: os.environ.pop(key, None) for key in ("SLICER_TOKEN", "SLICER_TOKEN_FILE")}
+
+    def tearDown(self):
+        for key, value in self.saved.items():
+            os.environ.pop(key, None)
+            if value is not None:
+                os.environ[key] = value
+
+    def test_no_token_configured_allows_everything(self):
+        self.assertIsNone(server.expected_token())
+        self.assertTrue(server.authorized(None, None))
+
+    def test_token_from_environment(self):
+        os.environ["SLICER_TOKEN"] = "secret"
+        expected = server.expected_token()
+        self.assertTrue(server.authorized("Bearer secret", expected))
+        for header in (None, "", "Bearer", "Bearer wrong", "secret", "Basic secret"):
+            self.assertFalse(server.authorized(header, expected), header)
+
+    def test_token_file_refuses_until_written(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp, "token")
+            os.environ["SLICER_TOKEN_FILE"] = str(path)
+            self.assertFalse(server.authorized("Bearer anything", server.expected_token()))
+            path.write_text("from-file\n")
+            self.assertTrue(server.authorized("Bearer from-file", server.expected_token()))
 
 
 if __name__ == "__main__":

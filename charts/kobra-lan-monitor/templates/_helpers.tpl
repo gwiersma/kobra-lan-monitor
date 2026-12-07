@@ -62,6 +62,11 @@ app.kubernetes.io/component: slicer
     - name: SLICER_BIND
       value: "127.0.0.1"
     {{- end }}
+    - name: SLICER_TOKEN
+      valueFrom:
+        secretKeyRef:
+          name: {{ include "kobra.slicerTokenSecret" . }}
+          key: token
     - name: SLICER_MAX_TRIANGLES
       value: {{ .Values.slicer.maxTriangles | int64 | quote }}
     - name: SLICER_MAX_SLICE_TIME
@@ -82,3 +87,8 @@ app.kubernetes.io/component: slicer
     - name: slicer-tmp
       mountPath: /tmp
 {{- end -}}
+
+{{/* Secret with the token the monitor sends to the slicer (#55). */}}
+{{- define "kobra.slicerTokenSecret" -}}
+{{- .Values.slicer.existingTokenSecret | default (printf "%s-token" (include "kobra.slicerName" .)) -}}
+{{- end }}

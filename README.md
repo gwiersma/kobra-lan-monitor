@@ -390,7 +390,7 @@ Use the same tag for the app and the slicer image. They are published together. 
 
 The published slicer `edge` tag uses the newest package from Anycubic's APT index. A weekly CI check rebuilds and republishes it when the index contains a newer version than the image. Release tags and local builds use the version pinned in the Dockerfile by default.
 
-The slicer container is hardened: read-only, all capabilities dropped, and a 2 GB tmpfs for `/tmp`. Its port is not published; only the app talks to it. These variables (in a `.env` file next to `docker-compose.yml`, or in your shell) tune it:
+The slicer container is hardened: read-only, all capabilities dropped, and a 2 GB tmpfs for `/tmp`. Its port is not published; only the app talks to it. The app also authenticates to it with a token: on first start it writes a random token to the small `slicer-token` volume, and the slicer reads it from there (read-only). Other containers on the same Docker network get `401` from everything but `/healthz`. To set the token yourself, use `Slicer__Token` on the app and `SLICER_TOKEN` on the slicer. These variables (in a `.env` file next to `docker-compose.yml`, or in your shell) tune it:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |

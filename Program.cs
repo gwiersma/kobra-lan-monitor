@@ -30,10 +30,14 @@ builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = MaxUploadByt
 builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o => o.MultipartBodyLengthLimit = MaxUploadBytes);
 
 builder.Services.AddHttpClient();
-builder.Services.AddHttpClient(nameof(SlicerClient)).RemoveAllLoggers();
+builder.Services.AddSingleton<SlicerToken>();
+builder.Services.AddTransient<SlicerTokenHandler>();
+builder.Services.AddHttpClient(nameof(SlicerClient)).AddHttpMessageHandler<SlicerTokenHandler>().RemoveAllLoggers();
 builder.AddKobraAuth();
 
 var app = builder.Build();
+// Write the slicer token file (Compose) at start, so the sidecar has it before the first request.
+_ = app.Services.GetRequiredService<SlicerToken>().Value;
 
 // Slicers, Home Assistant and other machines authenticate with keys/tokens, never the browser
 // cookie; see ApiAuth for which credential each path takes.
