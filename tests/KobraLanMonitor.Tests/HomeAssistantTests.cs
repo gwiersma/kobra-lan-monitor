@@ -142,6 +142,26 @@ public class HaDiscoveryTests
     }
 
     [Fact]
+    public void Queue_job_matches_the_printers_timestamped_file_name()
+    {
+        static QueueJob Job(string id, string file, QueueJobStatus status, int startedMinutesAgo) => new()
+        {
+            Id = id, PrinterId = "abc123", FileName = file, Status = status,
+            StartedAt = DateTimeOffset.UtcNow.AddMinutes(-startedMinutesAgo),
+        };
+        var jobs = new[]
+        {
+            Job("old", "Part.gcode", QueueJobStatus.Completed, 300),
+            Job("new", "Part.gcode", QueueJobStatus.Completed, 30),
+            Job("other", "Other.gcode", QueueJobStatus.Printing, 5),
+        };
+        Assert.Equal("new", HaDiscovery.QueueJobFor(jobs, "20261207-185751-Part.gcode")?.Id);
+        Assert.Equal("new", HaDiscovery.QueueJobFor(jobs, "Part.gcode")?.Id);
+        Assert.Equal("other", HaDiscovery.QueueJobFor(jobs, "Other.gcode")?.Id);
+        Assert.Null(HaDiscovery.QueueJobFor(jobs, "MyPart.gcode"));
+    }
+
+    [Fact]
     public void Status_numbers_ace_slots_from_one()
     {
         var status = ApiV1.BuildStatus(AceState().Snapshot(),
