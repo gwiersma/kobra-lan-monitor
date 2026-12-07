@@ -15,12 +15,14 @@ internal static class PrinterEndpoints
         // be pre-filled without a "blank the password by editing anything else" footgun -- this app is
         // self-hosted/local-only, same trust boundary as Kobra Time Lapse storing its own camera
         // password in plaintext settings.json, not a public multi-tenant service.
-        app.MapGet("/api/printers", () => Results.Json(
+        app.MapGet("/api/printers", (PrinterState state) => Results.Json(
             appSettings.Printers.Select(p => new
             {
                 p.Id, p.Name, p.Host, p.NetworkCameraHost, p.NetworkCameraUsername, p.NetworkCameraPassword, p.NetworkCameraRtspPath,
                 p.HasNetworkCamera, p.EffectiveCameraSource, p.CameraRotationDeg,
-                active = p.Id == appSettings.ActivePrinterId
+                active = p.Id == appSettings.ActivePrinterId,
+                // The model the printer itself reports in /info (#84), once connected.
+                model = p.Id == appSettings.ActivePrinterId && state.SlicerPrinterModel is { } m && m.Host == p.Host ? m.Name : null,
             })));
 
         app.MapPost("/api/printers", (AddPrinterRequest req) =>
