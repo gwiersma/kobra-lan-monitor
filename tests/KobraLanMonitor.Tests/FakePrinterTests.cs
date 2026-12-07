@@ -1,0 +1,162 @@
+using System.Text;
+using System.Text.Json;
+using KobraLanMonitor;
+using KobraLanMonitor.Tests.Fakes;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace KobraLanMonitor.Tests;
+
+/// <summary>
+/// End to end against a fake printer (#54): the real credential handshake, TLS MQTT, queue, upload
+/// and print start. Runs one at a time because LanCredentialDiscovery.InfoPort is global.
+/// </summary>
+[Collection(nameof(FakePrinterTests))]
+public class FakePrinterTests
+{
+    private const string TwoColours = """
+        ;LAYER_CHANGE
+        G90
+        M83
+        T0
+        G1 X0 Y0 Z0.2
+        G1 X20 Y0 E1
+        T1
+        G1 X20 Y20 E1
+        ; filament used [mm] = 120.5, 40.2
+        ; filament used [g] = 0.36, 0.12
+        ; filament_type = PLA;PETG
+        ; filament_colour = #FF0000;#FFFFFF
+
+        """;
+
+    private const string OneColour = """
+        ;LAYER_CHANGE
+        G1 X0 Y0 Z0.2
+        G1 X20 Y0 E1
+        ; filament used [mm] = 120.5
+        ; filament_type = PLA
+        ; filament_colour = #FF0000
+
+        """;
+
+    // ACE unit 0: slot 0 red PLA (ready), slot 1 empty; unit 1: slot 2 white PETG (ready).
+    private static readonly object[] Ace =
+    [
+        new { id = 0, slots = new object[] { new { index = 0, type = "PLA", color = new[] { 255, 0, 0 }, status = 5 }, new { index = 1, type = "", color = new[] { 0, 0, 0 }, status = 0 } } },
+        new { id = 1, slots = new object[] { new { index = 2, type = "PETG", color = new[] { 255, 255, 255 }, status = 5 } } },
+    ];
+
+    [Fact]
+    public async Task Queued_multi_colour_job_uploads_and_starts_with_the_ace_mapping()
+    {
+        await using var run = await Run.StartAsync(Ace);
+        var job = await run.AddAsync("two.gcode", TwoColours);
+
+        var start = await run.Printer.WaitForCommandAsync("/print", IsStart, run.Timeout);
+
+        var upload = Assert.Single(run.Printer.Uploads);
+        Assert.Equal("two.gcode", upload.FileName);
+        Assert.Contains("filament_colour = #FF0000;#FFFFFF", Encoding.UTF8.GetString(upload.Content));
+        var data = start.GetProperty("data");
+        Assert.Equal("two.gcode", data.GetProperty("filename").GetString());
+        var mapping = data.GetProperty("ams_settings").GetProperty("ams_box_mapping").EnumerateArray()
+            .Select(entry => (entry.GetProperty("paint_index").GetInt32(), entry.GetProperty("ams_index").GetInt32(),
+                entry.GetProperty("material_type").GetString()))
+            .ToArray();
+        Assert.Equal([(0, 0, "PLA"), (1, 6, "PETG")], mapping);   // unit 1 slot 2 -> 1 * 4 + 2
+        await run.WaitForStatusAsync(job.Id, QueueJobStatus.Starting);
+    }
+
+    [Fact]
+    public async Task Single_colour_job_starts_without_a_mapping()
+    {
+        await using var run = await Run.StartAsync(Ace);
+        await run.AddAsync("one.gcode", OneColour);
+
+        var start = await run.Printer.WaitForCommandAsync("/print", IsStart, run.Timeout);
+        Assert.False(start.GetProperty("data").TryGetProperty("ams_settings", out _));
+    }
+
+    [Fact]
+    public async Task Start_to_an_empty_slot_is_refused_before_uploading()
+    {
+        await using var run = await Run.StartAsync(Ace);
+        var job = await run.AddAsync("two.gcode", TwoColours, [new SlotAssignment(0, 0, 1), new SlotAssignment(1, 1, 2)]);
+
+        var failed = await run.WaitForStatusAsync(job.Id, QueueJobStatus.Failed);
+        Assert.Equal("ACE 1 slot 2 is empty.", failed.Error);
+        Assert.Empty(run.Printer.Uploads);
+        Assert.DoesNotContain(run.Printer.Commands, command => command.Topic.EndsWith("/print") && IsStart(command.Payload));
+    }
+
+    private static bool IsStart(JsonElement payload) =>
+        payload.TryGetProperty("action", out var action) && action.GetString() == "start";
+
+    private sealed class Run : IAsyncDisposable
+    {
+        private readonly CancellationTokenSource _limit = new(TimeSpan.FromSeconds(60));
+        public required FakePrinter Printer { get; init; }
+        public required PrinterProfile Profile { get; init; }
+        public required PrinterState State { get; init; }
+        public required MqttMonitorService Mqtt { get; init; }
+        public required PrintQueueService Queue { get; init; }
+        public CancellationToken Timeout => _limit.Token;
+
+        public static async Task<Run> StartAsync(object[] ace)
+        {
+            var printer = await FakePrinter.StartAsync();
+            printer.AceBoxes = ace;
+            LanCredentialDiscovery.InfoPort = printer.HttpPort;
+            // A printer id of its own, so jobs other tests left in the shared data directory don't count.
+            var profile = new PrinterProfile("fake-" + Guid.NewGuid().ToString("N")[..8], "Fake printer", "127.0.0.1");
+            var settings = new AppSettings { Printers = [profile], ActivePrinterId = profile.Id };
+            var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["QueryIntervalSeconds"] = "1" }).Build();
+            var state = new PrinterState();
+            var mqtt = new MqttMonitorService(state, settings, configuration, NullLogger<MqttMonitorService>.Instance);
+            var queue = new PrintQueueService(state, settings, mqtt, NullLogger<PrintQueueService>.Instance);
+            var run = new Run { Printer = printer, Profile = profile, State = state, Mqtt = mqtt, Queue = queue };
+            await mqtt.StartAsync(CancellationToken.None);
+            var deadline = DateTime.UtcNow.AddSeconds(30);
+            while (state.ConnectionStatus != "connected" || state.FileUploadUrl == null || state.AceBoxes.Count == 0)
+            {
+                if (DateTime.UtcNow > deadline)
+                    Assert.Fail($"Not connected to the fake printer: status {state.ConnectionStatus}, error {state.Error}, " +
+                        $"upload {state.FileUploadUrl}, ACE units {state.AceBoxes.Count}, commands {printer.Commands.Count}");
+                await Task.Delay(50, run.Timeout);
+            }
+            await queue.StartAsync(CancellationToken.None);
+            return run;
+        }
+
+        public async Task<QueueJob> AddAsync(string name, string gcode, List<SlotAssignment>? mapping = null)
+        {
+            using var content = new MemoryStream(Encoding.UTF8.GetBytes(gcode));
+            var job = await Queue.AddForPrinterAsync(Profile, name, content, Timeout);
+            if (mapping != null) Assert.True(Queue.SetSlotMapping(job.Id, mapping));
+            Assert.True(Queue.ConfirmPlateClear());
+            return job;
+        }
+
+        public async Task<QueueJob> WaitForStatusAsync(string id, QueueJobStatus status)
+        {
+            while (Queue.Find(id) is not { } job || job.Status != status) await Task.Delay(50, Timeout);
+            return Queue.Find(id)!;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Queue.StopAsync(CancellationToken.None);
+            await Mqtt.StopAsync(CancellationToken.None);
+            Queue.Dispose();
+            Mqtt.Dispose();
+            await Printer.DisposeAsync();
+            LanCredentialDiscovery.InfoPort = 18910;
+            _limit.Dispose();
+        }
+    }
+}
+
+[CollectionDefinition(nameof(FakePrinterTests), DisableParallelization = true)]
+public class FakePrinterCollection;

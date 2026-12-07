@@ -18,9 +18,12 @@ public static class LanCredentialDiscovery
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
 
+    /// <summary>The printer's LAN info port. Only the fake printer in the tests changes it.</summary>
+    internal static int InfoPort { get; set; } = 18910;
+
     public static async Task<LanCredentials> DiscoverAsync(string printerHost, CancellationToken ct)
     {
-        var infoJson = await Http.GetStringAsync($"http://{printerHost}:18910/info", ct);
+        var infoJson = await Http.GetStringAsync($"http://{printerHost}:{InfoPort}/info", ct);
         using var info = JsonDocument.Parse(infoJson);
         var token = info.RootElement.GetProperty("token").GetString()!;
         var ctrlUrl = info.RootElement.GetProperty("ctrlInfoUrl").GetString()!;

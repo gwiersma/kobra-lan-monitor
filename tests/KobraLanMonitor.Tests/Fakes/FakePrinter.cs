@@ -1,0 +1,245 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Json;
+using MQTTnet;
+using MQTTnet.Server;
+
+namespace KobraLanMonitor.Tests.Fakes;
+
+/// <summary>
+/// A stand-in for a Kobra printer on the LAN (#54), speaking what the app uses:
+/// - HTTP /info and /ctrl: the credential handshake (token, signed request, AES-CBC encrypted reply);
+/// - an MQTT broker with TLS: answers the app's queries with reports, and records its commands;
+/// - HTTP /upload: the G-code upload (multipart "filename" + "gcode").
+/// Report payloads follow PrinterState's parsing; values that a real printer sends differently
+/// (state names, slot status) are set by the tests.
+/// </summary>
+public sealed class FakePrinter : IAsyncDisposable
+{
+    public const string ModelId = "20024";
+    public const string DeviceId = "fake-device";
+    private const string Token = "0123456789abcdefFEDCBA9876543210";   // 32 chars: [..16] signs, [16..32] is the AES key
+    private const string Iv = "fake-iv-16-bytes";
+
+    private readonly HttpListener _http = new();
+    private readonly MqttServer _mqtt;
+    private readonly CancellationTokenSource _stop = new();
+    private readonly Task _httpLoop;
+
+    public int HttpPort { get; }
+    public int MqttPort { get; }
+    public string State { get; set; } = "free";
+    /// <summary>ACE units as the multiColorBox report's "multi_color_box" array.</summary>
+    public object[] AceBoxes { get; set; } = [];
+    public ConcurrentQueue<(string Topic, JsonElement Payload)> Commands { get; } = new();
+    public ConcurrentQueue<(string FileName, byte[] Content)> Uploads { get; } = new();
+
+    private FakePrinter(int httpPort, int mqttPort, MqttServer mqtt)
+    {
+        HttpPort = httpPort;
+        MqttPort = mqttPort;
+        _mqtt = mqtt;
+        _http.Prefixes.Add($"http://127.0.0.1:{httpPort}/");
+        _http.Start();
+        _httpLoop = Task.Run(ServeHttpAsync);
+        _mqtt.InterceptingPublishAsync += OnPublishAsync;
+    }
+
+    public static async Task<FakePrinter> StartAsync()
+    {
+        var mqttPort = FreePort();
+        using var serverCertificate = SelfSigned("CN=fake-printer");
+        var pfx = X509CertificateLoader.LoadPkcs12(serverCertificate.Export(X509ContentType.Pfx), null);
+        var options = new MqttServerOptionsBuilder()
+            .WithoutDefaultEndpoint()
+            .WithEncryptedEndpoint()
+            .WithEncryptedEndpointBoundIPAddress(IPAddress.Loopback)
+            .WithEncryptedEndpointPort(mqttPort)
+            .Build();
+        // A provider rather than WithEncryptionCertificate(bytes): that loads a bare certificate, without the key.
+        options.TlsEndpointOptions.CertificateProvider = new LoadedCertificate(pfx);
+        // The app presents the per-printer device certificate from /ctrl; accept it like the printer does.
+        options.TlsEndpointOptions.ClientCertificateRequired = false;
+        options.TlsEndpointOptions.RemoteCertificateValidationCallback = (_, _, _, _) => true;
+        var server = new MqttServerFactory().CreateMqttServer(options);
+        server.ValidatingConnectionAsync += e =>
+        {
+            e.ReasonCode = e.UserName == "fake-user" && e.Password == "fake-pass"
+                ? MQTTnet.Protocol.MqttConnectReasonCode.Success
+                : MQTTnet.Protocol.MqttConnectReasonCode.BadUserNameOrPassword;
+            return Task.CompletedTask;
+        };
+        await server.StartAsync();
+        return new FakePrinter(FreePort(), mqttPort, server);
+    }
+
+    /// <summary>Waits until a command on a topic ending with <paramref name="suffix"/> arrives.</summary>
+    public async Task<JsonElement> WaitForCommandAsync(string suffix, Func<JsonElement, bool>? match, CancellationToken ct)
+    {
+        while (true)
+        {
+            var found = Commands.FirstOrDefault(item => item.Topic.EndsWith(suffix, StringComparison.Ordinal)
+                && (match == null || match(item.Payload)));
+            if (found.Topic != null) return found.Payload;
+            await Task.Delay(50, ct);
+        }
+    }
+
+    private async Task OnPublishAsync(InterceptingPublishEventArgs e)
+    {
+        var topic = e.ApplicationMessage.Topic;
+        if (e.ClientId == "fake-printer" || !topic.StartsWith($"anycubic/anycubicCloud/v1/", StringComparison.Ordinal)) return;
+        JsonElement payload;
+        try { payload = JsonDocument.Parse(e.ApplicationMessage.ConvertPayloadToString()).RootElement.Clone(); }
+        catch (JsonException) { return; }
+        Commands.Enqueue((topic, payload));
+
+        var type = topic.Split('/')[^1];
+        object? report = type switch
+        {
+            "info" => new
+            {
+                type = "info",
+                data = new
+                {
+                    urls = new { fileUploadurl = $"http://127.0.0.1:{HttpPort}/upload" },
+                    project = new { state = State, progress = 0 },
+                },
+            },
+            "multiColorBox" => new { type = "multiColorBox", action = "getInfo", data = new { multi_color_box = AceBoxes } },
+            _ => null,
+        };
+        if (report == null) return;
+        var message = new MqttApplicationMessageBuilder()
+            .WithTopic($"anycubic/anycubicCloud/v1/printer/public/{ModelId}/{DeviceId}/{type}/report")
+            .WithPayload(JsonSerializer.Serialize(report))
+            .Build();
+        await _mqtt.InjectApplicationMessage(new InjectedMqttApplicationMessage(message) { SenderClientId = "fake-printer" });
+    }
+
+    private async Task ServeHttpAsync()
+    {
+        while (!_stop.IsCancellationRequested)
+        {
+            HttpListenerContext context;
+            try { context = await _http.GetContextAsync(); }
+            catch (Exception) when (_stop.IsCancellationRequested || !_http.IsListening) { return; }
+            try { await HandleAsync(context); }
+            catch (Exception) { context.Response.StatusCode = 500; }
+            finally { context.Response.Close(); }
+        }
+    }
+
+    private async Task HandleAsync(HttpListenerContext context)
+    {
+        var path = context.Request.Url!.AbsolutePath;
+        if (path == "/info")
+        {
+            await Json(context, new { token = Token, ctrlInfoUrl = $"http://127.0.0.1:{HttpPort}/ctrl" });
+        }
+        else if (path == "/ctrl" && context.Request.HttpMethod == "POST")
+        {
+            // The app signs with md5(md5(token[..16]) + ts + nonce); check it like the printer would.
+            var query = context.Request.QueryString;
+            var expected = Md5(Md5(Token[..16]) + query["ts"] + query["nonce"]);
+            if (query["sign"] != expected)
+            {
+                await Json(context, new { code = 401 });
+                return;
+            }
+            using var clientCertificate = SelfSigned("CN=fake-client");
+            var credentials = JsonSerializer.Serialize(new
+            {
+                broker = $"mqtts://127.0.0.1:{MqttPort}",
+                deviceId = DeviceId,
+                username = "fake-user",
+                password = "fake-pass",
+                devicecrt = clientCertificate.ExportCertificatePem(),
+                devicepk = clientCertificate.GetRSAPrivateKey()!.ExportPkcs8PrivateKeyPem(),
+                modeId = ModelId,
+                modelName = "Anycubic Kobra 3 Max",
+            });
+            await Json(context, new { code = 200, data = new { info = Encrypt(credentials), token = Iv } });
+        }
+        else if (path == "/upload" && context.Request.HttpMethod == "POST")
+        {
+            using var body = new MemoryStream();
+            await context.Request.InputStream.CopyToAsync(body);
+            var (name, content) = ReadMultipart(context.Request.ContentType!, body.ToArray());
+            Uploads.Enqueue((name, content));
+            await Json(context, new { code = 200, message = "success" });
+        }
+        else
+        {
+            context.Response.StatusCode = 404;
+        }
+    }
+
+    // Just enough multipart parsing for the uploader's two fields.
+    private static (string FileName, byte[] Content) ReadMultipart(string contentType, byte[] body)
+    {
+        var boundary = "--" + contentType.Split("boundary=")[1].Trim('"');
+        var text = Encoding.Latin1.GetString(body);
+        string fileName = "", content = "";
+        foreach (var part in text.Split(boundary))
+        {
+            var split = part.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+            if (split < 0) continue;
+            var headers = part[..split];
+            var value = part[(split + 4)..].TrimEnd('-').TrimEnd('\r', '\n');
+            if (headers.Contains("name=filename")) fileName = value;
+            else if (headers.Contains("name=gcode")) content = value;
+        }
+        return (fileName, Encoding.Latin1.GetBytes(content));
+    }
+
+    private static async Task Json(HttpListenerContext context, object value)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(value);
+        context.Response.ContentType = "application/json";
+        await context.Response.OutputStream.WriteAsync(bytes);
+    }
+
+    private static string Encrypt(string plain)
+    {
+        using var aes = Aes.Create();
+        aes.Key = Encoding.UTF8.GetBytes(Token[16..32]);
+        aes.IV = Encoding.UTF8.GetBytes(Iv);
+        return Convert.ToBase64String(aes.EncryptCbc(Encoding.UTF8.GetBytes(plain), aes.IV));
+    }
+
+    private static string Md5(string value) => Convert.ToHexStringLower(MD5.HashData(Encoding.UTF8.GetBytes(value)));
+
+    private static X509Certificate2 SelfSigned(string subject)
+    {
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest(subject, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+    }
+
+    private static int FreePort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _stop.Cancel();
+        _http.Stop();
+        _http.Close();
+        try { await _httpLoop; } catch (Exception) { }
+        await _mqtt.StopAsync();
+        _mqtt.Dispose();
+    }
+}
+
+internal sealed class LoadedCertificate(X509Certificate2 certificate) : MQTTnet.Certificates.ICertificateProvider
+{
+    public X509Certificate2 GetCertificate() => certificate;
+}
