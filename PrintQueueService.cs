@@ -158,6 +158,22 @@ public class PrintQueueService(
         return result;
     }
 
+    /// <summary>Empties the active printer's waiting jobs (queued and held). Returns how many were removed.</summary>
+    public int ClearPending()
+    {
+        var printer = appSettings.ActivePrinter;
+        if (printer == null) return 0;
+        IReadOnlyList<string> removed;
+        lock (_lock)
+        {
+            removed = Queue.ClearPending(printer.Id);
+            if (removed.Count > 0) _store.Save(Queue);
+        }
+        foreach (var id in removed) _store.DeleteFile(id);
+        if (removed.Count > 0) logger.LogInformation("Cleared {Count} waiting job(s) for {Printer}", removed.Count, printer.Name);
+        return removed.Count;
+    }
+
     /// <summary>Runs a change against the queue under the lock, saves it if it succeeded, and wakes the loop.</summary>
     private bool Mutate(Func<PrintQueue, bool> change)
     {

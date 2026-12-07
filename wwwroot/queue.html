@@ -111,6 +111,7 @@
   .history-filter { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; }
   .list-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
   .list-head h2 { font-size: 1rem; margin: 0; }
+  .head-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
   button.secondary.small { min-height: 40px; font-size: 0.85rem; }
   .paused-card { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; border-left: 4px solid var(--bad); }
   .paused-card[hidden] { display: none; }
@@ -236,7 +237,10 @@
   <div class="card">
     <div class="list-head">
       <h2>Up next</h2>
-      <button class="secondary small" id="pauseBtn" onclick="setPaused(true)">Pause queue</button>
+      <div class="head-actions">
+        <button class="secondary small" id="clearBtn" onclick="clearQueue()" hidden>Clear queue</button>
+        <button class="secondary small" id="pauseBtn" onclick="setPaused(true)">Pause queue</button>
+      </div>
     </div>
     <ul class="jobs" id="jobs"><li class="empty">Loading…</li></ul>
   </div>
@@ -358,6 +362,8 @@ function render(view) {
   if (view.paused) btn.disabled = true;
 
   const upcoming = view.jobs.filter(j => !['Completed', 'Failed'].includes(j.status));
+  pendingCount = view.jobs.filter(j => ['Queued', 'Held'].includes(j.status)).length;
+  document.getElementById('clearBtn').hidden = pendingCount === 0;
   const pending = upcoming.filter(j => ['Queued', 'Held'].includes(j.status));
   const showCompleted = document.getElementById('showCompleted').checked;
   const history = view.jobs.filter(j => j.status === 'Failed' || (showCompleted && j.status === 'Completed'))
@@ -483,6 +489,17 @@ async function refresh() {
     if (res.redirected || res.status === 401) { location.href = '/login'; return; }
     if (res.ok) render(await res.json());
   } catch (e) { /* keep last view; next poll retries */ }
+}
+
+let pendingCount = 0;
+async function clearQueue() {
+  const n = pendingCount;
+  if (!n || !confirm(`Remove ${n} waiting job${n === 1 ? '' : 's'} (including jobs on hold) from the queue? A print that is already running is not affected.`)) return;
+  const res = await fetch('/api/queue/clear', { method: 'POST' });
+  if (!res.ok) { setMsg('Could not clear the queue.', 'err'); return; }
+  const { removed } = await res.json();
+  setMsg(`Removed ${removed} job${removed === 1 ? '' : 's'} from the queue.`, 'ok');
+  refresh();
 }
 
 function setMsg(text, kind) {

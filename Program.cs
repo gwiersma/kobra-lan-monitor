@@ -547,6 +547,8 @@ app.MapPost("/api/queue/{id}/requeue", (string id, PrintQueueService queue) => q
 app.MapPost("/api/queue/pause", (PrintQueueService queue) =>
     queue.SetPaused(true) ? Results.Ok(new { ok = true }) : Results.Conflict(new { error = "no active printer" }));
 
+app.MapPost("/api/queue/clear", (PrintQueueService queue) => Results.Ok(new { removed = queue.ClearPending() }));
+
 app.MapPost("/api/queue/resume", (PrintQueueService queue) =>
     queue.SetPaused(false) ? Results.Ok(new { ok = true }) : Results.Conflict(new { error = "no active printer" }));
 

@@ -196,6 +196,18 @@ public class PrintQueue
         return RemoveResult.Removed;
     }
 
+    /// <summary>
+    /// Removes every pending (queued or held) job of one printer. Active jobs (uploading, starting,
+    /// printing), finished history and other printers' jobs stay. Returns the removed job ids, so
+    /// the caller can delete their files.
+    /// </summary>
+    public IReadOnlyList<string> ClearPending(string printerId)
+    {
+        var removed = _jobs.Where(j => j.PrinterId == printerId && j.IsPending).Select(j => j.Id).ToList();
+        _jobs.RemoveAll(j => removed.Contains(j.Id));
+        return removed;
+    }
+
     /// <summary>The user confirms the plate is empty. Refused while the printer is busy.</summary>
     public bool ConfirmPlateClear(string printerId, PrinterObservation printer)
     {
