@@ -28,6 +28,19 @@ internal static class SettingsEndpoints
             return Results.NoContent();
         });
 
+        // --- Brand of the ACE filaments for OrcaSlicer's sync ---
+
+        app.MapGet("/api/settings/orca-filament-brand", () => Results.Json(new { brand = appSettings.OrcaFilamentBrand }));
+
+        app.MapPut("/api/settings/orca-filament-brand", (BrandRequest request) =>
+        {
+            if (request.Brand is not (Moonraker.Anycubic or Moonraker.Generic))
+                return Results.BadRequest(new { error = "brand must be anycubic or generic" });
+            appSettings.OrcaFilamentBrand = request.Brand;
+            appSettings.Save();
+            return Results.Json(new { brand = appSettings.OrcaFilamentBrand });
+        });
+
         // --- API token for home automation (Home Assistant etc.), managed from the browser ---
 
         app.MapGet("/api/settings/api-token", () =>
@@ -90,3 +103,5 @@ internal static class SettingsEndpoints
         });
     }
 }
+
+internal sealed record BrandRequest(string? Brand);

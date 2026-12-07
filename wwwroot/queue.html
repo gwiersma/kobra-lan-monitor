@@ -291,6 +291,14 @@
       <dt>Hostname</dt><dd id="slicerHost"></dd>
       <dt>API key</dt><dd id="slicerKey">…</dd>
     </dl>
+    <p>OrcaSlicer 2.5+ with Printer Agent <b>Moonraker</b> also syncs the ACE slots. The printer only reports
+      the material, not the brand, so choose which presets the sync picks:</p>
+    <label class="brand-pick">ACE filaments in OrcaSlicer
+      <select id="orcaBrand" onchange="saveOrcaBrand(this.value)">
+        <option value="anycubic">Anycubic presets (Anycubic PETG, …)</option>
+        <option value="generic">Generic presets (Generic PETG, …)</option>
+      </select>
+    </label>
     <div class="actions">
       <button class="primary" id="keyBtn" onclick="generateKey()">Generate API key</button>
       <button class="secondary" id="revokeBtn" onclick="revokeKey()" hidden>Disable slicer access</button>
