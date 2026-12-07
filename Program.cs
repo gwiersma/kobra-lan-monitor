@@ -594,6 +594,30 @@ app.MapPut("/api/printer/start-options", (PrintStartOptions? request) =>
     return Results.NoContent();
 });
 
+// Layer viewer (#60): the index, then simplified moves for the layers the browser draws.
+app.MapGet("/api/queue/{id}/layers", async (string id, PrintQueueService queue, CancellationToken ct) =>
+    await queue.LayersAsync(id, ct) is { } index
+        ? Results.Ok(new { bounds = index.Bounds, layers = index.Layers.Select(layer => new { z = layer.Z, segments = layer.Segments }) })
+        : Results.NotFound());
+
+app.MapGet("/api/queue/{id}/layers/data", async (string id, string? layers, PrintQueueService queue, HttpResponse response, CancellationToken ct) =>
+{
+    if (await queue.LayersAsync(id, ct) is not { } index) return Results.NotFound();
+    var numbers = new List<int>();
+    foreach (var part in (layers ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+    {
+        var range = part.Split('-');
+        if (range.Length is < 1 or > 2 || !int.TryParse(range[0], out var from) || !int.TryParse(range[^1], out var to) || to < from)
+            return Results.BadRequest(new { error = "layers is a list like 0-10,12" });
+        for (var number = from; number <= to && numbers.Count < 100_000; number++) numbers.Add(number);
+    }
+    response.ContentType = "application/octet-stream";
+    response.Headers.CacheControl = "private, max-age=3600";
+    // At most ~16 MB per response; the browser asks again for what's missing.
+    await GcodeLayers.CopyLayersAsync(queue.LayersPath(id), index, numbers, response.Body, 16 << 20, ct);
+    return Results.Empty;
+});
+
 app.MapGet("/api/queue/{id}/gcode", (string id, PrintQueueService queue) =>
     queue.GcodePath(id) is { } path ? Results.File(path, "text/x-gcode", enableRangeProcessing: true) : Results.NotFound());
 

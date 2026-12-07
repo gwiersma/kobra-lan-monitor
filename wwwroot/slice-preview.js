@@ -148,68 +148,98 @@
     return element;
   }
 
-  // --- Layer viewer ---
+  // --- Layer viewer (#60) ---
+  // The server splits the G-code into simplified layers; the browser fetches only the layers it
+  // draws and keeps at most CACHE_BYTES of them. The isometric view draws every layer up to the
+  // current one when they fit in DRAW_BYTES, otherwise every n-th lower layer.
   const viewer = (() => {
+    const CACHE_BYTES = 48 * 1024 * 1024;
+    const DRAW_BYTES = 24 * 1024 * 1024;
     const dialog = field('layerViewer');
     const canvas = field('layerCanvas');
     const slider = field('layerSlider');
     const label = field('layerLabel');
     const topView = field('layerTopView');
-    let layers = [];
-    let bounds = null;
+    let jobId = null;
+    let index = null;          // { bounds, layers: [{ z, segments }] }
+    let cache = new Map();     // layer number -> Float32Array [x0, y0, x1, y1, ...]
+    let cacheBytes = 0;
     let colour = '#5b9bff';
     let frame = 0;
-    let loading = null;
+    let fetching = false;
+    let session = 0;
 
-    // Extrusion moves per layer as flat [x0, y0, x1, y1, ...]; a layer starts at a layer marker or a new Z.
-    function parse(text) {
+    // The layers to draw for the current view, current layer last.
+    function wanted() {
+      const current = Number(slider.value);
+      if (topView.checked) return current > 0 ? [current - 1, current] : [current];
+      let total = 0;
+      for (let i = 0; i <= current; i++) total += index.layers[i].segments * 16;
+      const step = Math.max(1, Math.ceil(total / DRAW_BYTES));
       const result = [];
-      let current = null, x = 0, y = 0, z = 0, e = 0, absolute = true, absoluteE = true, z0 = null;
-      const markers = /^;\s*(LAYER_CHANGE|CHANGE_LAYER|LAYER:)/i;
-      const hasMarkers = /^;\s*(LAYER_CHANGE|CHANGE_LAYER|LAYER:)/im.test(text);
-      let printing = !hasMarkers;
-      const box = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, minZ: Infinity, maxZ: -Infinity };
-      for (const raw of text.split('\n')) {
-        const line = raw.trim();
-        if (!line) continue;
-        if (line[0] === ';') {
-          if (markers.test(line)) { printing = true; current = null; }
-          continue;
-        }
-        const code = line.split(';', 1)[0].trim().split(/\s+/);
-        const command = code[0].toUpperCase();
-        if (command === 'G90') { absolute = absoluteE = true; continue; }
-        if (command === 'G91') { absolute = absoluteE = false; continue; }
-        if (command === 'M82') { absoluteE = true; continue; }
-        if (command === 'M83') { absoluteE = false; continue; }
-        if (command === 'G92') { for (const word of code.slice(1)) if (/^e/i.test(word)) e = Number(word.slice(1)) || 0; continue; }
-        if (!/^G0?[0-3]$/.test(command)) continue;
-        let nx = x, ny = y, nz = z, extruded = 0, moved = false;
-        for (const word of code.slice(1)) {
-          const value = Number(word.slice(1));
-          if (!Number.isFinite(value)) continue;
-          switch (word[0].toUpperCase()) {
-            case 'X': nx = absolute ? value : x + value; moved = true; break;
-            case 'Y': ny = absolute ? value : y + value; moved = true; break;
-            case 'Z': nz = absolute ? value : z + value; break;
-            case 'E': extruded = absoluteE ? value - e : value; e = absoluteE ? value : e + value; break;
-          }
-        }
-        if (printing && moved && extruded > 0 && !/^G0?0$/.test(command)) {
-          if (!current || (!hasMarkers && Math.abs(nz - z0) > 1e-4)) {
-            current = { z: nz, moves: [] };
-            z0 = nz;
-            result.push(current);
-          }
-          current.z = Math.max(current.z, nz);
-          current.moves.push(x, y, nx, ny);
-          box.minX = Math.min(box.minX, x, nx); box.maxX = Math.max(box.maxX, x, nx);
-          box.minY = Math.min(box.minY, y, ny); box.maxY = Math.max(box.maxY, y, ny);
-          box.minZ = Math.min(box.minZ, nz); box.maxZ = Math.max(box.maxZ, nz);
-        }
-        x = nx; y = ny; z = nz;
+      for (let i = current % step; i <= current; i += step) result.push(i);
+      return result;
+    }
+
+    // "0-10,12": the layer list as ranges, for the query string.
+    function ranges(numbers) {
+      const parts = [];
+      for (let i = 0; i < numbers.length;) {
+        let j = i;
+        while (j + 1 < numbers.length && numbers[j + 1] === numbers[j] + 1) j++;
+        parts.push(i === j ? `${numbers[i]}` : `${numbers[i]}-${numbers[j]}`);
+        i = j + 1;
       }
-      return { layers: result.filter(layer => layer.moves.length).map(layer => ({ z: layer.z, moves: Float32Array.from(layer.moves) })), box };
+      return parts.join(',');
+    }
+
+    function evict(keep) {
+      const current = Number(slider.value);
+      const candidates = [...cache.keys()].filter(number => !keep.has(number))
+        .sort((a, b) => Math.abs(b - current) - Math.abs(a - current));
+      for (const number of candidates) {
+        if (cacheBytes <= CACHE_BYTES) break;
+        cacheBytes -= cache.get(number).byteLength;
+        cache.delete(number);
+      }
+    }
+
+    async function load() {
+      if (fetching) return;
+      fetching = true;
+      const mine = session;
+      try {
+        while (mine === session) {
+          const need = wanted();
+          const missing = need.filter(number => !cache.has(number)).slice(0, 800);
+          if (!missing.length) break;
+          const response = await fetch(`/api/queue/${encodeURIComponent(jobId)}/layers/data?layers=${ranges(missing)}`);
+          if (!response.ok) throw new Error('Could not load the layers.');
+          const buffer = await response.arrayBuffer();
+          if (mine !== session) return;
+          const view = new DataView(buffer);
+          let offset = 0, received = 0;
+          while (offset + 8 <= buffer.byteLength) {
+            const number = view.getUint32(offset, true);
+            const floats = view.getUint32(offset + 4, true) * 4;
+            offset += 8;
+            const moves = new Float32Array(floats);
+            for (let f = 0; f < floats; f++) moves[f] = view.getFloat32(offset + f * 4, true);
+            offset += floats * 4;
+            if (!cache.has(number)) { cache.set(number, moves); cacheBytes += moves.byteLength; }
+            received++;
+          }
+          evict(new Set(need));
+          schedule();
+          if (!received) break;
+        }
+      } catch (error) {
+        if (mine === session) label.textContent = error.message;
+      } finally {
+        fetching = false;
+        // A newer view (reopened, or moved on) may be waiting for this loop to finish.
+        if (mine !== session && dialog.open && index) schedule();
+      }
     }
 
     function shade(hex, factor) {
@@ -227,9 +257,9 @@
       const context = canvas.getContext('2d');
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
       context.clearRect(0, 0, size, size);
-      if (!layers.length) return;
-      const index = Number(slider.value);
-      const { minX, maxX, minY, maxY, minZ, maxZ } = bounds;
+      if (!index?.layers.length) return;
+      const current = Number(slider.value);
+      const { minX, maxX, minY, maxY, minZ, maxZ } = index.bounds;
       const top = topView.checked;
       // Isometric from the front left, or straight down for the top view.
       const project = top
@@ -244,24 +274,28 @@
       const ox = (size - (Math.max(...sx) - Math.min(...sx)) * scale) / 2 - Math.min(...sx) * scale;
       const oy = (size - (Math.max(...sy) - Math.min(...sy)) * scale) / 2 - Math.min(...sy) * scale;
       context.lineCap = 'round';
-      const from = top ? Math.max(0, index - 1) : 0;
-      for (let i = from; i <= index; i++) {
-        const layer = layers[i];
-        const current = i === index;
-        context.strokeStyle = current ? shade(colour, 1.15) : top ? 'rgba(128,128,128,0.35)'
-          : shade(colour, 0.35 + 0.5 * (layer.z - minZ) / Math.max(maxZ - minZ, 0.001));
-        context.lineWidth = current ? 1.6 : 1;
+      const need = wanted();
+      let missing = 0;
+      for (const number of need) {
+        const moves = cache.get(number);
+        if (!moves) { missing++; continue; }
+        const z = index.layers[number].z;
+        const isCurrent = number === current;
+        context.strokeStyle = isCurrent ? shade(colour, 1.15) : top ? 'rgba(128,128,128,0.35)'
+          : shade(colour, 0.35 + 0.5 * (z - minZ) / Math.max(maxZ - minZ, 0.001));
+        context.lineWidth = isCurrent ? 1.6 : 1;
         context.beginPath();
-        const moves = layer.moves;
         for (let m = 0; m < moves.length; m += 4) {
-          const [x0, y0] = project(moves[m], moves[m + 1], layer.z);
-          const [x1, y1] = project(moves[m + 2], moves[m + 3], layer.z);
+          const [x0, y0] = project(moves[m], moves[m + 1], z);
+          const [x1, y1] = project(moves[m + 2], moves[m + 3], z);
           context.moveTo(x0 * scale + ox, y0 * scale + oy);
           context.lineTo(x1 * scale + ox, y1 * scale + oy);
         }
         context.stroke();
       }
-      label.textContent = `Layer ${index + 1} of ${layers.length} · ${layers[index].z.toFixed(2)} mm`;
+      label.textContent = `Layer ${current + 1} of ${index.layers.length} · ${index.layers[current].z.toFixed(2)} mm`
+        + (missing ? ' · loading…' : '');
+      if (missing) load();
     }
 
     const schedule = () => { frame ||= requestAnimationFrame(draw); };
@@ -270,32 +304,34 @@
     field('layerDown').addEventListener('click', () => { slider.value = Number(slider.value) - 1; schedule(); });
     field('layerUp').addEventListener('click', () => { slider.value = Number(slider.value) + 1; schedule(); });
     field('closeLayerViewer').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => { session++; cache = new Map(); cacheBytes = 0; index = null; });
     window.addEventListener('resize', () => { if (dialog.open) schedule(); });
 
     async function open(id, name, filamentColour) {
       colour = /^#[0-9a-f]{6}/i.test(filamentColour || '') ? filamentColour.slice(0, 7) : '#5b9bff';
       field('layerViewerTitle').textContent = name;
-      layers = [];
-      label.textContent = 'Loading G-code…';
+      const mine = ++session;
+      jobId = id;
+      index = null;
+      cache = new Map();
+      cacheBytes = 0;
+      label.textContent = 'Reading layers…';
       slider.disabled = true;
       dialog.showModal();
-      const request = loading = fetch(`/api/queue/${encodeURIComponent(id)}/gcode`).then(async response => {
-        if (!response.ok) throw new Error('Could not load the G-code.');
-        if (Number(response.headers.get('Content-Length')) > 150 * 1024 * 1024) throw new Error('This G-code is too large to show here.');
-        return parse(await response.text());
-      });
+      schedule();
       try {
-        const parsed = await request;
-        if (loading !== request) return;
-        layers = parsed.layers;
-        bounds = parsed.box;
-        if (!layers.length) throw new Error('This G-code has no extrusion moves.');
-        slider.max = layers.length - 1;
-        slider.value = layers.length - 1;
+        const response = await fetch(`/api/queue/${encodeURIComponent(id)}/layers`);
+        if (!response.ok) throw new Error('Could not load the G-code.');
+        const loaded = await response.json();
+        if (mine !== session) return;
+        if (!loaded.layers.length) throw new Error('This G-code has no extrusion moves.');
+        index = loaded;
+        slider.max = index.layers.length - 1;
+        slider.value = index.layers.length - 1;
         slider.disabled = false;
         schedule();
       } catch (error) {
-        if (loading === request) label.textContent = error.message;
+        if (mine === session) label.textContent = error.message;
       }
     }
     return { open };

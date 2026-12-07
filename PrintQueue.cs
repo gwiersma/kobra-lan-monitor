@@ -362,6 +362,9 @@ public class PrintQueueStore(string dataDirectory)
     public string PathFor(string jobId) => Path.Combine(FilesDirectory, jobId + ".gcode");
 
     public string ThumbnailPathFor(string jobId) => Path.Combine(FilesDirectory, jobId + ".thumb");
+    /// <summary>Simplified moves per layer for the layer viewer (#60), and their index.</summary>
+    public string LayersPathFor(string jobId) => Path.Combine(FilesDirectory, jobId + ".layers");
+    public string LayerIndexPathFor(string jobId) => Path.Combine(FilesDirectory, jobId + ".layers.json");
     /// <summary>Thumbnail rendered from the toolpath, for G-code without one (#26).</summary>
     public string PreviewPathFor(string jobId, bool multiColour = false) =>
         Path.Combine(FilesDirectory, jobId + (multiColour ? ".preview-colour.png" : ".preview.png"));
@@ -399,7 +402,8 @@ public class PrintQueueStore(string dataDirectory)
 
     public void DeleteFile(string jobId)
     {
-        foreach (var path in new[] { PathFor(jobId), ThumbnailPathFor(jobId), PreviewPathFor(jobId), PreviewPathFor(jobId, multiColour: true) })
+        foreach (var path in new[] { PathFor(jobId), ThumbnailPathFor(jobId), PreviewPathFor(jobId), PreviewPathFor(jobId, multiColour: true),
+                     LayersPathFor(jobId), LayerIndexPathFor(jobId) })
             if (File.Exists(path)) File.Delete(path);
     }
 }
