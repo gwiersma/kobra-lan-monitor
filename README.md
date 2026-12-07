@@ -13,7 +13,7 @@ Live status, camera streaming, print control, ACE (multi-material) filament and 
 **Every feature is now live-verified against a real printer — nothing left untested:**
 - Live status: state, progress, layer, ETA, nozzle/bed temps, fan, filament slots
 - Genuine continuous camera stream (MJPEG, low latency — no polling), with its own Start/Stop control — fully independent of Slicer Next. Optionally point it at a separate network (RTSP/IP) camera per printer instead of the printer's own onboard one — the onboard video pipeline has been observed dropping when more than one app has its camera panel open at once, so a dedicated camera sidesteps that entirely. Only shown once one's actually configured; otherwise the onboard camera works exactly as it always has.
-- Pause / Resume / Emergency Stop
+- Pause / Resume / Stop
 - File browser (local storage + USB): list, folder navigation, delete, preview thumbnails, upload from your PC, and start a print from any file
 - ACE units: filament colours, material types, active slots and adjustable drying settings per detected unit
 - Controls card — light on/off, nozzle/bed temperature, fan speed, print-speed-mode adjustment mid-print (each confirmed live: a commanded value shows up as the real target temp/speed on the printer itself, not just in the UI). Light brightness isn't included — confirmed via Slicer Next's own UI that this light hardware isn't dimmable, on/off is all it supports.
@@ -46,9 +46,10 @@ The app speaks the small part of the OctoPrint API that slicers use for network 
 
 1. Open the **Queue** tab and press **Generate API key**. The key is shown once (and copied to your clipboard). Generate a new one if you lose it.
 2. In the slicer, open the printer's network connection settings and choose host type **Octo/Klipper** (called OctoPrint in some slicers):
-   - **Anycubic Slicer Next / OrcaSlicer:** the **Connection** button next to the printer selector (Wi-Fi icon) → Host type `Octo/Klipper`, Hostname `http://<host-ip>:8899`, API Key: the key from step 1. Press **Test**.
+   - **OrcaSlicer:** the **Connection** button next to the printer selector (Wi-Fi icon) → Host type `Octo/Klipper`, Hostname `http://<host-ip>:8899` (or your HTTPS address), API Key: the key from step 1. Press **Test**.
    - **PrusaSlicer:** Printer settings → Physical printer → Host type `OctoPrint`, same address and key.
    - **Cura:** the OctoPrint Connection plugin, using the same address and key.
+   - **Anycubic Slicer Next** has no way to add an OctoPrint connection: version 2.0.0.7 still contains the code, but the Connection button isn't there for Anycubic printers. Use **Export G-code / plate sliced file** instead and drop the file into the **Queue** tab, or upload the model to the [built-in slicer](#built-in-slicer).
 3. After slicing:
    - **Upload** puts the job in the queue **on hold**. It never starts by itself; tap **Release** in the Queue tab when you want it in line.
    - **Upload and Print** puts it in line straight away. It still only starts once the printer is idle and you've confirmed the plate is clear.
