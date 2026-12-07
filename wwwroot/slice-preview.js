@@ -4,6 +4,7 @@
 (() => {
   const field = id => document.getElementById(id);
   let queueJobs = new Map();
+  let startDefaults = null;
   let loadedAt = 0;
 
   async function request(url, options) {
@@ -19,8 +20,9 @@
     if (!force && Date.now() - loadedAt < 1000) return;
     loadedAt = Date.now();
     try {
-      const { jobs } = await request('/api/queue');
+      const { jobs, startDefaults: defaults } = await request('/api/queue');
       queueJobs = new Map(jobs.map(job => [job.id, job]));
+      startDefaults = defaults;
     } catch { /* keep the last known state */ }
   }
 
@@ -89,6 +91,7 @@
     };
     add('Time', duration(meta.estimatedSeconds));
     add('Layers', meta.layerCount ? String(meta.layerCount) : null);
+    add('Start', window.startOptions?.describe(job, startDefaults) || null);
     for (const row of filaments(meta)) {
       const dd = document.createElement('dd');
       if (row.colour) {
@@ -136,6 +139,8 @@
     }
     if (job.status === 'Held' && window.aceMapping && (meta.filamentColours?.length || meta.filamentTypes?.length))
       button('Slots', 'secondary', () => window.aceMapping.open(id));
+    if (job.status === 'Held' && window.startOptions)
+      button('Options', 'secondary', () => window.startOptions.open(id));
     button('Layers', 'secondary', () => viewer.open(id, job.fileName, meta.filamentColours?.[0]));
 
     details.append(name, facts, actions);

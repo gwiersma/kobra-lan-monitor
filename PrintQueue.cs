@@ -39,6 +39,9 @@ public class QueueJob
     // G-code, and send no mapping for single-colour G-code (as before).
     public List<SlotAssignment>? SlotMapping { get; set; }
 
+    /// <summary>Print-start options for this job (#57); unset ones come from the printer's defaults.</summary>
+    public PrintStartOptions? StartOptions { get; set; }
+
     [JsonIgnore]
     public bool IsPending => Status is QueueJobStatus.Queued or QueueJobStatus.Held;
 

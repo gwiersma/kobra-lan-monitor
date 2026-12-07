@@ -78,6 +78,19 @@ public class FakePrinterTests
 
         var start = await run.Printer.WaitForCommandAsync("/print", IsStart, run.Timeout);
         Assert.False(start.GetProperty("data").TryGetProperty("ams_settings", out _));
+        Assert.False(start.GetProperty("data").TryGetProperty("task_settings", out _));
+    }
+
+    [Fact]
+    public async Task Start_options_from_the_job_and_the_printer_defaults_go_with_the_start()
+    {
+        await using var run = await Run.StartAsync(Ace, new PrintStartOptions(AutoLeveling: true, DryFirst: true));
+        var job = await run.AddAsync("one.gcode", OneColour, startOptions: new PrintStartOptions(AutoLeveling: false, FlowCalibration: true));
+
+        var start = await run.Printer.WaitForCommandAsync("/print", IsStart, run.Timeout);
+        Assert.Equal("""{"auto_leveling":0,"flow_calibration":1,"dry_mode":2}""",
+            start.GetProperty("data").GetProperty("task_settings").GetRawText());
+        await run.WaitForStatusAsync(job.Id, QueueJobStatus.Starting);
     }
 
     [Fact]
@@ -105,13 +118,13 @@ public class FakePrinterTests
         public required PrintQueueService Queue { get; init; }
         public CancellationToken Timeout => _limit.Token;
 
-        public static async Task<Run> StartAsync(object[] ace)
+        public static async Task<Run> StartAsync(object[] ace, PrintStartOptions? startDefaults = null)
         {
             var printer = await FakePrinter.StartAsync();
             printer.AceBoxes = ace;
             LanCredentialDiscovery.InfoPort = printer.HttpPort;
             // A printer id of its own, so jobs other tests left in the shared data directory don't count.
-            var profile = new PrinterProfile("fake-" + Guid.NewGuid().ToString("N")[..8], "Fake printer", "127.0.0.1");
+            var profile = new PrinterProfile("fake-" + Guid.NewGuid().ToString("N")[..8], "Fake printer", "127.0.0.1", StartOptions: startDefaults);
             var settings = new AppSettings { Printers = [profile], ActivePrinterId = profile.Id };
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["QueryIntervalSeconds"] = "1" }).Build();
             var state = new PrinterState();
@@ -131,11 +144,12 @@ public class FakePrinterTests
             return run;
         }
 
-        public async Task<QueueJob> AddAsync(string name, string gcode, List<SlotAssignment>? mapping = null)
+        public async Task<QueueJob> AddAsync(string name, string gcode, List<SlotAssignment>? mapping = null, PrintStartOptions? startOptions = null)
         {
             using var content = new MemoryStream(Encoding.UTF8.GetBytes(gcode));
             var job = await Queue.AddForPrinterAsync(Profile, name, content, Timeout);
             if (mapping != null) Assert.True(Queue.SetSlotMapping(job.Id, mapping));
+            if (startOptions != null) Assert.True(Queue.SetStartOptions(job.Id, startOptions));
             Assert.True(Queue.ConfirmPlateClear());
             return job;
         }
