@@ -10,6 +10,8 @@ import time
 from pathlib import Path
 from urllib.request import urlopen
 
+ANYCUBIC_REPO = "https://cdn-platform-slicer.anycubicloud.com/prod"
+
 
 def newer(candidate, installed):
     return subprocess.run(
@@ -28,6 +30,27 @@ def latest_package(index):
         if not latest or newer(fields["Version"], latest["Version"]):
             latest = fields
     return latest
+
+
+def fetch_latest_package(repo):
+    with urlopen(f"{repo}/dists/noble/main/binary-amd64/Packages", timeout=10) as response:
+        index = response.read(1024 * 1024 + 1)
+    if len(index) > 1024 * 1024:
+        raise ValueError("Unexpected Anycubic package index size")
+    package = latest_package(index.decode())
+    if not package:
+        raise ValueError("No Anycubic Slicer Next entry in the package index")
+    return package
+
+
+def version_to_publish(candidate, published=None):
+    if not re.fullmatch(r"[0-9][A-Za-z0-9.+:~\-]*", candidate):
+        raise ValueError("Invalid Anycubic package version")
+    # Older image labels used the build argument, which omits the Debian epoch.
+    comparable = candidate if published and ":" in published else candidate.split(":", 1)[-1]
+    if not published or newer(comparable, published):
+        return candidate
+    return None
 
 
 def bundle_version(repo, package, manifest):
@@ -73,13 +96,7 @@ def check_updates(repo, installed_package, installed_checksum, installed_bundle,
     checked = None
     while True:
         try:
-            with urlopen(f"{repo}/dists/noble/main/binary-amd64/Packages", timeout=10) as response:
-                index = response.read(1024 * 1024 + 1)
-            if len(index) > 1024 * 1024:
-                raise ValueError("Unexpected Anycubic package index size")
-            package = latest_package(index.decode())
-            if not package:
-                raise ValueError("No Anycubic Slicer Next entry in the package index")
+            package = fetch_latest_package(repo)
             if package["SHA256"] == installed_checksum or newer(installed_package, package["Version"]):
                 checked = None
                 publish(None)
@@ -91,3 +108,13 @@ def check_updates(repo, installed_package, installed_checksum, installed_bundle,
         except (OSError, ValueError, KeyError, tarfile.TarError) as error:
             print(f"Anycubic profile update check failed: {error}", flush=True)
         time.sleep(interval)
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Print the newest Anycubic package version if an image update is needed.")
+    parser.add_argument("--published", help="Version bundled with the published image")
+    args = parser.parse_args()
+    package = fetch_latest_package(ANYCUBIC_REPO)
+    print(version_to_publish(package["Version"], args.published) or "")
