@@ -174,11 +174,12 @@ curl -H "X-Api-Key: <key>" -F file=@model.gcode -F print=true http://<host>:8899
 
 OrcaSlicer 2.5 and later can connect to a **Moonraker** printer and read its filament slots. The app answers as one, so OrcaSlicer fills its filament list from the ACE, the way Slicer Next does, and sends prints to the queue.
 
-1. In OrcaSlicer, switch to **Advanced** mode, open the printer settings and set **Printer Agent** to `Moonraker`.
-2. Connect the printer: the app's address (for example `kobra.example.com` on port 443 with HTTPS, or `http://<host>:8899`) and your slicer API key in the API key / password field.
-3. On the **Prepare** tab, use the filament **Sync** button. Each ACE slot becomes a filament with its material and colour; a slot that isn't ready comes through empty. Slots are numbered across units: unit 1 is slots 1–4, unit 2 is 5–8.
+1. Turn on printer agents: **Preferences → Developer → Use printer agents instead of print hosts**, then restart OrcaSlicer. Without this the **Printer Agent** setting doesn't exist.
+2. Switch to **Advanced** mode, open the printer settings (**Basic information → Advanced**) and set **Printer Agent** to `Moonraker`. This is not the *Moonraker (Klipper)* host type in the connection dialog: that one only uploads and doesn't sync filaments.
+3. Connect the printer: the app's address (for example `kobra.example.com` on port 443 with HTTPS, or `http://<host>:8899`) and your slicer API key in the API key / password field.
+4. On the **Prepare** tab, use the filament **Sync** button. Each ACE slot becomes a filament with its material and colour; a slot that isn't ready comes through empty. Slots are numbered across units: unit 1 is slots 1–4, unit 2 is 5–8.
    - The printer only reports the material (and doesn't pass on NFC/RFID data for most spools), so the brand is a setting on the **Queue** tab: **ACE filaments in OrcaSlicer**. With *Anycubic presets* (the default) a PETG slot syncs as *Anycubic PETG*; with *Generic presets* as *Generic PETG*. Materials without an Anycubic preset in OrcaSlicer always sync as Generic.
-4. **Send** puts the job on hold in the queue; **Print** puts it in line. Both wait for a clear plate.
+5. **Send** puts the job on hold in the queue; **Print** puts it in line. Both wait for a clear plate.
 
 To check the app side without OrcaSlicer:
 
@@ -186,7 +187,7 @@ To check the app side without OrcaSlicer:
 curl -H "X-Api-Key: <key>" "http://<host>:8899/server/database/item?namespace=lane_data"
 ```
 
-This should list one lane per ACE slot. The app only answers what OrcaSlicer needs: `/server/info`, `/printer/objects/query`, the `lane_data` namespace, `/server/files/upload` and the print-start command `SDCARD_PRINT_FILE`. Other G-code such as pause or cancel is refused, and there's no websocket, so OrcaSlicer's live status panel stays empty. The field names above come from OrcaSlicer's source; if your version words them differently, look for the printer agent / Moonraker setting.
+This should list one lane per ACE slot. The app only answers what OrcaSlicer needs: `/server/info`, `/printer/objects/query`, the `lane_data` namespace, `/server/files/upload` and the print-start command `SDCARD_PRINT_FILE`. Other G-code such as pause or cancel is refused, and there's no websocket, so OrcaSlicer's live status panel stays empty. The setting names above are from OrcaSlicer 2.5.3.
 
 ## Built-in slicer
 
