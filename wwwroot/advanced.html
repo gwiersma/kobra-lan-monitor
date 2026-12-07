@@ -82,15 +82,6 @@
   .tab-links a.active { color: var(--accent); border-bottom-color: var(--accent); }
   .tab-links a:hover:not(.active) { color: var(--text); }
   .tab-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
-  .stop-btn {
-    flex-shrink: 0; background: var(--bad); color: white; border: none; border-radius: 8px;
-    padding: 8px 16px; font-size: 0.85rem; font-weight: 700; letter-spacing: 0.02em; cursor: pointer;
-  }
-  .stop-btn:hover { filter: brightness(1.1); }
-  .stop-btn:disabled { opacity: 0.6; cursor: default; }
-  .stop-status { font-size: 0.72rem; margin-top: 2px; text-align: right; min-height: 1.1em; }
-  .stop-status.ok { color: var(--good); }
-  .stop-status.fail { color: var(--bad); }
   h1 { font-size: 1.4rem; margin: 0 0 4px; flex-shrink: 0; text-align: center; }
   .sub { color: var(--muted); margin: 0 0 20px; font-size: 0.9rem; flex-shrink: 0; text-align: center; }
 
@@ -258,8 +249,6 @@
     .tab-links { grid-column: 1 / -1; grid-row: 2; }
     .tab-links a { padding: 12px 14px; }
     .tab-actions { flex-direction: column; align-items: flex-end; gap: 0; }
-    .stop-btn { min-height: 44px; padding: 8px 12px; font-size: 0.8rem; }
-    .stop-status:empty { display: none; }
     .theme-toggle, .printer-manage-btn { width: 44px; height: 44px; }
     .printer-select { min-height: 44px; max-width: 130px; }
     .card button, .card select, .card input { min-height: 40px; }
@@ -281,8 +270,6 @@
     <a href="/advanced.html" class="active">Advanced</a>
   </div>
   <div class="tab-actions">
-    <button class="stop-btn" id="stopBtn" onclick="emergencyStop()">EMERGENCY STOP</button>
-    <div class="stop-status" id="stopStatus"></div>
   </div>
 </nav>
 <h1>Advanced</h1>
@@ -647,34 +634,6 @@ async function post(url, body) {
   return { ok: res.ok, status: res.status, data: await res.json().catch(() => null) };
 }
 
-// Identical to the Home tab's own emergencyStop() -- kept available here too since Emergency Stop
-// is safety-critical and should always be reachable regardless of which tab you're on.
-async function emergencyStop() {
-  if (!confirm('Stop the current print immediately? This cannot be undone.')) return;
-
-  const btn = document.getElementById('stopBtn');
-  const status = document.getElementById('stopStatus');
-  btn.disabled = true;
-  status.className = 'stop-status';
-  status.textContent = 'Sending stop command...';
-
-  try {
-    const res = await fetch('/api/print/stop', { method: 'POST' });
-    if (res.ok) {
-      status.className = 'stop-status ok';
-      status.textContent = 'Stop command sent.';
-    } else {
-      status.className = 'stop-status fail';
-      status.textContent = 'Failed: no live connection to printer.';
-    }
-  } catch (err) {
-    status.className = 'stop-status fail';
-    status.textContent = 'Failed: could not reach server.';
-  } finally {
-    btn.disabled = false;
-    setTimeout(() => { status.textContent = ''; status.className = 'stop-status'; }, 8000);
-  }
-}
 
 // Cloud-free: compares the printer's real current version (from /api/status, its own LAN report)
 // against the latest version in a real public firmware mirror. No cloud account or device pairing
