@@ -255,6 +255,8 @@
   .camera-frame .placeholder { color: var(--muted); font-size: 0.85rem; }
 
   .header-row { text-align: center; }
+  .print-actions { display: flex; align-items: center; gap: 10px; margin: 10px 0 4px; }
+  .print-actions .toggle-btn { min-width: 110px; }
   .stop-btn {
     flex-shrink: 0;
     background: var(--bad);
@@ -497,6 +499,11 @@
             <span id="layerText">Layer -- / --</span>
             <span id="progressPct">--%</span>
           </div>
+        </div>
+
+        <div class="print-actions" id="printActions" hidden>
+          <button type="button" class="toggle-btn" id="pauseBtn" onclick="togglePause()">Pause</button>
+          <span class="control-status" id="pauseStatus" role="status"></span>
         </div>
 
         <div class="stats-grid">
@@ -749,6 +756,7 @@
         connText.textContent = s.connectionStatus.charAt(0).toUpperCase() + s.connectionStatus.slice(1);
 
         document.getElementById('stateBadge').textContent = s.state || 'Unknown';
+        renderPauseButton(s.state, s.connectionStatus === 'connected');
         document.getElementById('filename').textContent = s.filename || '';
         updatePrintThumb(s.filename);
 
@@ -938,6 +946,46 @@
       // printer's side -- an accidental disconnect shouldn't kill another viewer's (e.g. Slicer
       // Next's) feed too.
       fetch('/api/camera/stop', { method: 'POST' }).catch(() => {});
+    }
+
+    // Pause/resume toggle (#88). Follows the printer's own state, so a pause from the printer screen
+    // or Slicer Next also turns it into Resume. Waits for the state to change after a click.
+    let pauseRequest = null; // { from, at }
+
+    function renderPauseButton(state, connected) {
+      const actions = document.getElementById('printActions');
+      const button = document.getElementById('pauseBtn');
+      const paused = state === 'paused';
+      const moving = state === 'pausing' || state === 'resuming';
+      actions.hidden = !(state === 'printing' || paused || moving || pauseRequest);
+      if (pauseRequest && (state !== pauseRequest.from || Date.now() - pauseRequest.at > 20000)) {
+        if (state === pauseRequest.from) document.getElementById('pauseStatus').textContent = 'The printer did not respond yet.';
+        pauseRequest = null;
+      }
+      const goingTo = pauseRequest ? (pauseRequest.from === 'paused' ? 'resuming' : 'pausing') : moving ? state : null;
+      button.textContent = goingTo === 'resuming' ? 'Resuming…' : goingTo === 'pausing' ? 'Pausing…' : paused ? 'Resume' : 'Pause';
+      button.classList.toggle('on', paused && !goingTo);
+      button.disabled = !connected || !!goingTo || !(state === 'printing' || paused);
+    }
+
+    async function togglePause() {
+      const state = document.getElementById('stateBadge').textContent;
+      if (state !== 'printing' && state !== 'paused') return;
+      const status = document.getElementById('pauseStatus');
+      status.textContent = '';
+      pauseRequest = { from: state, at: Date.now() };
+      renderPauseButton(state, true);
+      try {
+        const res = await fetch(state === 'paused' ? '/api/print/resume' : '/api/print/pause', { method: 'POST' });
+        if (!res.ok) {
+          pauseRequest = null;
+          status.textContent = 'Failed: no live connection to the printer.';
+        }
+      } catch {
+        pauseRequest = null;
+        status.textContent = 'Failed: the app did not answer.';
+      }
+      await poll();
     }
 
     async function emergencyStop() {
