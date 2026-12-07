@@ -329,6 +329,20 @@ async function revokeKey() {
 
 loadKeyState();
 
+async function loadOrcaBrand() {
+  const res = await fetch('/api/settings/orca-filament-brand').catch(() => null);
+  if (res?.ok) document.getElementById('orcaBrand').value = (await res.json()).brand;
+}
+
+async function saveOrcaBrand(brand) {
+  const res = await fetch('/api/settings/orca-filament-brand', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ brand }),
+  });
+  setMsg(res.ok ? 'Saved. Sync the filaments in OrcaSlicer again.' : 'Could not save.', res.ok ? 'ok' : 'err');
+}
+
+loadOrcaBrand();
+
 document.getElementById('apiBase').textContent = location.origin + '/api/v1';
 
 function renderTokenState(configured, fresh) {

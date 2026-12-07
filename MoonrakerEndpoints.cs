@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace KobraLanMonitor;
@@ -24,11 +25,60 @@ namespace KobraLanMonitor;
 /// </summary>
 public static class Moonraker
 {
-    public sealed record OrcaLane(string Lane, string Material, string Color);
+    public sealed record OrcaLane(
+        string Lane,
+        string Material,
+        string Color,
+        [property: JsonPropertyName("filament_id"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FilamentId = null);
+
+    /// <summary>Brands the lanes can name for OrcaSlicer's filament presets.</summary>
+    public const string Anycubic = "anycubic", Generic = "generic";
+
+    /// <summary>
+    /// OrcaSlicer's filament_id of each Anycubic filament preset (resources/profiles/Anycubic, v2.5.3),
+    /// by the material name the ACE reports. The id is the same for every Anycubic printer and nozzle.
+    /// A lane with this id syncs to "Anycubic PETG" and so on; without it, Orca picks "Generic PETG".
+    /// The printer can't tell the brand (it reports no RFID data for most spools), so it's a setting.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> AnycubicFilamentIds =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["PLA"] = "OFmjN2bc",
+            ["PLA+"] = "OFnmp6rt",
+            ["PLA Matte"] = "OFIE3vOf",
+            ["PLA Silk"] = "OFFwJWea",
+            ["PLA High Speed"] = "OFjVOWfJ",
+            ["PLA Glow"] = "OF5PtjTp",
+            ["PLA Translucent"] = "OF7c9fln",
+            ["PLA-CF"] = "OFZ0mR5b",
+            ["PETG"] = "OFo6n2pB",
+            ["PETG-CF"] = "OF9UJOGF",
+            ["PET-CF"] = "OFRhCTUg",
+            ["ABS"] = "OF223rZv",
+            ["ASA"] = "OF0yFLkY",
+            ["PA"] = "OFzS7zt4",
+            ["PA6-CF"] = "OFQe7sAx",
+            ["PAHT-CF"] = "OFaEuvNF",
+            ["PC"] = "OFZtkHRq",
+            ["PC-CF"] = "OFeIyhUx",
+            ["PC-GF"] = "OFxJRuVF",
+            ["PEBA"] = "OFjLAYgO",
+            ["TPU"] = "OFML2aVd",
+            ["PVA"] = "OFTkj6DR",
+        };
+
+    /// <summary>The Orca preset id for a slot's material, or null (Orca then picks a Generic preset).</summary>
+    public static string? FilamentId(string material, string? brand)
+    {
+        if (string.Equals(brand, Generic, StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(material)) return null;
+        var name = string.Join(' ', material.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        if (name.StartsWith("Anycubic ", StringComparison.OrdinalIgnoreCase)) name = name["Anycubic ".Length..];
+        return AnycubicFilamentIds.TryGetValue(name, out var id) ? id : null;
+    }
 
     /// <summary>The ACE slots as Orca lanes: lane n+1 for tool n = unit * 4 + slot. A slot that isn't
     /// ready has no material, which Orca shows as empty.</summary>
-    public static Dictionary<string, OrcaLane> Lanes(IEnumerable<AceBox> boxes)
+    public static Dictionary<string, OrcaLane> Lanes(IEnumerable<AceBox> boxes, string? brand = Anycubic)
     {
         var lanes = new SortedDictionary<int, OrcaLane>();
         foreach (var box in boxes)
@@ -36,7 +86,7 @@ public static class Moonraker
             {
                 var tool = box.Id * 4 + slot.Index;
                 var material = slot.Usable ? slot.Type.Trim() : "";
-                lanes[tool] = new OrcaLane(tool.ToString(), material, slot.ColorHex);
+                lanes[tool] = new OrcaLane(tool.ToString(), material, slot.ColorHex, FilamentId(material, brand));
             }
         return lanes.ToDictionary(l => $"lane{l.Key + 1}", l => l.Value);
     }
@@ -116,7 +166,7 @@ internal static class MoonrakerEndpoints
 
         app.MapGet("/server/database/item", (string? @namespace, PrinterState state) =>
             @namespace == "lane_data"
-                ? Results.Json(new { result = new { @namespace, key = (string?)null, value = Moonraker.Lanes(state.AceBoxes) } },
+                ? Results.Json(new { result = new { @namespace, key = (string?)null, value = Moonraker.Lanes(state.AceBoxes, appSettings.OrcaFilamentBrand) } },
                     JsonSerializerOptions.Web)
                 : Error(404, $"Namespace '{@namespace}' not found"));
 

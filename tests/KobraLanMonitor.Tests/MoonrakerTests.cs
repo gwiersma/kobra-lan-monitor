@@ -48,6 +48,32 @@ public class MoonrakerTests
         Assert.Equal("", lanes["lane6"].Material); // not ready: Orca shows it as empty
     }
 
+    [Fact]
+    public void Lanes_name_the_anycubic_preset_so_orca_does_not_pick_generic()
+    {
+        var lanes = Moonraker.Lanes(S1MaxWithAce().AceBoxes);
+        Assert.Equal("OFo6n2pB", lanes["lane1"].FilamentId); // Anycubic PETG
+        Assert.Equal("OF0yFLkY", lanes["lane2"].FilamentId); // Anycubic ASA
+        Assert.Equal("OFnmp6rt", lanes["lane4"].FilamentId); // Anycubic PLA+
+
+        var json = JsonSerializer.SerializeToElement(lanes, JsonSerializerOptions.Web);
+        Assert.Equal("OFo6n2pB", json.GetProperty("lane1").GetProperty("filament_id").GetString());
+    }
+
+    [Fact]
+    public void Generic_brand_or_an_unknown_material_sends_no_preset()
+    {
+        var generic = Moonraker.Lanes(S1MaxWithAce().AceBoxes, Moonraker.Generic);
+        Assert.All(generic.Values, lane => Assert.Null(lane.FilamentId));
+        var json = JsonSerializer.SerializeToElement(generic, JsonSerializerOptions.Web);
+        Assert.False(json.GetProperty("lane1").TryGetProperty("filament_id", out _));
+
+        Assert.Null(Moonraker.FilamentId("Wood", Moonraker.Anycubic));
+        Assert.Null(Moonraker.FilamentId("", Moonraker.Anycubic));
+        Assert.Equal("OFIE3vOf", Moonraker.FilamentId("pla  matte", Moonraker.Anycubic));
+        Assert.Equal("OFmjN2bc", Moonraker.FilamentId("Anycubic PLA", Moonraker.Anycubic));
+    }
+
     [Theory]
     [InlineData("printing", "printing")]
     [InlineData("preheating", "printing")]

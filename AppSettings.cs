@@ -68,6 +68,10 @@ public class AppSettings
     // SHA-256 of the slicer API key (OctoPrint-compatible upload). Null = slicer API disabled.
     public string? SlicerApiKeyHash { get; set; }
 
+    // Which brand OrcaSlicer's filament sync names for the ACE slots (#92): "anycubic" (default) or
+    // "generic". The printer can't tell, so this decides between "Anycubic PETG" and "Generic PETG".
+    public string OrcaFilamentBrand { get; set; } = Moonraker.Anycubic;
+
     // SHA-256 of the API token for /api/v1 (home automation). Null = API disabled.
     public string? ApiTokenHash { get; set; }
 
