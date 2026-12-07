@@ -40,4 +40,7 @@ RUN python3 flatten_slicer_profiles.py /usr/share/AnycubicSlicerNext/resources/p
     "Anycubic PLA @Anycubic Kobra 3 Max 0.4 nozzle"
 
 USER slicer
+# Our flattened profiles must give the same slice settings as Slicer Next's own preset resolution.
+COPY docker/slicer/check_flattening.py /tmp/check_flattening.py
+RUN --network=none PYTHONPATH=/opt/kobra-slicer python3 /tmp/check_flattening.py
 ENTRYPOINT ["python3", "-u", "/opt/kobra-slicer/server.py"]

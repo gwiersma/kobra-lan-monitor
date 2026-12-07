@@ -1,0 +1,99 @@
+"""Unit tests for the profile flattening and the slicer catalog (run: python3 -m unittest discover tests/python)."""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "docker" / "slicer")]
+
+from flatten_slicer_profiles import flatten, flatten_for_cli, load_all  # noqa: E402
+import server  # noqa: E402
+
+PROFILES = {
+    "fdm_machine_common": {"type": "machine", "name": "fdm_machine_common", "nozzle_diameter": ["0.4"],
+                           "printer_model": "", "gcode_flavor": "marlin"},
+    "Kobra 0.4": {"type": "machine", "name": "Kobra 0.4", "inherits": "fdm_machine_common",
+                  "instantiation": "true", "printer_model": "Kobra", "nozzle_diameter": ["0.4"]},
+    "Kobra 0.6": {"type": "machine", "name": "Kobra 0.6", "inherits": "Kobra 0.4",
+                  "instantiation": "true", "nozzle_diameter": ["0.6"]},
+    "process_base": {"type": "process", "name": "process_base", "layer_height": "0.2", "wall_loops": "2"},
+    "0.20 @Kobra 0.4": {"type": "process", "name": "0.20 @Kobra 0.4", "inherits": "process_base",
+                        "instantiation": "true", "compatible_printers": ["Kobra 0.4"]},
+    "0.30 @Kobra 0.6": {"type": "process", "name": "0.30 @Kobra 0.6", "inherits": "process_base",
+                        "instantiation": "true", "layer_height": "0.3", "compatible_printers": ["Kobra 0.6"]},
+    "filament_base": {"type": "filament", "name": "filament_base", "filament_type": ["PLA"]},
+    "PLA @Kobra 0.4": {"type": "filament", "name": "PLA @Kobra 0.4", "inherits": "filament_base",
+                       "instantiation": "true", "filament_vendor": ["Anycubic"], "compatible_printers": ["Kobra 0.4"]},
+}
+
+
+class FlattenTests(unittest.TestCase):
+    def test_parents_first_child_wins(self):
+        flat = flatten("Kobra 0.6", PROFILES)
+        self.assertEqual(flat["nozzle_diameter"], ["0.6"])        # own value
+        self.assertEqual(flat["printer_model"], "Kobra")          # from parent
+        self.assertEqual(flat["gcode_flavor"], "marlin")          # from grandparent
+
+    def test_profile_for_cli_inherits_its_own_name(self):
+        flat = flatten_for_cli("process", "0.30 @Kobra 0.6", PROFILES)
+        self.assertEqual(flat["inherits"], "0.30 @Kobra 0.6")
+        self.assertEqual(flat["from"], "user")
+        self.assertEqual(flat["print_settings_id"], "0.30 @Kobra 0.6")
+        self.assertNotIn("instantiation", flat)
+        self.assertEqual((flat["layer_height"], flat["wall_loops"]), ("0.3", "2"))
+
+    def test_does_not_change_the_loaded_profiles(self):
+        flatten_for_cli("machine", "Kobra 0.6", PROFILES)
+        self.assertEqual(PROFILES["Kobra 0.6"]["inherits"], "Kobra 0.4")
+
+    def test_unknown_profile_and_inherits_loop(self):
+        with self.assertRaises(KeyError):
+            flatten("Missing", PROFILES)
+        with self.assertRaises(ValueError):
+            flatten("a", {"a": {"name": "a", "inherits": "b"}, "b": {"name": "b", "inherits": "a"}})
+
+    def test_load_all_reads_every_kind(self):
+        with tempfile.TemporaryDirectory() as temp:
+            for name, data in PROFILES.items():
+                folder = Path(temp) / data["type"]
+                folder.mkdir(exist_ok=True)
+                (folder / f"{name}.json").write_text(json.dumps(data))
+            self.assertEqual(set(load_all(Path(temp))), set(PROFILES))
+
+
+class CatalogTests(unittest.TestCase):
+    def setUp(self):
+        self.catalog = server.build_catalog(PROFILES, "1.0")
+
+    def test_only_selectable_profiles(self):
+        names = [item["name"] for kind in ("machines", "processes", "filaments") for item in self.catalog[kind]]
+        self.assertEqual(sorted(names), sorted(n for n, d in PROFILES.items() if d.get("instantiation") == "true"))
+
+    def test_resolved_fields_for_filtering(self):
+        machine = next(m for m in self.catalog["machines"] if m["name"] == "Kobra 0.6")
+        self.assertEqual((machine["model"], machine["nozzle"]), ("Kobra", "0.6"))
+        filament = self.catalog["filaments"][0]
+        self.assertEqual((filament["type"], filament["vendor"], filament["compatible"]),
+                         ("PLA", "Anycubic", ["Kobra 0.4"]))
+
+    def test_selection_must_be_compatible(self):
+        class State:
+            all = PROFILES
+            catalog = self.catalog
+        with tempfile.TemporaryDirectory() as temp:
+            work = server.write_selection(
+                {"machine": "Kobra 0.4", "process": "0.20 @Kobra 0.4", "filament": "PLA @Kobra 0.4"}, Path(temp), State)
+            self.assertEqual(json.loads((work / "process.json").read_text())["layer_height"], "0.2")
+            for selection, error in [
+                ({"machine": "Kobra 0.6", "process": "0.20 @Kobra 0.4", "filament": "PLA @Kobra 0.4"}, "not compatible"),
+                ({"machine": "Kobra 0.4", "process": "process_base", "filament": "PLA @Kobra 0.4"}, "Unknown process"),
+                ({"machine": "Kobra 0.4", "process": "0.20 @Kobra 0.4"}, "must name"),
+            ]:
+                with self.assertRaisesRegex(server.SliceError, error):
+                    server.write_selection(selection, Path(temp), State)
+
+
+if __name__ == "__main__":
+    unittest.main()
