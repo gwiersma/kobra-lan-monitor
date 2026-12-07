@@ -157,7 +157,11 @@
 
   <dialog class="profile-editor slicer layer-viewer" id="layerViewer" aria-labelledby="layerViewerTitle">
     <h2 id="layerViewerTitle">Layers</h2>
-    <div class="layer-canvas"><canvas id="layerCanvas" role="img" aria-label="G-code layers"></canvas></div>
+    <div class="layer-canvas">
+      <canvas id="layerCanvas" role="img" aria-label="G-code layers"></canvas>
+      <canvas id="layerCanvas3d" role="img" aria-label="3D view of the print" hidden></canvas>
+    </div>
+    <p class="hint layer-hint" id="layerHint" hidden>Drag to rotate · pinch or scroll to zoom · double-click to reset</p>
     <p id="layerLabel" role="status"></p>
     <div class="layer-controls">
       <button class="secondary" type="button" id="layerDown" aria-label="Previous layer">−</button>
@@ -269,6 +273,7 @@
 <script src="/queue.js"></script>
 <script src="/auth.js"></script>
 <script src="/slice-options.js"></script>
+<script src="/model-view.js"></script>
 <script src="/slice-preview.js"></script>
 <script src="/ace-mapping.js"></script>
 <script src="/start-options.js"></script>

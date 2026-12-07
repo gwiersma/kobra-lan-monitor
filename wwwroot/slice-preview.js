@@ -154,9 +154,14 @@
   // current one when they fit in DRAW_BYTES, otherwise every n-th lower layer.
   const viewer = (() => {
     const CACHE_BYTES = 48 * 1024 * 1024;
-    const DRAW_BYTES = 24 * 1024 * 1024;
+    const DRAW_BYTES = 16 * 1024 * 1024;
     const dialog = field('layerViewer');
     const canvas = field('layerCanvas');
+    const canvas3d = field('layerCanvas3d');
+    // The rotatable 3D view (#78); null without WebGL, then the fixed isometric view is drawn instead.
+    let model3d = null;
+    try { model3d = window.modelView?.create(canvas3d, () => schedule()); } catch { model3d = null; }
+    let modelKey = '';
     const slider = field('layerSlider');
     const label = field('layerLabel');
     const topView = field('layerTopView');
@@ -248,10 +253,43 @@
       return `rgb(${channel(16)},${channel(8)},${channel(0)})`;
     }
 
+    // 3D: the loaded layers of the current view as one vertex list; rebuilt only when they change.
+    function draw3d(size, ratio) {
+      const current = Number(slider.value);
+      const need = wanted();
+      const loaded = need.filter(number => cache.has(number));
+      const key = `${jobId}:${loaded.join(',')}`;
+      if (key !== modelKey) {
+        let segments = 0;
+        for (const number of loaded) segments += cache.get(number).length / 4;
+        const vertices = new Float32Array(segments * 6);
+        let v = 0;
+        for (const number of loaded) {
+          const moves = cache.get(number), z = index.layers[number].z;
+          for (let m = 0; m < moves.length; m += 4) {
+            vertices[v++] = moves[m]; vertices[v++] = moves[m + 1]; vertices[v++] = z;
+            vertices[v++] = moves[m + 2]; vertices[v++] = moves[m + 3]; vertices[v++] = z;
+          }
+        }
+        model3d.setModel(vertices, index.bounds);
+        modelKey = key;
+      }
+      model3d.draw(size, ratio, colour, index.layers[current].z);
+      const missing = need.length - loaded.length;
+      label.textContent = `Layer ${current + 1} of ${index.layers.length} · ${index.layers[current].z.toFixed(2)} mm`
+        + (missing ? ' · loading…' : '');
+      if (missing) load();
+    }
+
     function draw() {
       frame = 0;
       const size = Math.min(canvas.parentElement.clientWidth, 640);
       const ratio = window.devicePixelRatio || 1;
+      const in3d = Boolean(model3d && index?.layers.length && !topView.checked);
+      canvas.hidden = in3d;
+      canvas3d.hidden = !in3d;
+      field('layerHint').hidden = !in3d;
+      if (in3d) { draw3d(size, ratio); return; }
       canvas.width = canvas.height = Math.round(size * ratio);
       canvas.style.width = canvas.style.height = `${size}px`;
       const context = canvas.getContext('2d');
@@ -312,6 +350,8 @@
       field('layerViewerTitle').textContent = name;
       const mine = ++session;
       jobId = id;
+      modelKey = '';
+      model3d?.reset();
       index = null;
       cache = new Map();
       cacheBytes = 0;
@@ -336,6 +376,8 @@
     }
     return { open };
   })();
+  // The queue list opens the viewer too (#78).
+  window.layerViewer = viewer;
 
   window.slicePreview = {
     // Preview cards for a finished slice job's queue jobs.

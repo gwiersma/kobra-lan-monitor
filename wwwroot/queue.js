@@ -114,6 +114,7 @@ function render(view) {
         ${j.status === 'Held' ? `<button class="release-btn" onclick="releaseJob('${id}')">Release</button>` : ''}
         ${isPending && hasFilaments(j) ? aceButton(j, id) : ''}
         ${isPending ? `<button class="release-btn" title="Start options" onclick="startOptions.open('${id}')">${j.startOptions ? 'Options ✓' : 'Options'}</button>` : ''}
+        <button class="release-btn" title="View in 3D" onclick="view3d('${id}')">3D</button>
         ${controls}${copies}
         ${isPending ? `<button class="remove-btn" title="Remove" aria-label="Remove ${esc(j.fileName)}" onclick="removeJob('${id}')">✕</button>` : ''}
       </div>
@@ -135,6 +136,7 @@ function render(view) {
       </div>
       <div class="job-controls">
         <button class="release-btn" onclick="requeueJob('${id}')">${j.status === 'Failed' ? 'Retry' : 'Print again'}</button>
+        <button class="release-btn" title="View in 3D" onclick="view3d('${id}')">3D</button>
         <button class="remove-btn" title="Delete" aria-label="Delete ${esc(j.fileName)}" onclick="removeJob('${id}', true)">✕</button>
       </div>
     </li>`;
@@ -183,8 +185,14 @@ function hasFilaments(j) {
 }
 
 // The G-code's own thumbnail, or one the server renders from the toolpath (#26); a placeholder if neither works.
+// The print in 3D (#78), in the layer viewer.
+function view3d(id) {
+  const job = lastView?.jobs.find(item => item.id === id);
+  if (job) window.layerViewer?.open(id, job.fileName, job.metadata?.filamentColours?.[0]);
+}
+
 function jobThumb(j) {
-  return `<img class="job-thumb" loading="lazy" alt="" src="/api/queue/${encodeURIComponent(j.id)}/thumbnail"
+  return `<img class="job-thumb" loading="lazy" alt="View ${esc(j.fileName)} in 3D" title="View in 3D" onclick="view3d('${esc(j.id)}')" src="/api/queue/${encodeURIComponent(j.id)}/thumbnail"
     onerror="this.replaceWith(Object.assign(document.createElement('div'), { className: 'job-thumb none', textContent: '▦' }))">`;
 }
 
