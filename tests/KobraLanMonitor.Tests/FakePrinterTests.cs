@@ -59,6 +59,7 @@ public class FakePrinterTests
         var upload = Assert.Single(run.Printer.Uploads);
         Assert.Equal("two.gcode", upload.FileName);
         Assert.Contains("filament_colour = #FF0000;#FFFFFF", Encoding.UTF8.GetString(upload.Content));
+        Assert.StartsWith("; THUMBNAIL_BLOCK_START\n; thumbnail begin 230x110 ", Encoding.UTF8.GetString(upload.Content));   // #56
         var data = start.GetProperty("data");
         Assert.Equal("two.gcode", data.GetProperty("filename").GetString());
         var mapping = data.GetProperty("ams_settings").GetProperty("ams_box_mapping").EnumerateArray()

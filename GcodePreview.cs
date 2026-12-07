@@ -23,7 +23,10 @@ public static class GcodePreview
     private static readonly (double X, double Y, double Z) Up = Cross(Toward, Right);
 
     /// <summary>A PNG of the print, or null when the G-code has no extrusion moves.</summary>
-    public static byte[]? Render(string path, IReadOnlyList<string>? colours = null)
+    public static byte[]? Render(string path, IReadOnlyList<string>? colours = null) => Render(path, colours, Size, Size);
+
+    /// <summary>A PNG of the given size (the printer's screen asks for e.g. 230x110, #56).</summary>
+    public static byte[]? Render(string path, IReadOnlyList<string>? colours, int width, int height)
     {
         // Pass 1: the screen bounds of everything that's drawn.
         double minX = double.MaxValue, maxX = double.MinValue, minY = double.MaxValue, maxY = double.MinValue;
@@ -42,14 +45,14 @@ public static class GcodePreview
         });
         if (count == 0) return null;
 
-        var scale = Math.Min((Size - 2 * Margin) / Math.Max(maxX - minX, 0.001), (Size - 2 * Margin) / Math.Max(maxY - minY, 0.001));
-        var offsetX = (Size - (maxX - minX) * scale) / 2 - minX * scale;
-        var offsetY = (Size - (maxY - minY) * scale) / 2 - minY * scale;
-        var height = Math.Max(maxZ - minZ, 0.001);
+        var scale = Math.Min((width - 2 * Margin) / Math.Max(maxX - minX, 0.001), (height - 2 * Margin) / Math.Max(maxY - minY, 0.001));
+        var offsetX = (width - (maxX - minX) * scale) / 2 - minX * scale;
+        var offsetY = (height - (maxY - minY) * scale) / 2 - minY * scale;
+        var zRange = Math.Max(maxZ - minZ, 0.001);
         var palette = colours?.Select(ParseColour).ToArray() ?? [];
         var fallback = palette.FirstOrDefault() ?? (0x5B, 0x9B, 0xFF);
-        var pixels = new byte[Size * Size * 4];
-        var depth = new float[Size * Size];
+        var pixels = new byte[width * height * 4];
+        var depth = new float[width * height];
         Array.Fill(depth, float.MinValue);
         // Thin lines leave gaps in small renders; a 2 px pen fills them.
         var pen = scale < 4 ? 2 : 1;
@@ -62,7 +65,7 @@ public static class GcodePreview
             double x1 = Dot(to, Right) * scale + offsetX, y1 = -Dot(to, Up) * scale + offsetY;
             double d0 = Dot(from, Toward), d1 = Dot(to, Toward);
             var steps = Math.Max(1, (int)Math.Ceiling(Math.Max(Math.Abs(x1 - x0), Math.Abs(y1 - y0))));
-            var shade = 0.45 + 0.55 * ((from.Z + to.Z) / 2 - minZ) / height;
+            var shade = 0.45 + 0.55 * ((from.Z + to.Z) / 2 - minZ) / zRange;
             // Lines running towards the viewer catch less light, which brings out the layer texture.
             var length = Math.Max(Math.Sqrt(Math.Pow(to.X - from.X, 2) + Math.Pow(to.Y - from.Y, 2)), 1e-9);
             shade *= 0.85 + 0.15 * Math.Abs((to.X - from.X) / length);
@@ -76,8 +79,8 @@ public static class GcodePreview
                 for (var dx = 0; dx < pen; dx++)
                 {
                     int x = px + dx, y = py + dy;
-                    if (x < 0 || y < 0 || x >= Size || y >= Size) continue;
-                    var index = y * Size + x;
+                    if (x < 0 || y < 0 || x >= width || y >= height) continue;
+                    var index = y * width + x;
                     if (d < depth[index]) continue;
                     depth[index] = d;
                     pixels[index * 4] = (byte)Math.Min(255, red * shade);
@@ -87,7 +90,7 @@ public static class GcodePreview
                 }
             }
         });
-        return EncodePng(pixels, Size, Size);
+        return EncodePng(pixels, width, height);
     }
 
     private readonly record struct Point(double X, double Y, double Z);
