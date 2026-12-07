@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 
@@ -41,9 +42,24 @@ public static class AuthSetup
 {
     public const string OidcScheme = "oidc";
 
+    internal static DirectoryInfo KeyDirectory()
+    {
+        var path = Path.Combine(AppSettings.DataDirectory, "keys");
+        var directory = Directory.CreateDirectory(path);
+        // The keys are stored unencrypted, like settings.json; keep them readable by the app only.
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return directory;
+    }
+
     public static void AddKobraAuth(this WebApplicationBuilder builder)
     {
         builder.Services.AddSingleton<AuthState>();
+        // The keys that sign login cookies live in the data directory, so a new container (an update)
+        // doesn't log everyone out (#53).
+        builder.Services.AddDataProtection()
+            .SetApplicationName("KobraLanMonitor")
+            .PersistKeysToFileSystem(KeyDirectory());
         builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
             .AddCookie(options =>
             {
