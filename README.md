@@ -487,7 +487,7 @@ Models can be up to 100 MB. Slice jobs run one at a time. The resulting G-code j
 - If the slicer is killed, reduce model complexity or raise its memory limit.
 - For a timeout on a multi-plate project, slice one plate at a time.
 
-**Licence.** The slicer image contains Anycubic Slicer Next, licensed under the GNU AGPL v3 (`/usr/LICENSE.txt` in the image). Anycubic publishes its source at [github.com/ANYCUBIC-3D/AnycubicSlicerNext](https://github.com/ANYCUBIC-3D/AnycubicSlicerNext).
+**Bundled version and source.** The default slicer build bundles Anycubic Slicer Next 2.0.0.7, licensed under the GNU AGPL v3 (`/usr/LICENSE.txt` in the image). The image records its installed Debian package version in `/etc/anycubic-slicer-version` and includes a source notice at `/usr/share/doc/kobra-slicer/NOTICE`. The [upstream source repository](https://github.com/ANYCUBIC-3D/AnycubicSlicerNext) publishes [tags](https://github.com/ANYCUBIC-3D/AnycubicSlicerNext/tags). We could not verify a corresponding tag or revision for the 2.0.0.7 binary. The MIT-licensed adapter and the [image build files](docker/slicer/) are in this repository.
 
 ## Known limitations
 

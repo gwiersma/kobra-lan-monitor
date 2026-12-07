@@ -13,6 +13,12 @@ FROM ubuntu:24.04
 ARG ANYCUBIC_REPO=https://cdn-platform-slicer.anycubicloud.com/prod
 ARG SLICER_VERSION=2.0.0.7
 
+LABEL org.opencontainers.image.source="https://github.com/gwiersma/kobra-lan-monitor" \
+      org.opencontainers.image.licenses="AGPL-3.0-only AND MIT" \
+      org.opencontainers.image.version="${SLICER_VERSION}" \
+      org.opencontainers.image.title="Kobra LAN Monitor slicer" \
+      org.opencontainers.image.description="Headless Anycubic Slicer Next for the Kobra LAN Monitor print queue (amd64)"
+
 ENV DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
 
 RUN set -eux; \
@@ -33,6 +39,8 @@ RUN set -eux; \
     useradd -m -u 1654 slicer
 
 WORKDIR /opt/kobra-slicer
+COPY LICENSE docker/slicer/NOTICE /usr/share/doc/kobra-slicer/
+RUN sed -i "s/@PACKAGE_VERSION@/$(cat /etc/anycubic-slicer-version)/" /usr/share/doc/kobra-slicer/NOTICE
 COPY tools/flatten_slicer_profiles.py docker/slicer/server.py docker/slicer/profile_updates.py ./
 RUN python3 flatten_slicer_profiles.py /usr/share/AnycubicSlicerNext/resources/profiles/Anycubic profiles \
     "Anycubic Kobra 3 Max 0.4 nozzle" \

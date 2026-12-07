@@ -101,10 +101,6 @@ jobs:
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
             type=edge,branch=master
             type=ref,event=pr
-          labels: |
-            org.opencontainers.image.title=Kobra LAN Monitor slicer
-            org.opencontainers.image.description=Headless Anycubic Slicer Next for the Kobra LAN Monitor print queue (amd64)
-            org.opencontainers.image.licenses=AGPL-3.0-only AND MIT
 
       - uses: docker/build-push-action@v6
         with:
@@ -113,6 +109,7 @@ jobs:
           platforms: linux/amd64
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          # Keep the Dockerfile's version label, which describes the bundled slicer package.
+          labels: org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=slicer
           cache-to: type=gha,scope=slicer,mode=max
