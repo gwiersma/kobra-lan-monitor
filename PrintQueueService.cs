@@ -14,7 +14,9 @@ public record QueueView(
     bool PrinterIdle,
     bool Paused,
     IReadOnlyList<QueueJob> Jobs,
-    PrintStartOptions? StartDefaults = null);
+    PrintStartOptions? StartDefaults = null,
+    // ACE warnings per waiting job (#58): wrong material, empty slot, too little filament left.
+    IReadOnlyDictionary<string, string[]>? AceWarnings = null);
 
 /// <summary>
 /// Runs the print queue against the active printer: every few seconds (and right after the user
@@ -68,11 +70,16 @@ public class PrintQueueService(
         lock (_lock)
         {
             var jobs = printer == null ? [] : Queue.JobsFor(printer.Id);
+            var boxes = printerState.AceBoxes;
+            var warnings = jobs.Where(job => job.IsPending)
+                .Select(job => (job.Id, Warnings: AceMapping.Warnings(job.Metadata, job.SlotMapping, boxes)))
+                .Where(item => item.Warnings.Length > 0)
+                .ToDictionary(item => item.Id, item => item.Warnings);
             return new QueueView(printer?.Id, printer?.Name,
                 printer != null && Queue.IsPlateClear(printer.Id),
                 obs.State, obs.Connected, PrinterStates.IsKnown(obs.State),
                 obs.Connected && PrinterStates.IsIdle(obs.State),
-                printer != null && Queue.IsPaused(printer.Id), jobs, printer?.StartOptions);
+                printer != null && Queue.IsPaused(printer.Id), jobs, printer?.StartOptions, warnings);
         }
     }
 
@@ -460,6 +467,9 @@ public class PrintQueueService(
         string? error = null;
         // Checked before uploading: the printer refuses a mapping to an empty or missing slot (#25).
         var (amsSettings, mappingError) = AceMapping.ForPrintStart(job.Metadata, job.SlotMapping, printerState.AceBoxes);
+
+        foreach (var warning in mappingError == null ? AceMapping.Warnings(job.Metadata, job.SlotMapping, printerState.AceBoxes) : [])
+            logger.LogWarning("Queue: starting {FileName} anyway: {Warning}", job.FileName, warning);
 
         if (mappingError != null) error = mappingError;
         else if (uploadUrl == null) error = "Printer upload is not available";

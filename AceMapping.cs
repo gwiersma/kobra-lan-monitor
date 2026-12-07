@@ -22,6 +22,9 @@ public record FilamentMapping(int Filament, string? Type, string? Colour, double
 /// </summary>
 public static class AceMapping
 {
+    /// <summary>The ACE reports what is left as a percentage; grams assume a standard 1 kg spool (#58).</summary>
+    public const int SpoolGrams = 1000;
+
     /// <summary>The filaments the G-code uses: those with usage above zero, or all of them without usage data.</summary>
     public static int[] UsedFilaments(GcodeMetadata? metadata)
     {
@@ -76,9 +79,33 @@ public static class AceMapping
             else if (slot == null) warning = $"ACE {assignment.Box + 1} slot {assignment.Slot + 1} isn't reported by the printer.";
             else if (!slot.Usable || string.IsNullOrWhiteSpace(slot.Type)) warning = $"ACE {assignment.Box + 1} slot {assignment.Slot + 1} is empty.";
             else if (!SameFamily(type, slot.Type)) warning = $"The G-code expects {type}, the slot holds {slot.Type}.";
+            else warning = LowFilament(assignment, slot, grams);
             result.Add(new FilamentMapping(filament, type, colour, grams, assignment, slot?.Type, slot?.ColorHex, warning));
         }
         return result;
+    }
+
+    /// <summary>
+    /// A warning when the slot's reported remainder (as grams of a 1 kg spool) is less than the
+    /// G-code needs. An estimate: the spool may be smaller or larger, so it warns but doesn't refuse.
+    /// </summary>
+    public static string? LowFilament(SlotAssignment assignment, FilamentSlot slot, double? grams)
+    {
+        if (slot.RemainingPercent is not int percent || grams is not double needed || needed <= 0) return null;
+        var left = percent * SpoolGrams / 100.0;
+        return left >= needed ? null
+            : $"ACE {assignment.Box + 1} slot {assignment.Slot + 1} has about {percent}% left (~{left:0} g on a 1 kg spool); this print needs {needed:0} g.";
+    }
+
+    /// <summary>
+    /// The warnings for a waiting job: the saved mapping, or the suggestion for multi-colour prints.
+    /// Single-colour prints without a saved mapping have none to check.
+    /// </summary>
+    public static string[] Warnings(GcodeMetadata? metadata, List<SlotAssignment>? saved, IReadOnlyList<AceBox> boxes)
+    {
+        var mapping = saved ?? (IsMultiColour(metadata) ? Suggest(metadata, boxes) : null);
+        if (mapping == null || boxes.Count == 0) return [];
+        return Describe(metadata, mapping, boxes).Select(item => item.Warning).OfType<string>().ToArray();
     }
 
     /// <summary>Checks a mapping someone chose: known filaments, each once, slots that exist.</summary>

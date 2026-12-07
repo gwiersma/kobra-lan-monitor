@@ -1,0 +1,60 @@
+using System.Text.Json;
+using KobraLanMonitor;
+using Xunit;
+
+namespace KobraLanMonitor.Tests;
+
+public class AceRemainingTests
+{
+    private static readonly GcodeMetadata Print = new()
+    {
+        FilamentTypes = ["PLA", "PETG"],
+        FilamentColours = ["#FF0000", "#FFFFFF"],
+        FilamentMmPerFilament = [40000, 5000],
+        FilamentGramsPerFilament = [120, 15],
+    };
+
+    [Fact]
+    public void Reads_remaining_filament_from_consumables_percent_or_a_percentage_weight()
+    {
+        using var report = JsonDocument.Parse("""
+            {"action":"getInfo","data":{"multi_color_box":[{"id":0,"slots":[
+              {"index":0,"type":"PLA","color":[255,0,0],"status":5,"consumables_percent":8,"weight":900},
+              {"index":1,"type":"PETG","color":[255,255,255],"status":5,"weight":60},
+              {"index":2,"type":"PLA","color":[0,0,0],"status":5,"weight":750},
+              {"index":3,"type":"PLA","color":[0,0,0],"status":5}
+            ]}]}}
+            """);
+        var state = new PrinterState();
+        state.ApplyMessage("multiColorBox", report.RootElement);
+
+        var slots = state.AceBoxes.Single().Slots!;
+        Assert.Equal([8, 60, null, null], slots.Select(slot => slot.RemainingPercent));
+    }
+
+    [Fact]
+    public void Warns_when_a_slot_has_less_left_than_the_print_needs()
+    {
+        AceBox[] boxes = [new(0, null, null, [new(0, "PLA", "#FF0000", 5, 8), new(1, "PETG", "#FFFFFF", 5, 60)], null, null, null, null)];
+
+        var warnings = AceMapping.Warnings(Print, null, boxes);
+
+        // 8% of a 1 kg spool is ~80 g, less than the 120 g filament 1 needs; 60% (~600 g) covers 15 g.
+        Assert.Equal(["ACE 1 slot 1 has about 8% left (~80 g on a 1 kg spool); this print needs 120 g."], warnings);
+        var (settings, error) = AceMapping.ForPrintStart(Print, null, boxes);
+        Assert.Null(error);   // a warning, not a refusal: the spool size is a guess
+        Assert.NotNull(settings);
+    }
+
+    [Fact]
+    public void No_warning_without_a_reported_remainder_or_for_unmapped_single_colour_prints()
+    {
+        AceBox[] boxes = [new(0, null, null, [new(0, "PLA", "#FF0000", 5), new(1, "PETG", "#FFFFFF", 5)], null, null, null, null)];
+        Assert.Empty(AceMapping.Warnings(Print, null, boxes));
+
+        var single = new GcodeMetadata { FilamentTypes = ["PLA"], FilamentGramsPerFilament = [500] };
+        AceBox[] low = [new(0, null, null, [new(0, "PLA", "#FF0000", 5, 1)], null, null, null, null)];
+        Assert.Empty(AceMapping.Warnings(single, null, low));
+        Assert.Single(AceMapping.Warnings(single, [new SlotAssignment(0, 0, 0)], low));
+    }
+}

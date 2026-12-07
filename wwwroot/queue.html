@@ -131,6 +131,7 @@
     background: transparent; border: 1px solid var(--accent); color: var(--accent); border-radius: 10px;
     min-height: 48px; padding: 0 12px; font-weight: 700; cursor: pointer; flex-shrink: 0;
   }
+  .release-btn.warn { border-color: var(--warn); color: var(--warn); }
   .slicer h2 { font-size: 1rem; margin: 0 0 6px; }
   .slicer p { color: var(--muted); font-size: 0.85rem; margin: 0 0 10px; }
   .slicer dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 0.88rem; margin: 0 0 12px; }
@@ -597,7 +598,7 @@ function render(view) {
       </div>
       <div class="job-controls">
         ${j.status === 'Held' ? `<button class="release-btn" onclick="releaseJob('${id}')">Release</button>` : ''}
-        ${isPending && hasFilaments(j) ? `<button class="release-btn" title="ACE slots" onclick="aceMapping.open('${id}')">${j.slotMapping ? 'Slots ✓' : 'Slots'}</button>` : ''}
+        ${isPending && hasFilaments(j) ? aceButton(j, id) : ''}
         ${isPending ? `<button class="release-btn" title="Start options" onclick="startOptions.open('${id}')">${j.startOptions ? 'Options ✓' : 'Options'}</button>` : ''}
         ${controls}${copies}
         ${isPending ? `<button class="remove-btn" title="Remove" aria-label="Remove ${esc(j.fileName)}" onclick="removeJob('${id}')">✕</button>` : ''}
@@ -651,6 +652,14 @@ function jobFacts(j) {
   const start = window.startOptions?.describe(j, startDefaults);
   if (start) parts.push('Start: ' + esc(start));
   return parts.length ? `<div class="job-facts">${parts.join(' · ')}</div>` : '';
+}
+
+// The ACE slots button; a warning (wrong material, empty slot, too little filament left) shows on it (#58).
+function aceButton(j, id) {
+  const warnings = lastView?.aceWarnings?.[j.id] || [];
+  const label = (j.slotMapping ? 'Slots ✓' : 'Slots') + (warnings.length ? ' ⚠' : '');
+  const title = warnings.length ? warnings.join('\n') : 'ACE slots';
+  return `<button class="release-btn${warnings.length ? ' warn' : ''}" title="${esc(title)}" onclick="aceMapping.open('${id}')">${esc(label)}</button>`;
 }
 
 // G-code that names its filaments can be mapped to ACE slots (#25).
