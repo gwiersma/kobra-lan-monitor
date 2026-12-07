@@ -22,6 +22,8 @@ jobs:
         with:
           dotnet-version: "10.0.x"
       - run: dotnet test tests/KobraLanMonitor.Tests
+      - name: Slicer profile tests (Python)
+        run: python3 -m unittest discover -s tests/python -v
 
   image:
     needs: test
