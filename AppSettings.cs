@@ -22,7 +22,9 @@ public record PrinterProfile(
     // simplest thing that actually matches "remember it" without extra per-source state.
     int CameraRotationDeg = 0,
     // Which Anycubic Slicer Next profiles the built-in slicer offers for this printer. Null until chosen.
-    SliceProfileSelection? SliceProfiles = null)
+    SliceProfileSelection? SliceProfiles = null,
+    // Default print-start options (#57) for jobs that don't set their own. Null: send none.
+    PrintStartOptions? StartOptions = null)
 {
     [JsonIgnore]
     public bool HasNetworkCamera => !string.IsNullOrWhiteSpace(NetworkCameraHost);

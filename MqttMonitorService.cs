@@ -94,7 +94,8 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
     /// real prints from the Monitor UI using this exact command.
     /// </summary>
     /// <summary>The print/start message; ams_settings only when there is a slot mapping.</summary>
-    internal static string PrintStartPayload(string fileName, string path, object? amsSettings, DateTimeOffset now, Guid id)
+    internal static string PrintStartPayload(string fileName, string path, object? amsSettings, DateTimeOffset now, Guid id,
+        IReadOnlyDictionary<string, int>? taskSettings = null)
     {
         var data = new Dictionary<string, object?>
         {
@@ -104,6 +105,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
             ["filetype"] = 1,
         };
         if (amsSettings != null) data["ams_settings"] = amsSettings;
+        if (taskSettings != null) data["task_settings"] = taskSettings;
         return JsonSerializer.Serialize(new
         {
             type = "print",
@@ -115,7 +117,9 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
     }
 
     /// <param name="amsSettings">The ACE slot mapping (AceMapping.ForPrintStart), or null to send none.</param>
-    public async Task<bool> SendPrintStartAsync(string fileName, string path, CancellationToken ct, object? amsSettings = null)
+    /// <param name="taskSettings">Print-start options (PrintStartOptions.ForPrintStart), or null to send none.</param>
+    public async Task<bool> SendPrintStartAsync(string fileName, string path, CancellationToken ct, object? amsSettings = null,
+        IReadOnlyDictionary<string, int>? taskSettings = null)
     {
         var client = _currentClient;
         var topic = _printCommandTopic;
@@ -127,11 +131,12 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
 
         var message = new MqttApplicationMessageBuilder()
             .WithTopic(topic)
-            .WithPayload(PrintStartPayload(fileName, path, amsSettings, DateTimeOffset.UtcNow, Guid.NewGuid()))
+            .WithPayload(PrintStartPayload(fileName, path, amsSettings, DateTimeOffset.UtcNow, Guid.NewGuid(), taskSettings))
             .Build();
 
-        logger.LogInformation("Starting print: {FileName}{Mapping}", fileName,
-            amsSettings == null ? "" : " with ACE mapping " + JsonSerializer.Serialize(amsSettings));
+        logger.LogInformation("Starting print: {FileName}{Mapping}{Options}", fileName,
+            amsSettings == null ? "" : " with ACE mapping " + JsonSerializer.Serialize(amsSettings),
+            taskSettings == null ? "" : " with task settings " + JsonSerializer.Serialize(taskSettings));
         await client.PublishAsync(message, ct);
         return true;
     }

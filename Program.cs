@@ -573,6 +573,26 @@ app.MapPut("/api/queue/{id}/mapping", (string id, SlotMappingRequest request, Pr
     return queue.SetSlotMapping(id, request.Assignments) ? Results.NoContent() : Results.Conflict(new { error = "The job changed. Try again." });
 });
 
+// Print-start options per queue job, and the active printer's defaults (#57).
+app.MapPut("/api/queue/{id}/start-options", (string id, PrintStartOptions? request, PrintQueueService queue) =>
+{
+    if (queue.Find(id) is not { } job) return Results.NotFound();
+    if (!job.IsPending) return Results.Conflict(new { error = "Only waiting or held jobs can change their start options." });
+    return queue.SetStartOptions(id, request) ? Results.NoContent() : Results.Conflict(new { error = "The job changed. Try again." });
+});
+
+app.MapPut("/api/printer/start-options", (PrintStartOptions? request) =>
+{
+    lock (appSettings)
+    {
+        var index = appSettings.Printers.FindIndex(p => p.Id == appSettings.ActivePrinterId);
+        if (index < 0) return Results.NotFound(new { error = "No active printer." });
+        appSettings.Printers[index] = appSettings.Printers[index] with { StartOptions = request is { IsEmpty: false } ? request : null };
+        appSettings.Save();
+    }
+    return Results.NoContent();
+});
+
 app.MapGet("/api/queue/{id}/gcode", (string id, PrintQueueService queue) =>
     queue.GcodePath(id) is { } path ? Results.File(path, "text/x-gcode", enableRangeProcessing: true) : Results.NotFound());
 

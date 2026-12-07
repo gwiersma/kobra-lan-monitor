@@ -13,7 +13,8 @@ public record QueueView(
     bool PrinterStateKnown,
     bool PrinterIdle,
     bool Paused,
-    IReadOnlyList<QueueJob> Jobs);
+    IReadOnlyList<QueueJob> Jobs,
+    PrintStartOptions? StartDefaults = null);
 
 /// <summary>
 /// Runs the print queue against the active printer: every few seconds (and right after the user
@@ -71,7 +72,7 @@ public class PrintQueueService(
                 printer != null && Queue.IsPlateClear(printer.Id),
                 obs.State, obs.Connected, PrinterStates.IsKnown(obs.State),
                 obs.Connected && PrinterStates.IsIdle(obs.State),
-                printer != null && Queue.IsPaused(printer.Id), jobs);
+                printer != null && Queue.IsPaused(printer.Id), jobs, printer?.StartOptions);
         }
     }
 
@@ -349,6 +350,14 @@ public class PrintQueueService(
         return true;
     });
 
+    /// <summary>Sets a waiting job's print-start options (#57); null or empty clears them.</summary>
+    public bool SetStartOptions(string jobId, PrintStartOptions? options) => Mutate(q =>
+    {
+        if (q.Find(jobId) is not { IsPending: true } job) return false;
+        job.StartOptions = options is { IsEmpty: false } ? options : null;
+        return true;
+    });
+
     public QueueJob? Find(string jobId)
     {
         lock (_lock) return Queue.Find(jobId);
@@ -464,7 +473,9 @@ public class PrintQueueService(
             await using var _ = stream;
             var upload = await PrinterFileUploader.UploadAsync(uploadUrl, job.FileName, stream, length, logger, ct);
             if (!upload.Ok) error = $"Upload failed: {upload.Error}";
-            else if (!await mqtt.SendPrintStartAsync(job.FileName, "/", ct, amsSettings)) error = "No live connection to send the start command";
+            else if (!await mqtt.SendPrintStartAsync(job.FileName, "/", ct, amsSettings,
+                         PrintStartOptions.ForPrintStart(job.StartOptions, appSettings.Printers.FirstOrDefault(p => p.Id == job.PrinterId)?.StartOptions)))
+                error = "No live connection to send the start command";
         }
 
         lock (_lock)
