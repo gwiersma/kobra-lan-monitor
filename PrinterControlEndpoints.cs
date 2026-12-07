@@ -191,6 +191,9 @@ internal static class PrinterControlEndpoints
                 : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         });
 
+        app.MapGet("/api/drying/presets", () => Results.Ok(DryingPresets.All.Select(p =>
+            new { p.Id, p.Name, p.TargetTemp, p.Hours })));
+
         app.MapPost("/api/drying", async (DryingRequest req, MqttMonitorService mqtt, PrinterState state, CancellationToken ct) =>
         {
             var targetTemp = req.TargetTemp ?? 50;
