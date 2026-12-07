@@ -1,141 +1,237 @@
 # Kobra LAN Monitor
 
-A self-hosted web dashboard for the Anycubic Kobra 3 (and likely other Kobra 3-generation printers), built by fully reverse-engineering Anycubic's local LAN protocol — no cloud account, no Anycubic app, no third-party relay. It talks directly to your printer over your own network.
+A self-hosted web app for Anycubic Kobra printers (Kobra 3 / S1 generation) with an ACE Pro. It talks to the printer directly over your own network, using the same local LAN protocol as Anycubic Slicer Next. No cloud account, no Anycubic app, no relay.
 
-Part of a small family of tools built out of real Kobra 3 Max ownership — see [Kobra 3 Max: The Long Way Round](https://github.com/A-to-PC/Kobra-3-Max-Journey) for the full story of why this exists.
-
-Live status, camera streaming, print control, ACE (multi-material) filament and drying control, and remote file/print management, all from a browser on any device on your LAN.
+- **Watch:** live status, temperatures, progress and the camera from any browser, phone included.
+- **Control:** pause, resume, stop, light, temperatures, fan, print speed and ACE drying.
+- **Queue:** a print queue like OctoPrint's. Send from your slicer, or slice in the app, and every print waits until you confirm the build plate is clear, with a camera check to help.
+- **ACE Pro:** slot colours and materials, remaining filament, humidity, drying presets per material, slot mapping per job, and filament sync to OrcaSlicer.
+- **Integrate:** Home Assistant over MQTT discovery, a REST API, and single sign-on (OIDC).
+- **Run it anywhere:** Docker (amd64 and arm64), Helm on Kubernetes, or Windows.
 
 ![Kobra LAN Monitor dashboard, live mid-print](docs/dashboard-screenshot.png)
 
-## Features
+**Contents:** [Quick start](#quick-start) · [Dashboard](#dashboard) · [ACE Pro](#ace-pro) · [Print queue](#print-queue) · [Printing from your slicer](#printing-from-your-slicer) · [Built-in slicer](#built-in-slicer) · [Home Assistant](#home-assistant-mqtt-discovery) · [REST API](#rest-api) · [Login options](#login-options) · [Installation](#installation) · [Advanced tab](#advanced-tab) · [Limitations](#known-limitations)
 
-**Every feature is now live-verified against a real printer — nothing left untested:**
-- Live status: state, progress, layer, ETA, nozzle/bed temps, fan, filament slots
-- Genuine continuous camera stream (MJPEG, low latency — no polling), with its own Start/Stop control — fully independent of Slicer Next. Optionally point it at a separate network (RTSP/IP) camera per printer instead of the printer's own onboard one — the onboard video pipeline has been observed dropping when more than one app has its camera panel open at once, so a dedicated camera sidesteps that entirely. Only shown once one's actually configured; otherwise the onboard camera works exactly as it always has.
-- Pause / Resume / Stop
-- File browser (local storage + USB): list, folder navigation, delete, preview thumbnails, upload from your PC, and start a print from any file
-- ACE units: filament colours, material types, active slots and adjustable drying settings per detected unit
-- Controls card — light on/off, nozzle/bed temperature, fan speed, print-speed-mode adjustment mid-print (each confirmed live: a commanded value shows up as the real target temp/speed on the printer itself, not just in the UI). Light brightness isn't included — confirmed via Slicer Next's own UI that this light hardware isn't dimmable, on/off is all it supports.
-- Auto/Light/Dark theme, shared across both tabs — follows your OS by default, or pick one explicitly via the toggle in the nav bar
-- Multiple printers — add, rename, and switch between as many Anycubic printers as you own from the nav bar. Only one is ever actively connected/monitored at a time; switching is a deliberate reconnect, not several MQTT sessions running at once
+## Supported printers
+
+| Printer | Status |
+|---|---|
+| Kobra S1 Max with ACE Pro (model 20029) | Used daily with this app: status, camera, queue, ACE, drying, plate check. |
+| Kobra 3 Max | Where the project started. The original protocol work was done on it. |
+| Kobra 3, Kobra S1 | Same protocol family, but not tested. |
+
+The printer must be reachable on your network in **LAN mode** (the connection Slicer Next uses). The app needs these ports on the printer: `18910` (handshake, control and uploads), `9883` (MQTT over TLS) and `18088` (camera).
+
+## Quick start
+
+With Docker:
+
+```sh
+docker run -d --name kobra-lan-monitor -p 8899:8899 -v kobra-data:/app/data ghcr.io/gwiersma/kobra-lan-monitor:latest
+```
+
+1. Open `http://<host>:8899`.
+2. Fill in the setup form: your printer's IP address, and a username and password for this app (not your Anycubic account).
+3. The dashboard connects and shows the printer. That's it.
+
+For the built-in slicer, Kubernetes, single sign-on and Windows, see [Installation](#installation).
+
+**How the connection works.** Every session does its own live handshake with your printer's IP to get printer-specific credentials, then connects over mutual-TLS MQTT, the same way the official apps do. Nothing in this repo embeds Anycubic's shared secrets.
+
+## Dashboard
+
+The **Home** tab shows everything about the active printer:
+
+- **Status:** state, progress, layer, time elapsed and remaining, the file and its thumbnail. The title shows the printer's own model (for example *Kobra S1 Max*).
+- **Print card buttons:** **Pause** turns into **Resume** while paused (it shows *Pausing…* / *Resuming…* in between), and **Stop** ends the print after a confirmation.
+- **Camera:** a live MJPEG stream with its own Start/Stop. You can use a separate network (RTSP) camera per printer instead of the onboard one, and rotate the picture by 90/180/270°. The onboard video sometimes drops when several apps have the camera open, which a separate camera avoids.
+- **Controls:** light on/off, nozzle and bed temperature, fan speed and print speed mode (Silent, Standard, Sport), also mid-print. The light can't be dimmed; the printer only supports on/off.
+- **Material (ACE):** see [ACE Pro](#ace-pro).
+- **Files:** the printer's own storage and USB: browse folders, preview thumbnails, upload from your computer, delete, and start a print from a file.
+- **Queue banner:** when the queue waits for the plate, a **Plate is clear** button appears on the dashboard too.
+- **Multiple printers:** add, rename and switch printers from the nav bar. One printer is connected at a time; switching reconnects.
+- **Theme:** Auto (follows your OS), Light or Dark.
+
+## ACE Pro
+
+### What you see
+
+Per ACE unit, on the dashboard's **Material (ACE)** card:
+- The four slots with **colour, material** and **remaining filament**, and which slot is feeding.
+- **Temperature and humidity** of the unit, for example *27 °C · 21% humidity*.
+- Spools **without RFID** show no remaining percentage instead of a misleading 0%: the printer doesn't know how much is left on them. Colour and material are whatever was set for the slot on the printer or in Slicer Next.
+
+### Drying
+
+Each unit has a drying form on the card. Choose a **Material** and the temperature and time fill in from the presets below, or pick *Custom* and set them yourself (35–55 °C, 1–24 h). Then press **Start drying**; the same button becomes **Stop drying**. The suggested material follows the loaded spools: when several materials are loaded, the most heat-sensitive one decides.
+
+| Preset | Temperature | Time |
+|---|---|---|
+| PLA | 45 °C | 6 h |
+| PETG / PET | 55 °C | 8 h |
+| TPU | 50 °C | 8 h |
+| ABS | 55 °C | 8 h |
+| ASA | 55 °C | 8 h |
+| PA (nylon) | 55 °C | 12 h |
+| PC | 55 °C | 12 h |
+| PVA / BVOH | 50 °C | 10 h |
+| HIPS | 55 °C | 8 h |
+
+The presets are also available as `GET /api/drying/presets`, and as **Drying preset** / **Start drying** in [Home Assistant](#home-assistant-mqtt-discovery).
+
+### Mapping filaments to slots
+
+For a queued job, **Slots** chooses which ACE slot feeds each filament of the G-code. The app suggests a mapping from the live ACE status: a loaded slot with the same material first, then the closest colour. It warns when a slot holds another material, is empty or isn't reported, and the mapping is sent along with the print start. See [Print queue](#print-queue) for the details.
+
+### Syncing the ACE to your slicer
+
+- **Anycubic Slicer Next** syncs with the printer itself, as usual. The app doesn't change that.
+- **OrcaSlicer 2.5+** can read the ACE slots from this app: see [OrcaSlicer: sync the ACE slots](#orcaslicer-sync-the-ace-slots).
 
 ## Print queue
 
-A third tab, **Queue**, holds a list of G-code jobs per printer, similar to OctoPrint's queue. Add `.gcode` files from your browser (phone included). The app stores them in its own data folder and uploads each one to the printer only when it's that job's turn.
+The **Queue** tab holds a list of print jobs per printer, like OctoPrint's queue. Jobs come from your browser (phone included), from your slicer, or from the built-in slicer. The app stores the G-code itself and only uploads a job to the printer when it's that job's turn.
 
-**A print never starts until you confirm the build plate is clear.** After every print, and after the app restarts, the queue waits until you press **Plate is clear**. Only then does the next job upload and start. A print you start from outside the queue (file browser, slicer) also counts: the queue waits until that print is done and you've confirmed the plate.
+### The plate rule
 
-The printer's state strings aren't documented. The queue only starts a job from a state it knows means "idle", and logs any state it doesn't recognise instead of guessing.
+**A print never starts until you confirm the build plate is clear.** After every print, and after the app restarts, the queue waits until you press **Plate is clear** (on the Queue tab, the dashboard banner, in Home Assistant or through the API). Only then does the next job upload and start. A print you start outside the queue (file browser, Slicer Next) counts too: the queue waits until it's done and you've confirmed the plate.
 
-Managing the queue:
-- **Order:** move waiting jobs up or down with the arrow buttons.
-- **Copies:** print a job several times with − / +. Every copy needs its own **Plate is clear** confirmation.
-- **Camera check of the plate:** when you confirm the plate is clear, the app takes a camera picture of the empty plate. After the next print it takes another one and compares the two. The picture and the result ("empty plate" or "still sees something") show next to **Plate is clear**, and confirming while the camera still sees something asks a second time. It only advises: under **Camera check…** you can set the plate area in the picture and the sensitivity, take a new picture of the empty plate, or let an empty plate confirm itself (off by default; a thin or transparent part can look empty). It uses whichever camera the live view uses and switches the printer's own camera off again afterwards unless someone is watching it.
-- **When something goes wrong:** if a print fails or is cancelled (or the upload/start fails), the job is marked failed and **the queue pauses**. Nothing else starts until you press **Resume queue**. **Retry** puts the failed job back at the front and keeps the copies that already printed.
-- **History:** failed jobs are visible by default. Enable **Show completed prints** to see successful jobs with their time and duration. **Print again** queues a job from history again. Deleting it from history also deletes its stored G-code.
-- **Pause:** you can pause the queue yourself at any time.
-- **ACE slots:** **Slots** chooses which ACE slot feeds each filament of a job. The app suggests one from the printer's live ACE status: a loaded slot with the same material, then the nearest colour. It warns when a slot holds a different material, is empty or isn't reported. The queue sends the mapping with the print start (`ams_settings`).
-  - Multi-colour G-code without a saved choice uses the suggestion.
-  - Single-colour G-code starts as before, without a mapping, unless you save one.
-  - A start is refused, with the job marked failed, when a mapped slot is empty or missing, because the printer would refuse it too.
-  - The message format comes from community captures (Rinkhals, Kobralink, kobracontrol) and isn't yet confirmed on a printer of our own. A spool holder next to an ACE (Kobra X) isn't supported.
+The printer's state names aren't documented. The queue only starts a job from a state it knows means "idle", and logs any state it doesn't recognise instead of guessing.
 
-### Printing from your slicer
+### Camera check of the plate
 
-The app speaks the small part of the OctoPrint API that slicers use for network upload, so you can send G-code straight from the slicer into the queue.
+The camera helps with the plate rule; it doesn't replace it.
 
-1. Open the **Queue** tab and press **Generate API key**. The key is shown once (and copied to your clipboard). Generate a new one if you lose it.
-2. In the slicer, open the printer's network connection settings and choose host type **Octo/Klipper** (called OctoPrint in some slicers):
-   - **OrcaSlicer:** the **Connection** button next to the printer selector (Wi-Fi icon) → Host type `Octo/Klipper`, Hostname `http://<host-ip>:8899` (or your HTTPS address), API Key: the key from step 1. Press **Test**.
+1. When you confirm the plate is clear, the app takes a camera picture of the empty plate. That's the reference.
+2. After the next print, once the printer is idle, it takes another picture and compares the plate area with the reference.
+3. Next to **Plate is clear** you see the picture and the result: *The camera sees an empty plate*, *The camera still sees something on the plate*, or *could not check*. **Check again** takes a new picture.
+4. If the camera still sees something, **Plate is clear** asks a second time before it continues.
+
+Under **Camera check…** you can:
+- turn the check off;
+- set the **plate area** in the picture (% from each edge), so the frame, cables or the toolhead don't count;
+- set the **sensitivity** (1–10). At the default 5 an object is reported when about 0.4% of the plate area changed. Raise it for small or flat parts, lower it if light changes cause false alarms;
+- take a new picture of the empty plate;
+- let an empty plate **continue automatically**. This is off by default: a thin or transparent part can look like an empty plate, so only turn it on once the check has been right for a while.
+
+On a Kobra S1 Max, a small black part on the textured plate showed up as 0.7–1.0% changed, and two pictures of an unchanged plate as 0%. The check uses the camera the live view uses (onboard or network camera, with its rotation) and switches the printer's own camera off again afterwards, unless someone is watching it.
+
+### Managing jobs
+
+- **Add:** **Add G-code to queue** takes `.gcode` and `.gcode.3mf` files (one job per plate).
+- **On hold:** jobs from a slicer's plain *Upload* or the built-in slicer wait on hold. **Release** puts them in line.
+- **Order:** move waiting jobs up or down with the arrows.
+- **Copies:** print a job several times with − / +. Every copy needs its own **Plate is clear**.
+- **Start options:** auto-leveling, resonance compensation, flow calibration and *dry filament in the ACE first*. Set defaults per printer, or per job; they're sent with the start command.
+- **Pause:** **Pause queue** stops new jobs from starting; a running print continues. **Clear queue** removes every waiting and held job of the active printer after a confirmation.
+- **When something goes wrong:** if a print fails or is cancelled, or the upload or start fails, the job is marked failed and **the queue pauses**. Nothing else starts until you press **Resume queue**. **Retry** puts the failed job back at the front and keeps the copies that already printed.
+- **History:** failed jobs are shown by default; **Show completed prints** adds the successful ones with their time and duration. **Print again** queues one again. Deleting a job from history also deletes its stored G-code.
+
+### ACE slots per job
+
+**Slots** chooses which ACE slot feeds each filament of a job:
+- The app suggests a slot from the live ACE status: a loaded slot with the same material first, then the closest colour.
+- It warns when a slot holds another material, is empty, or isn't reported.
+- Multi-colour G-code without a saved choice uses the suggestion. Single-colour G-code starts without a mapping, unless you save one.
+- A start is refused, and the job marked failed, when a mapped slot is empty or missing, because the printer would refuse it too.
+- The mapping is sent with the print start (`ams_settings`). The message format comes from community captures (Rinkhals, Kobralink, kobracontrol). A spool holder next to an ACE (Kobra X) isn't supported.
+
+## Printing from your slicer
+
+The app speaks the small part of the OctoPrint API that slicers use for network upload, and (for OrcaSlicer) the part of Moonraker's API that syncs filament. Both use the same **slicer API key**.
+
+**Get a key:** on the **Queue** tab, press **Generate API key**. It's shown once and copied to your clipboard; generate a new one if you lose it. The key can only upload and put jobs in line. It can't control the printer, and it works the same in every login mode.
+
+### Which slicer, which route
+
+| Slicer | Upload to the queue | ACE filament sync |
+|---|---|---|
+| OrcaSlicer 2.5+ | Moonraker (below) or Octo/Klipper | Yes, through Moonraker |
+| OrcaSlicer (older), PrusaSlicer, Cura | Octo/Klipper / OctoPrint | No |
+| Anycubic Slicer Next | No network upload to this app: export the G-code and add it on the Queue tab | Its own sync with the printer |
+| Any (STL/STEP/3MF) | The [built-in slicer](#built-in-slicer) on the Queue tab | Slot mapping per job |
+
+### OctoPrint upload (OrcaSlicer, PrusaSlicer, Cura)
+
+1. Open the printer's network connection settings and choose host type **Octo/Klipper** (called OctoPrint in some slicers):
+   - **OrcaSlicer:** the **Connection** button next to the printer selector (Wi-Fi icon) → Host type `Octo/Klipper`, Hostname `http://<host>:8899` (or your HTTPS address), API Key: your key. Press **Test**.
    - **PrusaSlicer:** Printer settings → Physical printer → Host type `OctoPrint`, same address and key.
-   - **Cura:** the OctoPrint Connection plugin, using the same address and key.
-   - **Anycubic Slicer Next** has no way to add an OctoPrint connection: version 2.0.0.7 still contains the code, but the Connection button isn't there for Anycubic printers. Use **Export G-code / plate sliced file** instead and drop the file into the **Queue** tab, or upload the model to the [built-in slicer](#built-in-slicer).
-3. After slicing:
-   - **Upload** puts the job in the queue **on hold**. It never starts by itself; tap **Release** in the Queue tab when you want it in line.
-   - **Upload and Print** puts it in line straight away. It still only starts once the printer is idle and you've confirmed the plate is clear.
+   - **Cura:** the OctoPrint Connection plugin, same address and key.
+2. After slicing:
+   - **Upload** puts the job in the queue **on hold**. Tap **Release** on the Queue tab when you want it in line.
+   - **Upload and Print** puts it in line straight away. It still waits for an idle printer and a clear plate.
 
-The endpoint accepts `.gcode` and `.gcode.3mf`. To upload from a script, use the same API key.
+**Anycubic Slicer Next** can't add an OctoPrint connection: version 2.0.0.7 still contains the code, but the Connection button isn't shown for Anycubic printers. Use **Export G-code / plate sliced file** and add the file on the Queue tab, or upload the model to the built-in slicer.
+
+From a script:
 
 ```
-curl -H "X-Api-Key: <key>" -F file=@model.gcode -F print=true http://<host-ip>:8899/api/files/local
+curl -H "X-Api-Key: <key>" -F file=@model.gcode -F print=true http://<host>:8899/api/files/local
 ```
 
-The API key only works for the slicer endpoints (`/api/version`, `/api/files/local` and the Moonraker subset below). It can upload and put a job in line, nothing else.
+### OrcaSlicer: sync the ACE slots
 
-#### OrcaSlicer: sync the ACE slots
+OrcaSlicer 2.5 and later can connect to a **Moonraker** printer and read its filament slots. The app answers as one, so OrcaSlicer fills its filament list from the ACE, the way Slicer Next does, and sends prints to the queue.
 
-OrcaSlicer 2.5 and later can also connect as a **Moonraker** printer. Then it reads the ACE slots (material and colour) from the app, the same way Slicer Next syncs them, and uploads to the queue.
+1. In OrcaSlicer, switch to **Advanced** mode, open the printer settings and set **Printer Agent** to `Moonraker`.
+2. Connect the printer: the app's address (for example `kobra.example.com` on port 443 with HTTPS, or `http://<host>:8899`) and your slicer API key in the API key / password field.
+3. On the **Prepare** tab, use the filament **Sync** button. Each ACE slot becomes a filament with its material and colour; a slot that isn't ready comes through empty. Slots are numbered across units: unit 1 is slots 1–4, unit 2 is 5–8.
+4. **Send** puts the job on hold in the queue; **Print** puts it in line. Both wait for a clear plate.
 
-1. In OrcaSlicer, switch to Advanced mode, open the printer settings and set **Printer Agent** to `Moonraker`.
-2. Connect the printer with the app's address (e.g. `kobra.example.com`, port 443 with SSL, or the IP with port 8899) and the API key from the Queue tab as the password/API key.
-3. Use OrcaSlicer's filament **Sync** to fill its slots from the ACE.
-4. **Send** puts the job on hold in the queue; **Print** puts it in line. Both wait for a clear plate as usual.
+To check the app side without OrcaSlicer:
 
-The app answers only what OrcaSlicer needs for this: `/server/info`, `/printer/objects/query`, the `lane_data` database namespace (one lane per ACE slot, tool number = unit × 4 + slot), `/server/files/upload` and the print-start command (`SDCARD_PRINT_FILE`). Other G-code, such as pause or cancel, is refused. There is no websocket, so OrcaSlicer's live status panel stays empty.
-
-**Clear queue** (next to *Pause queue*) removes every waiting job of the active printer in one go, including jobs on hold, after a confirmation. A print that is already uploading or running continues, and history and other printers stay untouched.
-
-## Login options
-
-You choose during setup, and can change it later under **Advanced → Login & security**:
-
-| Mode | What it does |
-|---|---|
-| `local` (default) | A login form with the username and password from setup. Sessions last 30 days, renewed on use. |
-| `basic` | HTTP Basic auth with the same username and password: the browser asks, and `curl -u user:pass` works. There's no logout; close the browser instead. |
-| `oidc` | Single sign-on through your identity provider (Authentik, Keycloak, Authelia, Zitadel, Google…), using Authorization Code + PKCE. Optionally only for one group or claim. Logging out also ends the session at the provider. |
-| `none` | No login. Only for a trusted network, or behind a reverse proxy that does its own login (Authelia, oauth2-proxy…). Every page shows a warning. |
-
-The slicer key and the Home Assistant API token work the same in every mode. Machine access never goes through the browser login, and `none` doesn't open it up.
-
-**Environment variables** override what's saved in the app, field by field (useful for Docker/Helm and secrets):
-
-| Variable | Example |
-|---|---|
-| `Auth__Mode` | `local`, `basic`, `oidc`, `none` |
-| `Auth__PublicUrl` | `https://kobra.example.com` (external URL behind a reverse proxy; used for the OIDC redirect URI) |
-| `Auth__Oidc__Authority` | `https://auth.example.com/application/o/kobra/` |
-| `Auth__Oidc__ClientId` / `Auth__Oidc__ClientSecret` | from your provider |
-| `Auth__Oidc__Scopes` | `openid profile email groups` (default `openid profile email`) |
-| `Auth__Oidc__RequiredClaim` | `groups=kobra`: others get a "no access" page |
-| `Auth__Oidc__DisplayName` | `Authentik`, which shows as "Log in with Authentik" |
-| `Auth__Oidc__AllowLocalLogin` | `false` hides the username/password form once SSO works |
-| `Auth__Oidc__SessionHours` | `12` (default): after this, log in through the provider again |
-| `Auth__ForceLocal` | `true`: **recovery** when SSO is broken; forces the local login form |
-
-**Locked out?** If single sign-on is broken and the local form is off, start the app once with `Auth__ForceLocal=true` (or `Auth__Mode=none`), fix the settings, and remove the variable again.
-
-**Setting up the provider.** Register a confidential client with this redirect URI:
-`https://<your kobra address>/signin-oidc`. For logout, add the post-logout redirect URI `https://<your kobra address>/signout-callback-oidc`.
-
-- **Authentik:** create an OAuth2/OpenID provider (confidential, the redirect URI above) and an application. The issuer is `https://authentik.example.com/application/o/<application-slug>/`. Group names arrive in the `groups` claim, so `Auth__Oidc__RequiredClaim=groups=kobra` limits access to the `kobra` group.
-- **Keycloak:** create an OpenID Connect client with client authentication on, the redirect URI above as *Valid redirect URI*, and `/signout-callback-oidc` as *Valid post logout redirect URI*. The issuer is `https://keycloak.example.com/realms/<realm>`. For groups, add a *Group Membership* mapper (token claim name `groups`, full group path off).
-
-```yaml
-# docker-compose.yml
-    environment:
-      Auth__Mode: oidc
-      Auth__PublicUrl: https://kobra.example.com
-      Auth__Oidc__Authority: https://keycloak.example.com/realms/home
-      Auth__Oidc__ClientId: kobra
-      Auth__Oidc__ClientSecret: ${KOBRA_OIDC_SECRET}
-      Auth__Oidc__RequiredClaim: groups=kobra
+```
+curl -H "X-Api-Key: <key>" "http://<host>:8899/server/database/item?namespace=lane_data"
 ```
 
-```yaml
-# Helm values
-auth:
-  mode: oidc
-  publicUrl: https://kobra.example.com
-  oidc:
-    authority: https://keycloak.example.com/realms/home
-    clientId: kobra
-    existingSecret: kobra-oidc        # kubectl create secret generic kobra-oidc --from-literal=client-secret=…
-    requiredClaim: groups=kobra
-```
+This should list one lane per ACE slot. The app only answers what OrcaSlicer needs: `/server/info`, `/printer/objects/query`, the `lane_data` namespace, `/server/files/upload` and the print-start command `SDCARD_PRINT_FILE`. Other G-code such as pause or cancel is refused, and there's no websocket, so OrcaSlicer's live status panel stays empty. The field names above come from OrcaSlicer's source; if your version words them differently, look for the printer agent / Moonraker setting.
 
-Behind a reverse proxy, either set `Auth__PublicUrl`, or let the proxy's `X-Forwarded-*` headers through with `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` (only when the app is reachable through the proxy alone).
+## Built-in slicer
+
+The optional slicer runs the official [Anycubic Slicer Next](https://www.anycubic.com/pages/anycubic-slicer-next) Linux package headless, so you can slice STL, STEP and 3MF files straight into the print queue. To deploy it, see [Docker](#with-the-built-in-slicer-amd64-only) or [Kubernetes](#kubernetes-helm).
+
+**When the slicer is on.** The app setting `Slicer__Enabled` decides:
+
+| Value | Slicer function |
+| --- | --- |
+| `auto` (default) | On when the app runs on amd64, off otherwise. |
+| `true` | Always on. Use this when the slicer runs on another amd64 machine or node. The Helm chart sets this. |
+| `false` | Always off. |
+
+The slicer must also be reachable on `Slicer__Url`. Without a reachable slicer, **Queue** hides the slice controls.
+
+**Choosing profiles.** The first time **Queue** finds the sidecar, it asks which Anycubic Slicer Next profiles this printer uses:
+- the printer model, suggested from the printer's name;
+- one or more nozzles;
+- the process profiles (layer heights), with the *Standard* ones ticked by default;
+- the filament profiles, with Anycubic's own filaments for that nozzle ticked by default.
+
+Only profiles Slicer Next lists as selectable and that suit the chosen nozzles are offered. You can choose **Set up later**, and change the choice at any time with **Choose profiles**. Each printer keeps its own choice.
+
+**Slicing.** Use **Choose model** on **Queue**:
+- **STL or STEP** (`.step`/`.stp`) slices with the printer, process and filament profile you pick from your selection. The app remembers the last combination per printer. Without a selection, a fixed default is used (Kobra 3 Max, 0.4 mm nozzle, 0.20 mm Standard, Anycubic PLA), so choose your profiles first. STEP models are meshed with Gmsh first.
+- **A 3MF project** slices with its own saved settings. Choose one plate or **All plates**: every plate becomes its own queue job. When the app knows the active printer's model, a project for another model asks for confirmation first. Mesh-only 3MF files must be saved as a project or exported to STL. Projects with post-processing scripts are refused.
+- **A sliced `.gcode.3mf`** goes straight into the queue, one job per plate. That also works without the slicer, via **Add G-code to queue** or the OctoPrint-compatible `/api/files/local`.
+
+Models can be up to 100 MB. Slice jobs run one at a time. The resulting G-code joins the selected printer's queue **on hold**. The slice card then shows a preview: a thumbnail, the estimated time, the layer count and the filament used per filament (length and weight). **Add to queue** releases it, after which it follows the **Plate is clear** rule. **Discard** removes it, and **Layers** opens a layer viewer in the browser (isometric or top view, works on a phone). If the sidecar's profile bundle no longer has a profile you selected, **Queue** says so.
+
+**Thumbnails.** Slicer Next's command line can't render thumbnails (no OpenGL), so for G-code without an embedded thumbnail the app renders one from the toolpath. It uses each tool's filament colour when the G-code provides it. This also applies to G-code uploaded from other slicers.
+
+**Importing profiles.** In **Choose profiles → Imported profiles**, **Import profiles** takes process or filament profiles exported from Anycubic Slicer Next: a single `.json` file, or a `.zip` such as a preset bundle. A profile must be based on an Anycubic process or filament profile in the sidecar's bundle. The sidecar checks it, and refuses unknown base profiles, printer profiles, post-processing scripts, settings of the wrong type and profiles that suit none of the printers. Settings Slicer Next doesn't know are ignored and listed. Imported profiles appear in the profile lists marked *imported*. They are kept in `/app/data/slicer-imports` as exported, so they survive app and sidecar updates, and are applied on top of the current version of their base profile each time you slice. **Delete** removes one; printers then stop offering it.
+
+**Slice options.** **Options** changes the most-used settings on top of the chosen profile for STL and STEP: layer height, walls, top and bottom layers, infill density and pattern, supports (on/off, normal or tree, build plate only), brim type and width, auto-arrange and auto-orient. Empty fields keep the profile's value, which is shown greyed out. **Save preset** stores the current options under a name, shared by all printers (in `settings.json`). 3MF projects keep their own settings, so options don't apply to them.
+
+**Custom profiles.** **Edit profile** saves changed JSON settings under your own name, in `/app/data/slicer-profiles`. A custom profile replaces the chosen profiles for STL and STEP, and the project settings for a 3MF.
+
+**Updates.** At startup and every 24 hours the slicer checks Anycubic's APT index. **Queue** shows when a newer profile bundle is available. It arrives with a newer slicer image, or when you rebuild it.
+
+**Troubleshooting.**
+- If the slice controls are missing, check `Slicer__Enabled` and the slicer's logs.
+- If the slicer is killed, reduce model complexity or raise its memory limit.
+- For a timeout on a multi-plate project, slice one plate at a time.
+
+**Bundled version and source.** The default slicer build bundles Anycubic Slicer Next 2.0.0.7, licensed under the GNU AGPL v3 (`/usr/LICENSE.txt` in the image). The image records its installed Debian package version in `/etc/anycubic-slicer-version` and includes a source notice at `/usr/share/doc/kobra-slicer/NOTICE`. The [upstream source repository](https://github.com/ANYCUBIC-3D/AnycubicSlicerNext) publishes [tags](https://github.com/ANYCUBIC-3D/AnycubicSlicerNext/tags). We could not verify a corresponding tag or revision for the 2.0.0.7 binary. The MIT-licensed adapter and the [image build files](docker/slicer/) are in this repository.
 
 ## Home Assistant (MQTT Discovery)
 
@@ -151,7 +247,7 @@ Entities, per printer profile (only the active printer gets live updates):
 |---|---|
 | Sensors | Status, Progress, Current layer, Total layers, Time remaining, Time elapsed, File, Nozzle temperature/target, Bed temperature/target, Fan speed, Queue waiting, Next in queue |
 | Binary sensors | Printer connected, Printing, Queue paused, Plate clear, Plate needs clearing |
-| Buttons | Pause print, Resume print, Stop print (same as EMERGENCY STOP), Plate is clear |
+| Buttons | Pause print, Resume print, Stop print (same as Stop on the dashboard), Plate is clear |
 | Switch | Light |
 | Select | Print speed (Silent, Standard, Sport) |
 | ACE (first unit) | Temperature, Humidity, Active slot, Slot 1–4 (material; colour, remaining % and ready as attributes), Run-out refill, Drying, Drying temperature/remaining, Drying preset, Start/Stop drying |
@@ -197,16 +293,16 @@ automation:
 
 (Entity IDs follow your printer's name; `printer_1` is the default name.)
 
-## Home Assistant / REST API
+## REST API
 
-If you'd rather not use MQTT, or for scripts: generate an API token on the **Queue** page (card "Home Assistant / API"). The token is separate from the slicer key: the slicer key can only upload, this one can control the printer. Every call needs `Authorization: Bearer <token>` (or `X-Api-Key: <token>`).
+For scripts, or Home Assistant without MQTT: generate an API token on the **Queue** page (card "Home Assistant / API"). The token is separate from the slicer key: the slicer key can only upload, this one can control the printer. Every call needs `Authorization: Bearer <token>` (or `X-Api-Key: <token>`).
 
 | Method | Path | What it does |
 |---|---|---|
 | GET | `/api/v1/status` | Printer and queue status (see below) |
 | POST | `/api/v1/print/pause` | Pause the current print |
 | POST | `/api/v1/print/resume` | Resume it |
-| POST | `/api/v1/print/stop` | Stop the print (same as EMERGENCY STOP: the printer needs a reset afterwards) |
+| POST | `/api/v1/print/stop` | Stop the print (same as Stop on the dashboard) |
 | POST | `/api/v1/light` | `{"on": true}` |
 | POST | `/api/v1/temperature` | `{"nozzle": 210, "bed": 60}`, either or both (nozzle 0–300, bed 0–120) |
 | POST | `/api/v1/queue/plate-cleared` | Confirm the plate is empty, so the next queued job starts |
@@ -217,7 +313,7 @@ Commands answer `200 {"ok":true}`; `503` means there's no live connection to the
 
 ```json
 {
-  "connected": true, "printer": "Kobra 3 Max", "state": "printing", "printing": true,
+  "connected": true, "printer": "Kobra S1 Max", "state": "printing", "printing": true,
   "progress": 42, "layer": 40, "totalLayers": 100, "remainingSeconds": 1210, "elapsedSeconds": 890,
   "fileName": "cube.gcode", "nozzleTemp": 210, "nozzleTarget": 210, "bedTemp": 60, "bedTarget": 60,
   "fanPercent": 100, "lightOn": true,
@@ -292,78 +388,70 @@ camera:
     mjpeg_url: !secret kobra_stream
 ```
 
-## Advanced tab
+## Login options
 
-A second tab (next to Home) for secondary/occasional-use features the main dashboard deliberately stays clear of, split honestly into two sections rather than presenting everything as equally trustworthy:
+You choose during setup, and can change it later under **Advanced → Login & security**:
 
-- **Confirmed Working** — firmware update checking, live toolhead position, and time-lapse video browsing. Live-verified against real hardware, not just found in the firmware.
-- **Unconfirmed — kept as breadcrumbs** — disabling steppers and ACE Pro filament feed/unwind. These are real commands (found as literal strings in the printer's own firmware, not guessed, aside from `unwindFilament` which is a best-effort guess) that send cleanly with no error, but real testing found no confirmed physical effect on the printer yet — the exact payload or precondition they need hasn't been found. Kept in the UI rather than deleted, since a real command name is still a real lead for whoever finds the rest.
+| Mode | What it does |
+|---|---|
+| `local` (default) | A login form with the username and password from setup. Sessions last 30 days, renewed on use. |
+| `basic` | HTTP Basic auth with the same username and password: the browser asks, and `curl -u user:pass` works. There's no logout; close the browser instead. |
+| `oidc` | Single sign-on through your identity provider (Authentik, Keycloak, Authelia, Zitadel, Google…), using Authorization Code + PKCE. Optionally only for one group or claim. Logging out also ends the session at the provider. |
+| `none` | No login. Only for a trusted network, or behind a reverse proxy that does its own login (Authelia, oauth2-proxy…). Every page shows a warning. |
 
-Every feature carries its actual confidence badge (live-verified / wire-confirmed / guess), explained in a legend at the top of the page.
+The slicer key and the Home Assistant API token work the same in every mode. Machine access never goes through the browser login, and `none` doesn't open it up.
 
-Firmware updates are two genuinely different checks, kept side by side:
-- **K3M version check** — live-verified, works with no cloud account at all. Compares your printer's own reported version against a public, checksummed firmware mirror ([jbatonnet/Rinkhals.Firmwares](https://github.com/jbatonnet/Rinkhals.Firmwares)) and links straight to the matching download plus a USB-install how-to.
-- **Cloud OTA status** — passive-only by design, and the one place in this app that still depends on the printer's own cloud connection (off in LAN mode, this app's whole reason to exist). There's no command that can force a check; it only shows whatever the printer's own cloud connection last reported in passing — currently the sole source for the ACE Pro's own firmware version, since that isn't in any LAN report.
+**Environment variables** override what's saved in the app, field by field (useful for Docker/Helm and secrets):
 
-If a date shows up blank next to a file, that's deliberate — the printer sometimes reports a bogus tiny counter instead of a real timestamp for files tied to a print task, and the UI hides it rather than show something wrong.
+| Variable | Example |
+|---|---|
+| `Auth__Mode` | `local`, `basic`, `oidc`, `none` |
+| `Auth__PublicUrl` | `https://kobra.example.com` (external URL behind a reverse proxy; used for the OIDC redirect URI) |
+| `Auth__Oidc__Authority` | `https://auth.example.com/application/o/kobra/` |
+| `Auth__Oidc__ClientId` / `Auth__Oidc__ClientSecret` | from your provider |
+| `Auth__Oidc__Scopes` | `openid profile email groups` (default `openid profile email`) |
+| `Auth__Oidc__RequiredClaim` | `groups=kobra`: others get a "no access" page |
+| `Auth__Oidc__DisplayName` | `Authentik`, which shows as "Log in with Authentik" |
+| `Auth__Oidc__AllowLocalLogin` | `false` hides the username/password form once SSO works |
+| `Auth__Oidc__SessionHours` | `12` (default): after this, log in through the provider again |
+| `Auth__ForceLocal` | `true`: **recovery** when SSO is broken; forces the local login form |
 
-## Installation (Windows)
+**Locked out?** If single sign-on is broken and the local form is off, start the app once with `Auth__ForceLocal=true` (or `Auth__Mode=none`), fix the settings, and remove the variable again.
 
-Grab the installer from the [latest release](https://github.com/A-to-PC/kobra-lan-monitor/releases/latest) — a self-contained one-click `.exe`, bundled ffmpeg included, no .NET SDK required. It adds a Windows Firewall exception automatically (needs one UAC prompt for that) and creates three Start Menu/Desktop shortcuts: **Start**, **Stop**, and **Open** (reopens the dashboard in your browser without restarting anything). First run walks you through the one-time setup form described in step 5 below.
+**Setting up the provider.** Register a confidential client with this redirect URI:
+`https://<your kobra address>/signin-oidc`. For logout, add the post-logout redirect URI `https://<your kobra address>/signout-callback-oidc`.
 
-Prefer to build from source instead (or need it on another OS)? See **Setup (build from source)** below.
+- **Authentik:** create an OAuth2/OpenID provider (confidential, the redirect URI above) and an application. The issuer is `https://authentik.example.com/application/o/<application-slug>/`. Group names arrive in the `groups` claim, so `Auth__Oidc__RequiredClaim=groups=kobra` limits access to the `kobra` group.
+- **Keycloak:** create an OpenID Connect client with client authentication on, the redirect URI above as *Valid redirect URI*, and `/signout-callback-oidc` as *Valid post logout redirect URI*. The issuer is `https://keycloak.example.com/realms/<realm>`. For groups, add a *Group Membership* mapper (token claim name `groups`, full group path off).
 
-## Why this exists
-
-Anycubic's own apps (Slicer Next, the Anycubic Cloud app) require a cloud account and don't expose everything the printer's own LAN protocol actually supports. This project talks to the printer the same way those official apps do — a local HTTP handshake to discover per-session MQTT credentials, then mutual-TLS MQTT directly to the printer — just without the cloud account requirement.
-
-Credentials are never hardcoded. Every session performs its own live handshake against your printer's IP to obtain fresh, printer-specific credentials. Nothing here embeds Anycubic's shared fleet secrets.
-
-## Requirements
-
-Using the installer above? Only the last two items apply — it bundles its own runtime and ffmpeg. Building from source needs all four:
-
-- .NET 10 SDK
-- `ffmpeg.exe` (Windows build) placed in the project root — not bundled in this repo (keeps the repo small; this is a third-party binary). Grab a static Windows build from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) and drop `ffmpeg.exe` next to `KobraLanMonitor.csproj`.
-- Your printer must be on the same LAN, with LAN mode reachable (this is the same connection Slicer Next itself uses).
-- A camera — a generic USB webcam works fine on stock firmware, no hacking required, despite what Anycubic's documentation implies about needing their own module.
-  - Confirmed working cleanly: **Microsoft LifeCam HD-3000** (720p).
-  - Confirmed detected and streaming, but with a "doubled frame" artifact (part of the image is a stale previous frame): **Razer Kiyo** (defaults to 1080p). Reproduced identically in Anycubic's own Slicer Next, so it's the printer's own onboard video pipeline, not something this app or its client can fix.
-  - Working theory (two data points, not proven): Anycubic's own official camera accessory is 720p, matching the HD-3000 that works cleanly — the printer's video pipeline may simply be tuned for that resolution and mishandle higher ones like the Kiyo's default 1080p. **A 720p USB webcam is the safer bet** until this gets more data points.
-
-## Setup (build from source)
-
-**1. Get the code onto a permanent location** — this isn't something to run from a Downloads or temp folder, since it's meant to keep running long-term in the background.
-
-- With git: `git clone https://github.com/A-to-PC/kobra-lan-monitor.git C:\Apps\KobraLanMonitor`
-- Without git: on this page, click **Code → Download ZIP**, then extract it to a permanent folder, e.g. `C:\Apps\KobraLanMonitor`
-
-**2. Add ffmpeg.** Download a static Windows build from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) (the "release essentials" zip is fine), and copy `ffmpeg.exe` out of its `bin` folder into the project folder from step 1 — the same folder that has `KobraLanMonitor.csproj` in it.
-
-**3. Build a runnable copy.** From that same folder:
-
-```
-dotnet publish -c Release -o publish
+```yaml
+# docker-compose.yml
+    environment:
+      Auth__Mode: oidc
+      Auth__PublicUrl: https://kobra.example.com
+      Auth__Oidc__Authority: https://keycloak.example.com/realms/home
+      Auth__Oidc__ClientId: kobra
+      Auth__Oidc__ClientSecret: ${KOBRA_OIDC_SECRET}
+      Auth__Oidc__RequiredClaim: groups=kobra
 ```
 
-This creates a `publish` subfolder — that's the actual app. You can ignore the source files after this; `publish` is what you'll run and leave in place.
-
-**4. Run it:**
-
+```yaml
+# Helm values
+auth:
+  mode: oidc
+  publicUrl: https://kobra.example.com
+  oidc:
+    authority: https://keycloak.example.com/realms/home
+    clientId: kobra
+    existingSecret: kobra-oidc        # kubectl create secret generic kobra-oidc --from-literal=client-secret=…
+    requiredClaim: groups=kobra
 ```
-cd publish
-dotnet KobraLanMonitor.dll
-```
 
-Leave that window open (or run it via Task Scheduler / a Windows service if you want it to survive reboots — not covered here yet). Add `--HttpPort=XXXX` if you want something other than the default `8899`.
+Behind a reverse proxy, either set `Auth__PublicUrl`, or let the proxy's `X-Forwarded-*` headers through with `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` (only when the app is reachable through the proxy alone).
 
-**5. Open `http://localhost:8899`** (or `http://<your-pc-ip>:8899` from another device on the same network), and complete the one-time setup form: your printer's LAN IP address, and a username/password for the dashboard itself (this is separate from anything Anycubic-related — it's just to keep your own dashboard private on your network). This only sets up your first printer — if you own more than one, add and switch between them any time via the nav bar.
+## Installation
 
-Settings are stored under `%LOCALAPPDATA%\KobraLanMonitor\settings.json` — outside the project/publish folder entirely, so rebuilding with `dotnet publish` (even into the same `publish` folder) never touches them.
-
-**Running a second, isolated instance** (e.g. to test against a different/emulated printer without touching your real one's config): set the `KOBRA_LAN_MONITOR_DATA_DIR` environment variable before launching that instance to point it at its own settings folder instead of the shared default, and give it a different `--HttpPort`. Two instances never share state unless you point them at the same folder on purpose.
-
-## Running with Docker (Linux, NAS, Raspberry Pi)
+### Docker (Linux, NAS, Raspberry Pi)
 
 You need Docker with the Compose plugin. Download [`docker-compose.yml`](docker-compose.yml) (or clone the repo) and run:
 
@@ -392,7 +480,7 @@ Without Compose:
 docker run -d --name kobra-lan-monitor -p 8899:8899 -v kobra-data:/app/data ghcr.io/gwiersma/kobra-lan-monitor:latest
 ```
 
-### With the built-in slicer (amd64 only)
+#### With the built-in slicer (amd64 only)
 
 The [built-in slicer](#built-in-slicer) runs in a second container, `ghcr.io/gwiersma/kobra-lan-monitor-slicer`. Anycubic only publishes Slicer Next for amd64, so this needs an amd64 host. On a Raspberry Pi, skip this: the app hides the slicer and everything else works.
 
@@ -428,7 +516,7 @@ docker run -d --name kobra-lan-monitor --network kobra -p 8899:8899 -v kobra-dat
   -e Slicer__Url=http://kobra-slicer:8080 ghcr.io/gwiersma/kobra-lan-monitor:latest
 ```
 
-## Running on Kubernetes (Helm)
+### Kubernetes (Helm)
 
 The Helm chart runs the app with a PersistentVolumeClaim for settings and the print queue, a Service, and an optional Ingress. The built-in slicer is included and on by default.
 
@@ -461,69 +549,65 @@ Check it with `kubectl -n kobra get pods -o wide`. In deployment mode the slicer
 
 **Uninstall:** `helm uninstall kobra -n kobra`. The PVC with your settings is kept on purpose. Delete it with `kubectl -n kobra delete pvc -l app.kubernetes.io/instance=kobra`.
 
-## Built-in slicer
+### Windows
 
-The optional slicer runs the official [Anycubic Slicer Next](https://www.anycubic.com/pages/anycubic-slicer-next) Linux package headless, so you can slice STL, STEP and 3MF files straight into the print queue. To deploy it, see [Docker](#with-the-built-in-slicer-amd64-only) or [Kubernetes](#running-on-kubernetes-helm).
+The original project publishes a one-click Windows installer (bundled runtime and ffmpeg) on its [releases page](https://github.com/A-to-PC/kobra-lan-monitor/releases/latest). It doesn't include this fork's additions such as the queue, the slicer integration or the ACE features; for those, use Docker or build from source.
 
-**When the slicer is on.** The app setting `Slicer__Enabled` decides:
+### Build from source (any OS)
 
-| Value | Slicer function |
-| --- | --- |
-| `auto` (default) | On when the app runs on amd64, off otherwise. |
-| `true` | Always on. Use this when the slicer runs on another amd64 machine or node. The Helm chart sets this. |
-| `false` | Always off. |
+Requirements: the .NET 10 SDK and ffmpeg (on Windows put `ffmpeg.exe` next to `KobraLanMonitor.csproj`; elsewhere set `FfmpegPath`, for example `--FfmpegPath=/usr/bin/ffmpeg`).
 
-The slicer must also be reachable on `Slicer__Url`. Without a reachable slicer, **Queue** hides the slice controls.
+```sh
+git clone https://github.com/gwiersma/kobra-lan-monitor.git
+cd kobra-lan-monitor
+dotnet publish -c Release -o publish
+cd publish && dotnet KobraLanMonitor.dll
+```
 
-**Choosing profiles.** The first time **Queue** finds the sidecar, it asks which Anycubic Slicer Next profiles this printer uses:
-- the printer model, suggested from the printer's name;
-- one or more nozzles;
-- the process profiles (layer heights), with the *Standard* ones ticked by default;
-- the filament profiles, with Anycubic's own filaments for that nozzle ticked by default.
+Open `http://localhost:8899` and complete the setup form. Add `--HttpPort=XXXX` for another port.
 
-Only profiles Slicer Next lists as selectable and that suit the chosen nozzles are offered. You can choose **Set up later**, and change the choice at any time with **Choose profiles**. Each printer keeps its own choice.
+- Settings live in `%LOCALAPPDATA%\KobraLanMonitor` on Windows (in Docker: `/app/data`), outside the program folder, so rebuilding never touches them.
+- **A second, isolated instance** (for example against a test printer): set `KOBRA_LAN_MONITOR_DATA_DIR` to its own folder and give it another `--HttpPort`.
 
-**Slicing.** Use **Choose model** on **Queue**:
-- **STL or STEP** (`.step`/`.stp`) slices with the printer, process and filament profile you pick from your selection. The app remembers the last combination per printer. Without a selection, the fixed default is used: Kobra 3 Max with a 0.4 mm nozzle, 0.20 mm Standard and Anycubic PLA. STEP models are meshed with Gmsh first.
-- **A 3MF project** slices with its own saved settings. Choose one plate or **All plates**: every plate becomes its own queue job. When the app knows the active printer's model, a project for another model asks for confirmation first. Mesh-only 3MF files must be saved as a project or exported to STL. Projects with post-processing scripts are refused.
-- **A sliced `.gcode.3mf`** goes straight into the queue, one job per plate. That also works without the slicer, via **Add G-code to queue** or the OctoPrint-compatible `/api/files/local`.
+### Cameras
 
-Models can be up to 100 MB. Slice jobs run one at a time. The resulting G-code joins the selected printer's queue **on hold**. The slice card then shows a preview: a thumbnail, the estimated time, the layer count and the filament used per filament (length and weight). **Add to queue** releases it, after which it follows the **Plate is clear** rule. **Discard** removes it, and **Layers** opens a layer viewer in the browser (isometric or top view, works on a phone). If the sidecar's profile bundle no longer has a profile you selected, **Queue** says so.
+The printer's onboard camera works out of the box. A generic USB webcam on the printer also works on stock firmware:
+- **Microsoft LifeCam HD-3000** (720p) works cleanly.
+- **Razer Kiyo** (1080p by default) streams with a "doubled frame" artifact, also in Slicer Next, so it's the printer's video pipeline. A **720p webcam is the safer choice.**
 
-**Thumbnails.** Slicer Next's command line can't render thumbnails (no OpenGL), so for G-code without an embedded thumbnail the app renders one from the toolpath. It uses each tool's filament colour when the G-code provides it. This also applies to G-code uploaded from other slicers.
+Or skip the printer's camera and add a network (RTSP) camera per printer on the dashboard.
 
-**Importing profiles.** In **Choose profiles → Imported profiles**, **Import profiles** takes process or filament profiles exported from Anycubic Slicer Next: a single `.json` file, or a `.zip` such as a preset bundle. A profile must be based on an Anycubic process or filament profile in the sidecar's bundle. The sidecar checks it, and refuses unknown base profiles, printer profiles, post-processing scripts, settings of the wrong type and profiles that suit none of the printers. Settings Slicer Next doesn't know are ignored and listed. Imported profiles appear in the profile lists marked *imported*. They are kept in `/app/data/slicer-imports` as exported, so they survive app and sidecar updates, and are applied on top of the current version of their base profile each time you slice. **Delete** removes one; printers then stop offering it.
+## Advanced tab
 
-**Slice options.** **Options** changes the most-used settings on top of the chosen profile for STL and STEP: layer height, walls, top and bottom layers, infill density and pattern, supports (on/off, normal or tree, build plate only), brim type and width, auto-arrange and auto-orient. Empty fields keep the profile's value, which is shown greyed out. **Save preset** stores the current options under a name, shared by all printers (in `settings.json`). 3MF projects keep their own settings, so options don't apply to them.
+Settings and occasional-use features, each marked with how sure we are it works (*live-verified*, *wire-confirmed* or *guess*):
 
-**Custom profiles.** **Edit profile** saves changed JSON settings under your own name, in `/app/data/slicer-profiles`. A custom profile replaces the chosen profiles for STL and STEP, and the project settings for a 3MF.
+- **Settings:** login & security, and [Home Assistant (MQTT)](#home-assistant-mqtt-discovery).
+- **Firmware:** the printer's current firmware version. The LAN protocol doesn't report available updates. The public version check needs a firmware manifest that isn't shipped in this fork yet, so it shows an error for now (tracked in #91). The *cloud OTA status* only shows what the printer's own cloud connection last reported, which stays empty in LAN mode.
+- **Diagnostics:** live toolhead position and raw status.
+- **Time-lapse videos:** browse the printer's time-lapses.
+- **Unconfirmed commands:** disable steppers, and ACE **Feed** / **Unwind**. These are real command names from the printer's firmware that send without error, but no physical effect has been confirmed yet. They're kept as leads.
+- **Confirmed not possible:** what the stock LAN protocol doesn't offer.
 
-**Updates.** At startup and every 24 hours the slicer checks Anycubic's APT index. **Queue** shows when a newer profile bundle is available. It arrives with a newer slicer image, or when you rebuild it.
-
-**Troubleshooting.**
-- If the slice controls are missing, check `Slicer__Enabled` and the slicer's logs.
-- If the slicer is killed, reduce model complexity or raise its memory limit.
-- For a timeout on a multi-plate project, slice one plate at a time.
-
-**Bundled version and source.** The default slicer build bundles Anycubic Slicer Next 2.0.0.7, licensed under the GNU AGPL v3 (`/usr/LICENSE.txt` in the image). The image records its installed Debian package version in `/etc/anycubic-slicer-version` and includes a source notice at `/usr/share/doc/kobra-slicer/NOTICE`. The [upstream source repository](https://github.com/ANYCUBIC-3D/AnycubicSlicerNext) publishes [tags](https://github.com/ANYCUBIC-3D/AnycubicSlicerNext/tags). We could not verify a corresponding tag or revision for the 2.0.0.7 binary. The MIT-licensed adapter and the [image build files](docker/slicer/) are in this repository.
+Dates next to some files are deliberately blank: for files tied to a print task the printer sometimes reports a meaningless counter instead of a timestamp.
 
 ## Known limitations
 
-- Currently Windows-only, due to the bundled `ffmpeg.exe` dependency for the camera stream. A Linux build would need its own ffmpeg binary and a small path change in `CameraStreamHandler.cs`.
-- This reverse-engineers an undocumented protocol. Anycubic firmware updates could change or break it at any time without warning.
-- Only tested against a Kobra 3 Max. Other Kobra 3-generation printers (K3, KS1, KS1 Max) use the same protocol family per the documented model IDs, but haven't been personally verified.
-- No raw G-code injection (homing, arbitrary M/G-codes) — Anycubic's stock LAN protocol simply doesn't expose that. It only exists via Rinkhals' Moonraker bridge on custom firmware.
+- This uses an undocumented protocol. A firmware update can change or break it without warning.
+- No raw G-code (homing, arbitrary M/G-codes): the stock LAN protocol doesn't offer it. Only custom firmware such as Rinkhals has that.
+- No firmware update notifications: the printer doesn't report available updates over LAN (see #91).
+- The built-in slicer needs an amd64 host; on arm64 everything else works.
+- One printer is connected at a time.
+- ACE slot mapping at print start follows community captures and is being verified on a printer.
 
-## How this got built
+## Origin and credits
 
-I've spent decades working in IT, and yes, I do use AI (Claude) heavily to write the code in this project — whole features that would've taken weeks or months by hand come together in minutes to hours instead. No apology for that. What's mine is the experience behind every decision: what was actually worth building, telling a real fix apart from one that just sounds plausible, and the judgment to verify every claim against the real printer before it shipped, not take it on faith from a chatbot. The typing speed was never the hard part.
+This is a fork of [A-to-PC/kobra-lan-monitor](https://github.com/A-to-PC/kobra-lan-monitor), built during Kobra 3 Max ownership. See [Kobra 3 Max: The Long Way Round](https://github.com/A-to-PC/Kobra-3-Max-Journey) for that story. The fork adds the print queue, the built-in slicer, slicer and OrcaSlicer integration, the ACE features, Home Assistant, single sign-on, Docker and Helm.
 
-## Credit / prior art
-
-The protocol groundwork here was independently reverse-engineered, then cross-checked against and refined using:
-- [rvanderp3/kobra-connect](https://github.com/rvanderp3/kobra-connect) — the most complete public MQTT command reference found
-- [SlimQuiggle/KobraCache](https://github.com/SlimQuiggle/KobraCache) — confirmed the file list/delete command shape independently, working live against a Kobra S1
+The protocol work was reverse-engineered independently and cross-checked against:
+- [rvanderp3/kobra-connect](https://github.com/rvanderp3/kobra-connect), the most complete public MQTT command reference;
+- [SlimQuiggle/KobraCache](https://github.com/SlimQuiggle/KobraCache), which confirmed the file list/delete commands on a Kobra S1;
+- Rinkhals, Kobralink and kobracontrol captures, for the ACE slot mapping.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
