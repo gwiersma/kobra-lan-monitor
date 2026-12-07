@@ -13,6 +13,7 @@ import time
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from flatten_slicer_profiles import flatten, flatten_for_cli, load_all
 from profile_updates import check_updates
@@ -182,6 +183,75 @@ def unpack_request(path, work, defaults, state=None):
     return path, work, plate
 
 
+# Slice options that may be changed on top of the chosen profile (#24): process key -> (kind, limits).
+# Every value was checked to slice with Anycubic Slicer Next 2.0.0.7.
+INFILL_PATTERNS = ("rectilinear", "alignedrectilinear", "grid", "line", "cubic", "triangles", "tri-hexagon",
+                   "gyroid", "honeycomb", "3dhoneycomb", "adaptivecubic", "lightning", "concentric",
+                   "crosshatch", "supportcubic", "hilbertcurve", "archimedeanchords", "octagramspiral")
+OPTIONS = {
+    "layer_height": ("float", 0.04, 1.2),
+    "wall_loops": ("int", 0, 20),
+    "top_shell_layers": ("int", 0, 100),
+    "bottom_shell_layers": ("int", 0, 100),
+    "sparse_infill_density": ("percent", 0, 100),
+    "sparse_infill_pattern": ("enum", INFILL_PATTERNS),
+    "enable_support": ("bool",),
+    "support_type": ("enum", ("normal(auto)", "tree(auto)")),
+    "support_on_build_plate_only": ("bool",),
+    "brim_type": ("enum", ("auto_brim", "no_brim", "outer_only", "inner_only", "outer_and_inner", "brim_ears")),
+    "brim_width": ("float", 0, 50),
+}
+
+
+def parse_options(raw):
+    """Validates options.json: {"settings": {key: value}, "arrange": bool, "orient": bool}."""
+    if not isinstance(raw, dict) or set(raw) - {"settings", "arrange", "orient"}:
+        raise SliceError("Invalid slice options.")
+    settings = raw.get("settings") or {}
+    arrange, orient = raw.get("arrange", True), raw.get("orient", False)
+    if not isinstance(settings, dict) or type(arrange) is not bool or type(orient) is not bool:
+        raise SliceError("Invalid slice options.")
+    values = {}
+    for key, value in settings.items():
+        spec = OPTIONS.get(key)
+        if spec is None:
+            raise SliceError(f"Unknown slice option: {str(key)[:60]}")
+        kind = spec[0]
+        if kind == "bool" and type(value) is bool:
+            values[key] = "1" if value else "0"
+        elif kind == "enum" and value in spec[1]:
+            values[key] = value
+        elif kind in ("int", "percent") and type(value) is int and spec[1] <= value <= spec[2]:
+            values[key] = f"{value}%" if kind == "percent" else str(value)
+        elif kind == "float" and type(value) in (int, float) and spec[1] <= value <= spec[2]:
+            values[key] = f"{value:.3f}".rstrip("0").rstrip(".")
+        else:
+            raise SliceError(f"Invalid value for {key}.")
+    return values, arrange, orient
+
+
+def apply_options(profiles, work, values):
+    """Writes the profiles with the option values into work/ (the defaults directory is read-only)."""
+    if profiles != work:
+        for kind in KINDS:
+            shutil.copyfile(profiles / f"{kind}.json", work / f"{kind}.json")
+    process = json.loads((work / "process.json").read_text())
+    process.update(values)
+    (work / "process.json").write_text(json.dumps(process))
+    return work
+
+
+def option_values(state, process):
+    """The option values of a process profile from the catalog, or of the default profile."""
+    if process is None:
+        settings = state.defaults["process"]
+    elif process in {item["name"] for item in state.catalog["processes"]}:
+        settings = flatten(process, state.all)
+    else:
+        raise SliceError("Unknown process profile.")
+    return {key: settings.get(key) for key in OPTIONS}
+
+
 def run_cli(command, work, timeout, log_name):
     with (work / log_name).open("wb") as log:
         process = subprocess.Popen(
@@ -196,7 +266,7 @@ def run_cli(command, work, timeout, log_name):
             raise
 
 
-def slice_model(work, model, profiles, plate, timeout):
+def slice_model(work, model, profiles, plate, timeout, arrange=True, orient=False):
     output = work / "out"
     output.mkdir()
     deadline = time.monotonic() + timeout
@@ -209,7 +279,8 @@ def slice_model(work, model, profiles, plate, timeout):
         model = mesh
 
     project = model.suffix == ".3mf"
-    command = [CLI, "--slice", str(plate), "--arrange", "0" if project else "1",
+    command = [CLI, "--slice", str(plate), "--arrange", "1" if arrange and not project else "0",
+               "--orient", "1" if orient and not project else "0",
                "--mtcpp", str(MAX_TRIANGLES), "--mstpp", str(min(MAX_SLICE_TIME, timeout)),
                "--outputdir", str(output)]
     if profiles is not None:
@@ -275,6 +346,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, state.defaults)
         elif self.path == "/catalog":
             self.send_json(200, state.catalog)
+        elif urlsplit(self.path).path == "/options":
+            process = parse_qs(urlsplit(self.path).query).get("process", [None])[0]
+            try:
+                self.send_json(200, option_values(state, process))
+            except SliceError as error:
+                self.send_json(404, {"error": str(error)})
         else:
             self.send_error(404)
 
@@ -307,9 +384,22 @@ class Handler(BaseHTTPRequestHandler):
                         length -= len(chunk)
                 try:
                     model, profiles, plate = unpack_request(payload, work, self.server.state.defaults, self.server.state)
+                    with zipfile.ZipFile(payload) as request:
+                        raw = None
+                        if "options.json" in request.namelist():
+                            if request.getinfo("options.json").file_size > 4096:
+                                raise SliceError("The slice options are too large.")
+                            raw = json.loads(request.read("options.json"))
                 except (zipfile.BadZipFile, KeyError, ValueError) as error:
                     raise SliceError("Invalid model or profile data.") from error
-                archive = slice_model(work, model, profiles, plate, timeout)
+                arrange, orient = True, False
+                if raw is not None:
+                    values, arrange, orient = parse_options(raw)
+                    if model.suffix == ".3mf" and (values or orient):
+                        raise SliceError("Slice options don't apply to 3MF projects: they use their own settings.")
+                    if values:
+                        profiles = apply_options(profiles, work, values)
+                archive = slice_model(work, model, profiles, plate, timeout, arrange, orient)
                 self.send_response(200)
                 self.send_header("Content-Type", "application/zip")
                 self.send_header("Content-Length", str(archive.stat().st_size))

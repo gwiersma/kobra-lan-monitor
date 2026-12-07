@@ -58,6 +58,9 @@ public class AppSettings
     // Optional Home Assistant integration over the user's own MQTT broker (off by default).
     public HomeAssistantSettings HomeAssistant { get; set; } = new();
 
+    // Named slice-option sets (#24), shared by all printers.
+    public List<SliceOptionPreset> SliceOptionPresets { get; set; } = new();
+
     // SHA-256 of the slicer API key (OctoPrint-compatible upload). Null = slicer API disabled.
     public string? SlicerApiKeyHash { get; set; }
 

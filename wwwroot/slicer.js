@@ -301,6 +301,10 @@
     } else if (selection && choice.machine.value) {
       for (const [key, select] of Object.entries(choice)) body.append(key, select.value);
     }
+    // Slice options (slice-options.js) apply to STL and STEP, not to 3MF projects.
+    if (!projectFile && !/\.3mf$/i.test(file.name) && window.sliceOptions && !window.sliceOptions.isEmpty()) {
+      body.append('options', JSON.stringify(window.sliceOptions.read()));
+    }
     try {
       const result = await request(api + (inspect ? '/project' : '/jobs'), { method: 'POST', body });
       if (inspect) setProject(file, result);

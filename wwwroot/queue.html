@@ -156,6 +156,22 @@
   .profile-editor::backdrop { background: rgb(0 0 0 / 55%); }
   .profile-editor label { display: grid; gap: 6px; margin: 10px 0; }
   .slice-choice[hidden] { display: none; }
+  .slice-options { flex: 1 1 100%; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+  .slice-options[hidden] { display: none; }
+  .slice-options summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+  .slice-options summary span { color: var(--muted); font-weight: 400; }
+  .slice-options p { margin: 6px 0 8px; }
+  .option-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px 10px; }
+  .option-grid label, .option-presets label { display: grid; gap: 4px; font-size: 0.85rem; min-width: 0; }
+  .option-grid input, .option-grid select, .option-presets input, .option-presets select {
+    color: var(--text); background: var(--bg); border: 1px solid var(--border);
+    border-radius: 6px; padding: 8px; width: 100%; font-size: 1rem; min-width: 0; }
+  .option-grid input.changed, .option-grid select.changed { border-color: var(--accent); }
+  .option-presets { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 10px; margin: 8px 0; }
+  .option-presets label { flex: 1 1 180px; }
+  .option-presets button { flex: 0 1 auto; }
+  .option-flags { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 10px 0 2px; font-size: 0.9rem; }
+  .option-flags label { display: flex; align-items: center; gap: 8px; }
   .slice-choice { display: flex; flex-wrap: wrap; gap: 10px; flex: 1 1 100%; }
   .slice-choice label { display: grid; flex: 1 1 200px; gap: 6px; min-width: 0; }
   .slice-choice select { color: var(--text); background: var(--bg); border: 1px solid var(--border);
@@ -232,6 +248,41 @@
         <label for="sliceProfile">Custom profile
           <select id="sliceProfile"><option value="">Kobra 3 Max · 0.4 mm · 0.20 mm Standard · PLA</option></select>
         </label>
+        <details class="slice-options" id="sliceOptions">
+          <summary>Options <span id="sliceOptionsSummary"></span></summary>
+          <p>Empty fields keep the value of the selected profile.</p>
+          <div class="option-presets">
+            <label for="sliceOptionPreset">Preset
+              <select id="sliceOptionPreset"><option value="">None</option></select>
+            </label>
+            <button class="secondary" type="button" id="deleteSliceOptionPreset" hidden>Delete preset</button>
+          </div>
+          <div class="option-grid">
+            <label>Layer height (mm) <input type="number" inputmode="decimal" step="0.01" min="0.04" max="1.2" data-option="layerHeight" data-profile="layer_height" data-kind="float"></label>
+            <label>Walls <input type="number" inputmode="numeric" step="1" min="0" max="20" data-option="wallLoops" data-profile="wall_loops" data-kind="int"></label>
+            <label>Top layers <input type="number" inputmode="numeric" step="1" min="0" max="100" data-option="topShellLayers" data-profile="top_shell_layers" data-kind="int"></label>
+            <label>Bottom layers <input type="number" inputmode="numeric" step="1" min="0" max="100" data-option="bottomShellLayers" data-profile="bottom_shell_layers" data-kind="int"></label>
+            <label>Infill density (%) <input type="number" inputmode="numeric" step="1" min="0" max="100" data-option="infillDensity" data-profile="sparse_infill_density" data-kind="percent"></label>
+            <label>Infill pattern <select data-option="infillPattern" data-profile="sparse_infill_pattern" data-kind="enum"><option value="">Profile</option><option value="rectilinear">Rectilinear</option><option value="alignedrectilinear">Aligned rectilinear</option><option value="grid">Grid</option><option value="line">Line</option><option value="cubic">Cubic</option><option value="triangles">Triangles</option><option value="tri-hexagon">Tri-hexagon</option><option value="gyroid">Gyroid</option><option value="honeycomb">Honeycomb</option><option value="3dhoneycomb">3D honeycomb</option><option value="adaptivecubic">Adaptive cubic</option><option value="lightning">Lightning</option><option value="concentric">Concentric</option><option value="crosshatch">Cross hatch</option><option value="supportcubic">Support cubic</option><option value="hilbertcurve">Hilbert curve</option><option value="archimedeanchords">Archimedean chords</option><option value="octagramspiral">Octagram spiral</option></select></label>
+            <label>Supports <select data-option="supports" data-profile="enable_support" data-kind="bool"><option value="">Profile</option><option value="true">On</option><option value="false">Off</option></select></label>
+            <label>Support type <select data-option="supportType" data-profile="support_type" data-kind="enum"><option value="">Profile</option><option value="normal(auto)">Normal</option><option value="tree(auto)">Tree</option></select></label>
+            <label>Supports from build plate only <select data-option="supportsOnBuildPlateOnly" data-profile="support_on_build_plate_only" data-kind="bool"><option value="">Profile</option><option value="true">Yes</option><option value="false">No</option></select></label>
+            <label>Brim <select data-option="brimType" data-profile="brim_type" data-kind="enum"><option value="">Profile</option><option value="auto_brim">Auto</option><option value="no_brim">No brim</option><option value="outer_only">Outer only</option><option value="inner_only">Inner only</option><option value="outer_and_inner">Outer and inner</option><option value="brim_ears">Brim ears</option></select></label>
+            <label>Brim width (mm) <input type="number" inputmode="decimal" step="0.5" min="0" max="50" data-option="brimWidth" data-profile="brim_width" data-kind="float"></label>
+          </div>
+          <div class="option-flags">
+            <label><input type="checkbox" id="sliceAutoArrange" checked> Auto-arrange on the plate</label>
+            <label><input type="checkbox" id="sliceAutoOrient"> Auto-orient for printing</label>
+          </div>
+          <div class="option-presets">
+            <label for="sliceOptionPresetName">Save these options as
+              <input id="sliceOptionPresetName" maxlength="80" placeholder="Preset name">
+            </label>
+            <button class="secondary" type="button" id="saveSliceOptionPreset">Save preset</button>
+            <button class="secondary" type="button" id="resetSliceOptions">Reset</button>
+          </div>
+          <div class="msg" id="sliceOptionsMessage" role="status"></div>
+        </details>
         <button class="secondary" type="button" id="chooseSliceProfiles">Choose profiles</button>
         <button class="secondary" type="button" id="editSliceProfile">Edit profile</button>
         <button class="primary" type="button" id="chooseSliceFile">Choose model</button>
@@ -691,6 +742,7 @@ refresh();
 setInterval(refresh, 3000);
 </script>
 <script src="/auth.js"></script>
+<script src="/slice-options.js"></script>
 <script src="/slicer.js"></script>
 </body>
 </html>

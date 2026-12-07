@@ -95,5 +95,44 @@ class CatalogTests(unittest.TestCase):
                     server.write_selection(selection, Path(temp), State)
 
 
+class OptionTests(unittest.TestCase):
+    def test_values_become_profile_strings(self):
+        values, arrange, orient = server.parse_options({
+            "settings": {"layer_height": 0.28, "wall_loops": 3, "sparse_infill_density": 20,
+                         "sparse_infill_pattern": "gyroid", "enable_support": True, "brim_width": 0},
+            "arrange": False, "orient": True})
+        self.assertEqual(values, {"layer_height": "0.28", "wall_loops": "3", "sparse_infill_density": "20%",
+                                  "sparse_infill_pattern": "gyroid", "enable_support": "1", "brim_width": "0"})
+        self.assertEqual((arrange, orient), (False, True))
+
+    def test_defaults_when_empty(self):
+        self.assertEqual(server.parse_options({}), ({}, True, False))
+
+    def test_refuses_unknown_keys_and_bad_values(self):
+        for raw in [
+            {"settings": {"post_process": ["x"]}},
+            {"settings": {"wall_loops": 2.5}},
+            {"settings": {"wall_loops": "3"}},
+            {"settings": {"wall_loops": 21}},
+            {"settings": {"layer_height": 0}},
+            {"settings": {"sparse_infill_density": 101}},
+            {"settings": {"sparse_infill_pattern": "zig-zag"}},
+            {"settings": {"enable_support": 1}},
+            {"settings": {"layer_height": True}},
+            {"arrange": "yes"},
+            {"extra": 1},
+        ]:
+            with self.assertRaises(server.SliceError, msg=raw):
+                server.parse_options(raw)
+
+    def test_apply_copies_read_only_defaults(self):
+        with tempfile.TemporaryDirectory() as source, tempfile.TemporaryDirectory() as work:
+            for kind in server.KINDS:
+                Path(source, f"{kind}.json").write_text(json.dumps({"name": kind, "layer_height": "0.2"}))
+            result = server.apply_options(Path(source), Path(work), {"layer_height": "0.12"})
+            self.assertEqual(json.loads((result / "process.json").read_text())["layer_height"], "0.12")
+            self.assertEqual(json.loads(Path(source, "process.json").read_text())["layer_height"], "0.2")
+
+
 if __name__ == "__main__":
     unittest.main()
