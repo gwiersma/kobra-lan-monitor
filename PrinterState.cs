@@ -27,6 +27,7 @@ public class PrinterState
     public int? PrintSpeedMode { get; set; }
     public string? PrinterVersion { get; set; }
     public string? AceProVersion => _aceBoxes.FirstOrDefault()?.Version;
+    public IReadOnlyList<AceBox> AceBoxes { get { lock (_lock) return _aceBoxes; } }
 
     internal SlicerPrinterModel? SlicerPrinterModel { get; set; }
 
@@ -249,7 +250,7 @@ public class PrinterState
                 && color[1].ValueKind == JsonValueKind.Number && color[2].ValueKind == JsonValueKind.Number
                 && color[0].TryGetByte(out var red) && color[1].TryGetByte(out var green) && color[2].TryGetByte(out var blue))
                 colorHex = $"#{red:X2}{green:X2}{blue:X2}";
-            result.Add(new FilamentSlot(index, ReadString(slot, "type") ?? "", colorHex));
+            result.Add(new FilamentSlot(index, ReadString(slot, "type") ?? "", colorHex, ReadInt(slot, "status")));
         }
         return result;
     }
@@ -320,7 +321,13 @@ public record PrinterStateSnapshot(
     Dictionary<string, JsonElement> Raw,
     IReadOnlyList<AceBox> AceBoxes);
 
-public record FilamentSlot(int Index, string Type, string ColorHex);
+// Status 5 means loaded and ready (community captures: Rinkhals, Kobralink, kobracontrol).
+public record FilamentSlot(int Index, string Type, string ColorHex, int? Status = null)
+{
+    public const int Ready = 5;
+    /// <summary>False only when the printer reports a status other than ready.</summary>
+    public bool Usable => Status is null or Ready;
+}
 
 
 public record AceBox(

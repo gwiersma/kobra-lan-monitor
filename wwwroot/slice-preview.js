@@ -125,6 +125,8 @@
       state.textContent = job.status === 'Queued' ? 'In the print queue.' : `Queue status: ${job.status}.`;
       actions.append(state);
     }
+    if (job.status === 'Held' && window.aceMapping && (meta.filamentColours?.length || meta.filamentTypes?.length))
+      button('Slots', 'secondary', () => window.aceMapping.open(id));
     button('Layers', 'secondary', () => viewer.open(id, job.fileName, meta.filamentColours?.[0]));
 
     details.append(name, facts, actions);

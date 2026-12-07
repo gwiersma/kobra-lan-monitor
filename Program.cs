@@ -535,6 +535,33 @@ app.MapPost("/api/queue/{id}/release", (string id, PrintQueueService queue) => q
 app.MapGet("/api/queue/{id}/thumbnail", (string id, PrintQueueService queue) =>
     queue.Thumbnail(id) is { } thumb ? Results.File(thumb.Path, thumb.ContentType) : Results.NotFound());
 
+// ACE slot mapping per queue job (#25).
+app.MapGet("/api/queue/{id}/mapping", (string id, PrintQueueService queue, PrinterState state) =>
+{
+    if (queue.Find(id) is not { } job) return Results.NotFound();
+    var boxes = state.AceBoxes;
+    var mapping = job.SlotMapping ?? AceMapping.Suggest(job.Metadata, boxes);
+    return Results.Ok(new
+    {
+        saved = job.SlotMapping != null,
+        multiColour = AceMapping.IsMultiColour(job.Metadata),
+        filaments = AceMapping.Describe(job.Metadata, mapping, boxes),
+        slots = boxes.SelectMany(box => (box.Slots ?? []).Select(slot => new
+        {
+            box = box.Id, slot = slot.Index, type = slot.Type, colour = slot.ColorHex, usable = slot.Usable && slot.Type != "",
+        })),
+    });
+});
+
+app.MapPut("/api/queue/{id}/mapping", (string id, SlotMappingRequest request, PrintQueueService queue, PrinterState state) =>
+{
+    if (queue.Find(id) is not { } job) return Results.NotFound();
+    if (!job.IsPending) return Results.Conflict(new { error = "Only waiting or held jobs can change their slots." });
+    if (request.Assignments is { } assignments && AceMapping.Validate(job.Metadata, assignments, state.AceBoxes) is { } error)
+        return Results.BadRequest(new { error });
+    return queue.SetSlotMapping(id, request.Assignments) ? Results.NoContent() : Results.Conflict(new { error = "The job changed. Try again." });
+});
+
 app.MapGet("/api/queue/{id}/gcode", (string id, PrintQueueService queue) =>
     queue.GcodePath(id) is { } path ? Results.File(path, "text/x-gcode", enableRangeProcessing: true) : Results.NotFound());
 
@@ -708,3 +735,5 @@ record LightRequest(bool On, int? Brightness, int? LightType);
 record DryingRequest(bool On, int? TargetTemp, int? DurationMinutes, int? BoxId);
 record FeedFilamentRequest(int? BoxId, int SlotIndex);
 record PrintSettingsRequest(int? TargetNozzleTemp, int? TargetHotbedTemp, int? FanSpeedPct, int? PrintSpeedMode);
+
+internal record SlotMappingRequest(List<SlotAssignment>? Assignments);

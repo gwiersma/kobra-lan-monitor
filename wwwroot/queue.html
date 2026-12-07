@@ -163,6 +163,14 @@
     .slice-preview { flex-direction: column; }
     .slice-preview img { width: 100%; height: auto; max-height: 220px; aspect-ratio: 1; }
   }
+  .ace-mapping .mapping-rows { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 10px; }
+  .ace-mapping .mapping-rows li { display: grid; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+  .ace-mapping .mapping-rows li:last-child { border-bottom: 0; }
+  .ace-mapping .filament { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  .ace-mapping .swatch { width: 1em; height: 1em; border-radius: 50%; border: 1px solid var(--border); flex: none; }
+  .ace-mapping select { width: 100%; }
+  .ace-mapping .warning { color: var(--warn); font-size: 0.85rem; }
+  .ace-mapping .hint { color: var(--muted); font-size: 0.9rem; }
   .layer-viewer .layer-canvas { width: 100%; }
   .layer-viewer canvas { display: block; margin: 0 auto; background: var(--bg); border-radius: 8px; touch-action: none; }
   .layer-viewer .layer-controls { display: flex; gap: 8px; align-items: center; }
@@ -329,6 +337,20 @@
     <div class="msg" id="sliceMessage" role="status"></div>
     <ul class="slice-jobs" id="sliceJobs" aria-live="polite"></ul>
   </section>
+
+  <dialog class="profile-editor ace-mapping" id="aceMapping" aria-labelledby="aceMappingTitle">
+    <h2 id="aceMappingTitle">ACE slots</h2>
+    <p class="hint" id="aceMappingIntro"></p>
+    <form id="aceMappingForm">
+      <ul class="mapping-rows" id="aceMappingRows"></ul>
+      <div class="msg" id="aceMappingMessage" role="status"></div>
+      <div class="actions">
+        <button class="primary" type="submit">Save slots</button>
+        <button class="secondary" type="button" id="aceMappingAuto">Use suggestion</button>
+        <button class="secondary" type="button" id="aceMappingClose">Close</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog class="profile-editor slicer layer-viewer" id="layerViewer" aria-labelledby="layerViewerTitle">
     <h2 id="layerViewerTitle">Layers</h2>
@@ -552,6 +574,7 @@ function render(view) {
       </div>
       <div class="job-controls">
         ${j.status === 'Held' ? `<button class="release-btn" onclick="releaseJob('${id}')">Release</button>` : ''}
+        ${isPending && hasFilaments(j) ? `<button class="release-btn" title="ACE slots" onclick="aceMapping.open('${id}')">${j.slotMapping ? 'Slots ✓' : 'Slots'}</button>` : ''}
         ${controls}${copies}
         ${isPending ? `<button class="remove-btn" title="Remove" aria-label="Remove ${esc(j.fileName)}" onclick="removeJob('${id}')">✕</button>` : ''}
       </div>
@@ -602,6 +625,12 @@ function jobFacts(j) {
   }
   if (m.layerCount != null) parts.push(esc(m.layerCount) + ' layers');
   return parts.length ? `<div class="job-facts">${parts.join(' · ')}</div>` : '';
+}
+
+// G-code that names its filaments can be mapped to ACE slots (#25).
+function hasFilaments(j) {
+  const m = j.metadata || {};
+  return (m.filamentColours?.length || m.filamentTypes?.length || m.filamentMmPerFilament?.length) > 0;
 }
 
 // The G-code's own thumbnail, or one the server renders from the toolpath (#26); a placeholder if neither works.
@@ -794,6 +823,7 @@ setInterval(refresh, 3000);
 <script src="/auth.js"></script>
 <script src="/slice-options.js"></script>
 <script src="/slice-preview.js"></script>
+<script src="/ace-mapping.js"></script>
 <script src="/slicer.js"></script>
 </body>
 </html>
