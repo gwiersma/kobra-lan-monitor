@@ -232,7 +232,8 @@ public class PrinterState
                 drying && dryingStatus.TryGetProperty("duration", out _)
                     ? ReadInt(dryingStatus, "duration") : previous?.DryingDurationMinutes,
                 ReadString(box, "mcu_version") ?? ReadString(box, "firmware_version") ?? ReadString(box, "version")
-                    ?? previous?.Version);
+                    ?? previous?.Version,
+                ReadInt(box, "humidity") is int humidity and >= 0 and <= 100 ? humidity : previous?.Humidity);
         }
         _aceBoxes = updated.Values.OrderBy(box => box.Id).ToArray();
     }
@@ -346,7 +347,9 @@ public record AceBox(
     bool? DryingOn,
     int? DryingTargetTemp,
     int? DryingDurationMinutes,
-    string? Version)
+    string? Version,
+    /// <summary>Relative humidity inside the unit in %, as the ACE reports it (#87).</summary>
+    int? Humidity = null)
 {
     /// <summary>The drying preset for the materials loaded in this unit (#80), or null.</summary>
     public string? SuggestedDryingPreset => DryingPresets.Suggest(Slots?.Select(s => (string?)s.Type) ?? [])?.Id;

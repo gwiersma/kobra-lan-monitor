@@ -1028,7 +1028,11 @@
         unit.connected = connected;
         unit.box = box;
         unit.element.querySelector('[data-ace-name]').textContent = `ACE ${box.id + 1}`;
-        unit.element.querySelector('[data-ace-temp]').textContent = box.temperature == null ? '' : `${box.temperature} °C`;
+        // Temperature and humidity inside the unit (#87), also while it isn't drying.
+        unit.element.querySelector('[data-ace-temp]').textContent = [
+          box.temperature == null ? '' : `${box.temperature} °C`,
+          box.humidity == null ? '' : `${box.humidity}% humidity`,
+        ].filter(Boolean).join(' · ');
         const grid = unit.element.querySelector('[data-ace-slots]');
         grid.replaceChildren(...(box.slots ?? []).map(slot => renderAceSlot(slot, box.loadedSlot)));
         renderDrying(unit);

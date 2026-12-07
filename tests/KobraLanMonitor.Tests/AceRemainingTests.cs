@@ -73,5 +73,7 @@ public class AceRemainingTests
         Assert.Equal(["#FFFFFF", "#212721", "#010101", "#212721"], slots.Select(s => s.ColorHex));
         Assert.All(slots, s => Assert.Null(s.RemainingPercent));
         Assert.Empty(AceMapping.Warnings(Print, null, state.AceBoxes));
+        Assert.Equal(27, state.AceBoxes.Single().Temperature);
+        Assert.Equal(21, state.AceBoxes.Single().Humidity);
     }
 }
