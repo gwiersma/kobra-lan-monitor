@@ -112,6 +112,9 @@ slicer:
   # deployment: own Deployment + Service on an amd64 node (default).
   # sidecar: container in the monitor Pod; pins the whole Pod to amd64.
   mode: deployment
+  # Annotations on the slicer Pod (deployment mode; as a sidecar it uses podAnnotations),
+  # e.g. secret.reloader.stakater.com/reload for an existingTokenSecret.
+  podAnnotations: {}
   image:
     repository: ghcr.io/gwiersma/kobra-lan-monitor-slicer
     # Defaults to the chart's appVersion.
