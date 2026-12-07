@@ -458,8 +458,11 @@ public class PrintQueueService(
         else
         {
             logger.LogInformation("Queue: uploading {FileName} to the printer", job.FileName);
-            await using var stream = File.OpenRead(path);
-            var upload = await PrinterFileUploader.UploadAsync(uploadUrl, job.FileName, stream, stream.Length, logger, ct);
+            // G-code without a thumbnail gets a rendered one for the printer's screen (#56); the
+            // stored file stays as it is.
+            var (stream, length) = await Task.Run(() => GcodeThumbnails.OpenForUpload(path, job.Metadata), ct);
+            await using var _ = stream;
+            var upload = await PrinterFileUploader.UploadAsync(uploadUrl, job.FileName, stream, length, logger, ct);
             if (!upload.Ok) error = $"Upload failed: {upload.Error}";
             else if (!await mqtt.SendPrintStartAsync(job.FileName, "/", ct, amsSettings)) error = "No live connection to send the start command";
         }
