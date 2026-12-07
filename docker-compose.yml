@@ -26,7 +26,9 @@ services:
     # Anycubic Slicer Next only exists for amd64. On other hosts the app turns the slicer off
     # (Slicer__Enabled=auto); don't start this profile there.
     platform: linux/amd64
-    image: kobra-lan-monitor-slicer:local
+    # Published for linux/amd64 with the same tags as the app image; keep both on the same tag.
+    image: ghcr.io/gwiersma/kobra-lan-monitor-slicer:latest
+    # To build from this checkout instead, run `docker compose --profile slicer up --build`.
     build:
       context: .
       dockerfile: docker/slicer/Dockerfile

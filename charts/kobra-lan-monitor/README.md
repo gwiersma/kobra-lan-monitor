@@ -74,8 +74,8 @@ publishes Slicer Next for amd64, so the slicer always runs on an amd64 node (`ku
   itself can then run on any node, including arm64. A NetworkPolicy lets only the monitor Pods reach
   the slicer (`slicer.networkPolicy`).
 
-No slicer image is published yet. Build `docker/slicer/Dockerfile` for linux/amd64, push it to your
-own registry, and set `slicer.image.repository` and `slicer.image.tag`.
+The slicer image `ghcr.io/gwiersma/kobra-lan-monitor-slicer` is published for amd64, with the same
+tags as the app image. It defaults to the chart's appVersion.
 
 | Value | Default | Description |
 | --- | --- | --- |

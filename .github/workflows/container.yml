@@ -70,17 +70,47 @@ jobs:
           cache-to: type=gha,mode=max
 
   slicer:
-    # Build check only: the Anycubic Slicer Next image is amd64-only and not published.
+    # Anycubic Slicer Next only exists for amd64, so this image is amd64-only.
     needs: test
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Same tags as the app image: v1.2.3 -> 1.2.3, 1.2, latest; master -> edge; PRs build only.
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}-slicer
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=edge,branch=master
+            type=ref,event=pr
+          labels: |
+            org.opencontainers.image.title=Kobra LAN Monitor slicer
+            org.opencontainers.image.description=Headless Anycubic Slicer Next for the Kobra LAN Monitor print queue (amd64)
+            org.opencontainers.image.licenses=AGPL-3.0-only AND MIT
+
       - uses: docker/build-push-action@v6
         with:
           context: .
           file: docker/slicer/Dockerfile
           platforms: linux/amd64
-          push: false
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=slicer
           cache-to: type=gha,scope=slicer,mode=max
