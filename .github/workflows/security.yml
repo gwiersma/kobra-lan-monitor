@@ -1,0 +1,152 @@
+name: Security scan
+
+# Vulnerability scanning with Trivy, plus remediation:
+# - pull requests and master: scan the repo (dependencies, Dockerfiles, Helm chart, secrets) and
+#   both images as built from this commit. Fixable HIGH/CRITICAL vulnerabilities fail the check.
+# - daily: scan the published images. Fixable findings in :edge trigger a clean rebuild (fresh base
+#   image and OS packages, no layer cache); findings in the released :latest open or update an
+#   issue, because a release image only changes with a new release.
+# Every scan uploads its results to the repository's Security tab (code scanning).
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+  TRIVY_ACTION: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+
+jobs:
+  repo:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      # Restore writes obj/project.assets.json, which is what Trivy reads for NuGet packages
+      # (transitive ones included). NuGet's own audit fails the restore on HIGH/CRITICAL too.
+      - run: dotnet restore tests/KobraLanMonitor.Tests
+      - name: Scan the repository
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          format: sarif
+          output: trivy-repo.sarif
+          exit-code: "0"
+      - uses: github/codeql-action/upload-sarif@v4
+        if: always() && hashFiles('trivy-repo.sarif') != ''
+        with:
+          sarif_file: trivy-repo.sarif
+          category: trivy-repo
+      - name: Fail on fixable HIGH/CRITICAL dependencies
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          format: table
+          exit-code: "1"
+          skip-setup-trivy: true
+
+  images:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: app
+            file: Dockerfile
+            cache: ""
+          - name: slicer
+            file: docker/slicer/Dockerfile
+            cache: ",scope=slicer"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      # amd64 is enough to scan: both architectures install the same package versions.
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          platforms: linux/amd64
+          pull: true
+          load: true
+          tags: scan/${{ matrix.name }}:${{ github.sha }}
+          cache-from: type=gha${{ matrix.cache }}
+      - name: Scan the image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan/${{ matrix.name }}:${{ github.sha }}
+          format: sarif
+          output: trivy-${{ matrix.name }}.sarif
+          exit-code: "0"
+      - uses: github/codeql-action/upload-sarif@v4
+        if: always() && hashFiles(format('trivy-{0}.sarif', matrix.name)) != ''
+        with:
+          sarif_file: trivy-${{ matrix.name }}.sarif
+          category: trivy-image-${{ matrix.name }}
+      - name: Fail on fixable HIGH/CRITICAL vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan/${{ matrix.name }}:${{ github.sha }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          format: table
+          exit-code: "1"
+          skip-setup-trivy: true
+
+  published:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+      issues: write
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: app, image: "", tag: edge }
+          - { name: app, image: "", tag: latest }
+          - { name: slicer, image: "-slicer", tag: edge }
+          - { name: slicer, image: "-slicer", tag: latest }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan ${{ matrix.name }}:${{ matrix.tag }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}${{ matrix.image }}:${{ matrix.tag }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          format: json
+          output: findings.json
+          exit-code: "0"
+      - name: Remediate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NAME: ${{ matrix.name }}
+          TAG: ${{ matrix.tag }}
+          REF: ${{ env.IMAGE }}${{ matrix.image }}:${{ matrix.tag }}
+        run: python3 .github/scripts/remediate.py findings.json

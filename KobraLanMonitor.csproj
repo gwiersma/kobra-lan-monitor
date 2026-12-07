@@ -21,6 +21,14 @@
     <InternalsVisibleTo Include="KobraLanMonitor.Tests" />
   </ItemGroup>
 
+  <!-- Vulnerable packages, transitive ones included, fail the build at HIGH (NU1903) and CRITICAL (NU1904). -->
+  <PropertyGroup>
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>moderate</NuGetAuditLevel>
+    <WarningsAsErrors>$(WarningsAsErrors);NU1903;NU1904</WarningsAsErrors>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.15" />
     <PackageReference Include="MQTTnet" Version="5.2.0.1603" />

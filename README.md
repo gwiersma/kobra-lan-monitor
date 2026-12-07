@@ -599,6 +599,12 @@ Dates next to some files are deliberately blank: for files tied to a print task 
 - One printer is connected at a time.
 - ACE slot mapping at print start follows community captures and is being verified on a printer.
 
+## Security updates
+
+- **Every pull request and master build** is scanned with [Trivy](https://trivy.dev): the NuGet dependencies, the Dockerfiles and Helm chart, secrets, and both images. Fixable HIGH or CRITICAL vulnerabilities fail the build, and the results appear in the repository's *Security* tab. A vulnerable NuGet package also fails `dotnet build` (NuGet audit).
+- **Every day** the published images are scanned again. If `:edge` has a fixable HIGH/CRITICAL finding it is rebuilt from scratch, which pulls in the fixed base image and OS packages (the Dockerfiles upgrade packages at build time). For a release (`:latest`) the scan opens an issue listing what to upgrade; a new patch release fixes it, and the issue closes itself when the scan is clean.
+- **Pinning a version?** Follow the releases, or use `edge` to get rebuilt images automatically.
+
 ## Origin and credits
 
 This is a fork of [A-to-PC/kobra-lan-monitor](https://github.com/A-to-PC/kobra-lan-monitor), built during Kobra 3 Max ownership. See [Kobra 3 Max: The Long Way Round](https://github.com/A-to-PC/Kobra-3-Max-Journey) for that story. The fork adds the print queue, the built-in slicer, slicer and OrcaSlicer integration, the ACE features, Home Assistant, single sign-on, Docker and Helm.

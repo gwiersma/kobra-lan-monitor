@@ -23,6 +23,8 @@ ENV DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
 
 RUN set -eux; \
     apt-get update; \
+    # Security fixes released after the base image was built.
+    apt-get upgrade -y; \
     apt-get install -y --no-install-recommends ca-certificates curl gmsh python3; \
     curl -fsSL "$ANYCUBIC_REPO/dists/noble/main/binary-amd64/Packages" > /tmp/Packages; \
     # One stanza per version; pick the requested one, or the last (newest) one.
