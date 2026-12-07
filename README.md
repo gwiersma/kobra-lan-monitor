@@ -2,12 +2,9 @@
 
 A self-hosted web app for Anycubic Kobra printers (Kobra 3 / S1 generation) with an ACE Pro. It talks to the printer directly over your own network, using the same local LAN protocol as Anycubic Slicer Next. No cloud account, no Anycubic app, no relay.
 
-- **Watch:** live status, temperatures, progress and the camera from any browser, phone included.
-- **Control:** pause, resume, stop, light, temperatures, fan, print speed and ACE drying.
-- **Queue:** a print queue like OctoPrint's. Send from your slicer, or slice in the app, and every print waits until you confirm the build plate is clear, with a camera check to help.
-- **ACE Pro:** slot colours and materials, remaining filament, humidity, drying presets per material, slot mapping per job, and filament sync to OrcaSlicer.
-- **Integrate:** Home Assistant over MQTT discovery, a REST API, and single sign-on (OIDC).
-- **Run it anywhere:** Docker (amd64 and arm64), Helm on Kubernetes, or Windows.
+## Features
+
+Monitor print progress, temperatures and camera feeds, browse printer files and time-lapses, and control prints from your phone or desktop. Queue jobs from OrcaSlicer over Moonraker, upload G-code through the OctoPrint-compatible API, or slice STL, STEP and 3MF files with the built-in OrcaSlicer. Preview toolpaths in 3D and inspect individual layers before printing. Draw a detection zone on the empty build plate photo so the camera checks for small objects within the outline before the next job. See ACE Pro materials, remaining filament and humidity, run drying presets, map slots per job and sync them to OrcaSlicer. Integrate with Home Assistant through MQTT discovery or automate through the REST API. Run on Docker (amd64 or arm64), Kubernetes with Helm, or Windows, and use local login or OpenID Connect.
 
 ![Kobra LAN Monitor dashboard, live mid-print](docs/dashboard-screenshot.png)
 
@@ -110,7 +107,7 @@ The camera helps with the plate rule; it doesn't replace it.
 
 Under **Camera check…** you can:
 - turn the check off;
-- set the **plate area** in the picture (% from each edge), so the frame, cables or the toolhead don't count;
+- under **Detection zone**, choose **Draw zone** and tap the corners of the visible build plate on the empty reference picture. The check uses only the area inside the outline. Choose **Use rectangle** to set the area with percentages instead.
 - set the **sensitivity** (1–10). At the default 5 the camera looks for both concentrated changes from small objects and changes across the plate. Raise it for faint parts, or lower it if light changes cause false alarms;
 - take a new picture of the empty plate;
 - let an empty plate **continue automatically**. This is off by default: a thin or transparent part can look like an empty plate, so only turn it on once the check has been right for a while.

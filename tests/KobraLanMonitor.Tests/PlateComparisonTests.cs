@@ -134,6 +134,38 @@ public class PlateComparisonTests
     }
 
     [Fact]
+    public void A_trapezoid_counts_only_changes_inside_its_outline()
+    {
+        var settings = Defaults with { Zone = [new(0.4, 0.25), new(0.6, 0.25), new(0.8, 0.85), new(0.2, 0.85)] };
+        var reference = EmptyPlate();
+        var outside = WithObject(reference, 34, 41, 18, 10);
+        var inside = WithObject(reference, 77, 62, 3, 3);
+
+        Assert.Equal(PlateVerdict.ObjectSeen, PlateComparison.Compare(reference, outside, Defaults).Verdict);
+        Assert.Equal(new PlateComparisonResult(PlateVerdict.Empty, 0), PlateComparison.Compare(reference, outside, settings));
+        Assert.Equal(PlateVerdict.ObjectSeen, PlateComparison.Compare(reference, inside, settings).Verdict);
+    }
+
+    [Fact]
+    public void Changes_just_outside_the_zone_do_not_bleed_through_blurring()
+    {
+        var settings = Defaults with { Zone = [new(0.2, 0.2), new(0.5, 0.2), new(0.5, 0.8), new(0.2, 0.8)] };
+        var reference = EmptyPlate();
+        var outside = WithObject(reference, W / 2, 30, 20, 50, shade: 255);
+
+        Assert.Equal(new PlateComparisonResult(PlateVerdict.Empty, 0), PlateComparison.Compare(reference, outside, settings));
+    }
+
+    [Fact]
+    public void A_zone_with_crossing_sides_cannot_confirm_an_empty_plate()
+    {
+        var settings = Defaults with { Zone = [new(0.2, 0.2), new(0.8, 0.85), new(0.2, 0.8), new(0.65, 0.2)] };
+        var reference = EmptyPlate();
+
+        Assert.Equal(PlateVerdict.Unknown, PlateComparison.Compare(reference, reference, settings).Verdict);
+    }
+
+    [Fact]
     public void Lower_sensitivity_ignores_a_tiny_change()
     {
         var reference = EmptyPlate();

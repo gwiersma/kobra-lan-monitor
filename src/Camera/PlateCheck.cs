@@ -2,8 +2,8 @@
 namespace KobraLanMonitor;
 
 /// <summary>
-/// Camera check of the build plate (#81), per printer. The plate area is a rectangle as fractions of
-/// the frame (0–1); sensitivity 1–10 controls how small and faint a change can count as an object.
+/// Camera check of the build plate (#81), per printer. The plate area is a polygon or a rectangle
+/// in normalized frame coordinates. Sensitivity 1–10 controls how small and faint a change can count.
 /// Off for auto-confirm by default: the camera only advises unless the user turns that on.
 /// </summary>
 public record PlateCheckSettings(
@@ -13,7 +13,8 @@ public record PlateCheckSettings(
     double Top = 0.25,
     double Right = 0.85,
     double Bottom = 0.95,
-    int Sensitivity = 5)
+    int Sensitivity = 5,
+    PlateZonePoint[]? Zone = null)
 {
     public PlateCheckSettings Normalized()
     {
@@ -54,29 +55,53 @@ public static class PlateComparison
         var detailed = reference.Length == DetailWidth * DetailHeight;
         var (width, height) = detailed ? (DetailWidth, DetailHeight) : (Width, Height);
         var s = settings.Normalized();
-        var (x0, x1) = ((int)(s.Left * width), (int)(s.Right * width));
-        var (y0, y1) = ((int)(s.Top * height), (int)(s.Bottom * height));
+        var (x0, y0, x1, y1) = ((int)(s.Left * width), (int)(s.Top * height), (int)(s.Right * width), (int)(s.Bottom * height));
+        bool[]? mask = null;
+        if (s.Zone is { } zone)
+        {
+            if (!PlateZone.IsValid(zone)) return new(PlateVerdict.Unknown, 0);
+            x0 = (int)(zone.Min(p => p.X) * width);
+            y0 = (int)(zone.Min(p => p.Y) * height);
+            x1 = (int)Math.Ceiling(zone.Max(p => p.X) * width);
+            y1 = (int)Math.Ceiling(zone.Max(p => p.Y) * height);
+            mask = new bool[reference.Length];
+            for (var y = y0; y < y1; y++)
+                for (var x = x0; x < x1; x++)
+                    mask[y * width + x] = PlateZone.Contains(zone, (x + 0.5) / width, (y + 0.5) / height);
+        }
 
-        var a = Blur(reference, width, height);
-        var b = Blur(current, width, height);
+        var a = Blur(reference, width, height, mask);
+        var b = Blur(current, width, height, mask);
         double meanA = 0, meanB = 0;
+        var area = 0;
         for (var y = y0; y < y1; y++)
-            for (var x = x0; x < x1; x++) { meanA += a[y * width + x]; meanB += b[y * width + x]; }
+            for (var x = x0; x < x1; x++)
+            {
+                var index = y * width + x;
+                if (mask != null && !mask[index]) continue;
+                meanA += a[index];
+                meanB += b[index];
+                area++;
+            }
+        if (area == 0) return new(PlateVerdict.Unknown, 0);
         var scale = meanB > 0 ? meanA / meanB : 1;
 
         var changed = 0;
         for (var y = y0; y < y1; y++)
             for (var x = x0; x < x1; x++)
-                if (Math.Abs(a[y * width + x] - b[y * width + x] * scale) > PixelThreshold) changed++;
+            {
+                var index = y * width + x;
+                if ((mask == null || mask[index]) && Math.Abs(a[index] - b[index] * scale) > PixelThreshold) changed++;
+            }
 
-        var percent = 100.0 * changed / ((x1 - x0) * (y1 - y0));
+        var percent = 100.0 * changed / area;
         var objectSeen = percent >= ThresholdPercent(s.Sensitivity)
-            || HasLocalChange(reference, current, width, scale, s.Sensitivity, x0, y0, x1, y1);
+            || HasLocalChange(reference, current, width, scale, s.Sensitivity, x0, y0, x1, y1, mask);
         return new(objectSeen ? PlateVerdict.ObjectSeen : PlateVerdict.Empty, Math.Round(percent, 2));
     }
 
     private static bool HasLocalChange(byte[] reference, byte[] current, int width, double scale, int sensitivity,
-        int x0, int y0, int x1, int y1)
+        int x0, int y0, int x1, int y1, bool[]? mask)
     {
         var detailed = width == DetailWidth;
         var smallestPatchSensitivity = detailed ? 8 : 5;
@@ -90,6 +115,7 @@ public static class PlateComparison
             for (var x = x0; x < x1; x++)
             {
                 var index = y * width + x;
+                if (mask != null && !mask[index]) continue;
                 var difference = reference[index] - current[index] * scale;
                 if (Math.Abs(difference) > threshold) changes[index] = (sbyte)Math.Sign(difference);
             }
@@ -114,21 +140,25 @@ public static class PlateComparison
     }
 
     // 3 x 3 box blur: takes the sensor noise out without losing a small part.
-    private static float[] Blur(byte[] frame, int width, int height)
+    private static float[] Blur(byte[] frame, int width, int height, bool[]? mask)
     {
         var result = new float[frame.Length];
         for (var y = 0; y < height; y++)
             for (var x = 0; x < width; x++)
             {
+                var index = y * width + x;
+                if (mask != null && !mask[index]) continue;
                 float sum = 0; var count = 0;
                 for (var dy = -1; dy <= 1; dy++)
                     for (var dx = -1; dx <= 1; dx++)
                     {
                         int nx = x + dx, ny = y + dy;
                         if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
-                        sum += frame[ny * width + nx]; count++;
+                        var neighbour = ny * width + nx;
+                        if (mask != null && !mask[neighbour]) continue;
+                        sum += frame[neighbour]; count++;
                     }
-                result[y * width + x] = sum / count;
+                result[index] = sum / count;
             }
         return result;
     }

@@ -47,6 +47,8 @@ internal static class PlateEndpoints
         app.MapPut("/api/plate/settings", (PlateCheckSettings? request) =>
         {
             if (request == null) return Results.BadRequest(new { error = "settings required" });
+            if (request.Zone is { } zone && !PlateZone.IsValid(zone))
+                return Results.BadRequest(new { error = $"Draw a zone with 3 to {PlateZone.MaxPoints} distinct corners and no crossing sides. The zone must cover part of the picture." });
             if (appSettings.ActivePrinter is not { } printer) return Results.Conflict(new { error = "no active printer" });
             var index = appSettings.Printers.FindIndex(p => p.Id == printer.Id);
             appSettings.Printers[index] = printer with { PlateCheck = request.Normalized() };

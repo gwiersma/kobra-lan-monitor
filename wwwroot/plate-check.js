@@ -3,6 +3,9 @@
 window.plateCheck = (() => {
   let state = null;
   let shownImage = null;
+  let zone = null;
+  let drawingZone = false;
+  const maxZonePoints = 16;
 
   const $ = id => document.getElementById(id);
 
@@ -76,15 +79,74 @@ window.plateCheck = (() => {
     form.elements.sensitivity.value = s.sensitivity ?? 5;
     for (const side of ['left', 'right', 'top', 'bottom'])
       form.elements[side].value = Math.round((s[side] ?? 0) * 100);
+    zone = s.zone?.slice() ?? null;
+    drawingZone = false;
     showSensitivity();
-    const ref = $('plateReferenceImage');
-    if (state?.hasReference) ref.src = `/api/plate/reference.jpg?t=${Date.parse(state.referenceAt)}`;
-    else ref.removeAttribute('src');
-    $('plateReferenceText').textContent = state?.hasReference
-      ? `Empty plate, taken ${new Date(state.referenceAt).toLocaleString()}`
-      : 'No picture of the empty plate yet: it is taken when you next confirm the plate is clear.';
+    showReference();
+    renderZone();
     $('plateSettingsMsg').textContent = '';
     $('plateSettings').showModal();
+  }
+
+  function showReference() {
+    const ref = $('plateReferenceImage');
+    const src = state?.hasReference ? `/api/plate/reference.jpg?t=${Date.parse(state.referenceAt)}` : null;
+    if (ref.getAttribute('src') !== src) {
+      $('plateZoneImage').hidden = true;
+      $('plateDrawZone').disabled = true;
+      if (src) ref.src = src;
+      else ref.removeAttribute('src');
+    }
+    $('plateReferenceText').textContent = state?.hasReference
+      ? `Empty plate, taken ${new Date(state.referenceAt).toLocaleString()}`
+      : 'Take a reference picture of the empty plate to draw a detection zone.';
+  }
+
+  function rectangle() {
+    const fields = $('plateSettingsForm').elements;
+    const [left, right, top, bottom] = ['left', 'right', 'top', 'bottom'].map(side => Number(fields[side].value) / 100);
+    return [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }];
+  }
+
+  function renderZone() {
+    $('plateRectangle').hidden = zone !== null;
+    $('plateDrawZone').textContent = zone === null ? 'Draw zone' : 'Redraw zone';
+    $('plateUndoPoint').hidden = !drawingZone;
+    $('plateUndoPoint').disabled = !zone?.length;
+    $('plateUseRectangle').hidden = zone === null;
+    $('plateZoneHint').textContent = drawingZone
+      ? 'Tap along the plate edge in order. Add at least 3 corners, then save.'
+      : '';
+    const canvas = $('plateZoneCanvas');
+    canvas.classList.toggle('drawing', drawingZone);
+    const ctx = canvas.getContext('2d');
+    const { width, height } = canvas;
+    ctx.clearRect(0, 0, width, height);
+    const points = zone ?? rectangle();
+    if (!points.length) return;
+
+    const outline = new Path2D();
+    outline.moveTo(points[0].x * width, points[0].y * height);
+    for (const point of points.slice(1)) outline.lineTo(point.x * width, point.y * height);
+    if (points.length >= 3) {
+      outline.closePath();
+      const shade = new Path2D();
+      shade.rect(0, 0, width, height);
+      shade.addPath(outline);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.48)';
+      ctx.fill(shade, 'evenodd');
+    }
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#50e6cf';
+    ctx.stroke(outline);
+    if (zone !== null) {
+      ctx.fillStyle = '#50e6cf';
+      for (const point of points) {
+        ctx.beginPath();
+        ctx.arc(point.x * width, point.y * height, 5, 0, 2 * Math.PI);
+        ctx.fill();
+      }
+    }
   }
 
   function showSensitivity() {
@@ -101,12 +163,14 @@ window.plateCheck = (() => {
       right: Number(form.elements.right.value) / 100,
       top: Number(form.elements.top.value) / 100,
       bottom: Number(form.elements.bottom.value) / 100,
+      zone,
     };
     const res = await fetch('/api/plate/settings', {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
     if (!res.ok) {
-      $('plateSettingsMsg').textContent = 'Could not save the settings.';
+      const error = await res.json().catch(() => null);
+      $('plateSettingsMsg').textContent = error?.error ?? 'Could not save the settings.';
       return;
     }
     $('plateSettings').close();
@@ -120,12 +184,42 @@ window.plateCheck = (() => {
     const body = await res.json().catch(() => null);
     msg.textContent = res.ok ? 'New picture of the empty plate saved.' : (body?.error || 'The camera gave no picture.');
     await load();
-    if (res.ok) openSettings();
+    if (res.ok) showReference();
   }
 
   document.addEventListener('DOMContentLoaded', () => {
     $('plateSettingsForm').elements.sensitivity.addEventListener('input', showSensitivity);
     $('plateImage').addEventListener('click', event => event.target.classList.toggle('big'));
+    $('plateRectangle').addEventListener('input', renderZone);
+    $('plateReferenceImage').addEventListener('load', () => {
+      $('plateZoneImage').hidden = false;
+      $('plateDrawZone').disabled = false;
+    });
+    $('plateReferenceImage').addEventListener('error', () => {
+      $('plateZoneImage').hidden = true;
+      $('plateDrawZone').disabled = true;
+      $('plateReferenceText').textContent = 'The reference picture could not be loaded.';
+    });
+    $('plateDrawZone').addEventListener('click', () => {
+      zone = [];
+      drawingZone = true;
+      renderZone();
+    });
+    $('plateUndoPoint').addEventListener('click', () => {
+      zone.pop();
+      renderZone();
+    });
+    $('plateUseRectangle').addEventListener('click', () => {
+      zone = null;
+      drawingZone = false;
+      renderZone();
+    });
+    $('plateZoneCanvas').addEventListener('click', event => {
+      if (!drawingZone || zone.length >= maxZonePoints) return;
+      const bounds = event.currentTarget.getBoundingClientRect();
+      zone.push({ x: (event.clientX - bounds.left) / bounds.width, y: (event.clientY - bounds.top) / bounds.height });
+      renderZone();
+    });
   });
   load();
   setInterval(load, 5000);
