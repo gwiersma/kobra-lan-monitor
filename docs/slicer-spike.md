@@ -1,5 +1,12 @@
 # Slicer spike (#20): headless slicing in a container
 
+> **Superseded (1.0.0):** the slicer image now bundles OrcaSlicer 2.5.3 for amd64 and arm64. Its
+> Anycubic profiles come as JSON from the OrcaSlicer source at the release commit, and a few values
+> its command line refuses are fixed while flattening (`tools/flatten_slicer_profiles.py`). The build
+> checks that the result slices exactly like OrcaSlicer's own preset resolution
+> (`docker/slicer/check_profiles.py`). The findings below are about Slicer Next 2.0.0.7 and OrcaSlicer
+> with Slicer Next's profiles.
+
 Date: 06/12/2026. Host: x86-64, 8 cores, Fedora 44, Docker. Every run was limited to 4 CPUs
 (`--cpus 4`) and had no network (`--network none`).
 

@@ -104,13 +104,11 @@ nodeSelector: {}
 tolerations: []
 affinity: {}
 
-# Built-in slicer: headless Anycubic Slicer Next (amd64 only). In deployment mode only the slicer is
-# pinned to amd64 nodes, so the monitor itself still runs anywhere. On a cluster without amd64 nodes,
-# set enabled: false.
+# Built-in slicer: headless OrcaSlicer with its Anycubic profiles (image for amd64 and arm64).
 slicer:
   enabled: true
-  # deployment: own Deployment + Service on an amd64 node (default).
-  # sidecar: container in the monitor Pod; pins the whole Pod to amd64.
+  # deployment: own Deployment + Service (default).
+  # sidecar: container in the monitor Pod.
   mode: deployment
   # Annotations on the slicer Pod (deployment mode; as a sidecar it uses podAnnotations),
   # e.g. secret.reloader.stakater.com/reload for an existingTokenSecret.
@@ -140,7 +138,6 @@ slicer:
   existingTokenSecret: ""
   # deployment mode: only the monitor Pods may reach the slicer (needs a CNI that enforces NetworkPolicy).
   networkPolicy: true
-  # Scheduling for a separate Deployment; kubernetes.io/arch=amd64 is always added, because
-  # Anycubic Slicer Next only exists for amd64. A sidecar pins the whole monitor Pod to amd64.
+  # Scheduling for a separate Deployment (a sidecar uses the monitor Pod's).
   nodeSelector: {}
   tolerations: []

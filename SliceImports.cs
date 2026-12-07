@@ -3,11 +3,11 @@ using System.Text.Json;
 
 namespace KobraLanMonitor;
 
-/// <summary>What the slicer sidecar reports for an exported Slicer Next preset (POST /imports/check).</summary>
+/// <summary>What the slicer sidecar reports for an exported OrcaSlicer preset (POST /imports/check).</summary>
 internal record ImportCheck(string Kind, string Name, string Base, string[] Compatible, string[] Ignored,
     string? LayerHeight = null, string? Type = null, string? Vendor = null);
 
-/// <summary>An imported Slicer Next process or filament preset (#27), kept as exported.</summary>
+/// <summary>An imported OrcaSlicer process or filament preset (#27), kept as exported.</summary>
 internal record ImportedProfile(Guid Id, string Kind, string Name, string Base, string[] Compatible,
     string? LayerHeight, string? Type, string? Vendor, DateTimeOffset Imported, JsonElement Profile);
 
@@ -80,7 +80,7 @@ internal sealed class SliceImports(string dataDirectory)
     }
 
     /// <summary>
-    /// The JSON presets in an upload: a single .json export, or a .zip (such as a Slicer Next preset
+    /// The JSON presets in an upload: a single .json export, or a .zip (such as an OrcaSlicer preset
     /// bundle) with .json files. Entries over the size limit or with invalid JSON come back as errors.
     /// </summary>
     internal static List<(string File, JsonElement? Profile, string? Error)> ReadUpload(string fileName, Stream content)

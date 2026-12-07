@@ -10,8 +10,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "tools"), str(ROOT / "docker" / "slicer")]
 
-from flatten_slicer_profiles import flatten, flatten_for_cli, load_all  # noqa: E402
-from profile_updates import latest_package, version_to_publish  # noqa: E402
+from flatten_slicer_profiles import fix_for_cli, flatten, flatten_for_cli, load_all  # noqa: E402
+from orca_updates import build_args, newer, parse_version  # noqa: E402
 import server  # noqa: E402
 
 PROFILES = {
@@ -32,23 +32,19 @@ PROFILES = {
 }
 
 
-@unittest.skipUnless(shutil.which("dpkg"), "Debian package version comparison requires dpkg")
-class PackageUpdateTests(unittest.TestCase):
-    def test_selects_newest_amd64_package_in_unsorted_index(self):
-        index = "\n\n".join(
-            f"Package: anycubicslicernext\nArchitecture: {arch}\nVersion: {version}"
-            for arch, version in [("amd64", "1:2.0.0.10"), ("arm64", "1:2.0.0.11"), ("amd64", "1:2.0.0.7")]
-        )
-        self.assertEqual(latest_package(index)["Version"], "1:2.0.0.10")
+class OrcaUpdateTests(unittest.TestCase):
+    def test_versions(self):
+        self.assertEqual(parse_version("v2.5.3"), (2, 5, 3))
+        self.assertTrue(newer("2.5.10", "2.5.3"))
+        self.assertFalse(newer("2.5.3", "v2.5.3"))
+        for bad in ("nightly-builds", "v2.6.0-beta", "2", "2.5.3\nX=1"):
+            with self.assertRaises(ValueError):
+                parse_version(bad)
 
-    def test_publishes_only_a_newer_package(self):
-        self.assertEqual(version_to_publish("1:2.0.0.10", "1:2.0.0.7"), "1:2.0.0.10")
-        self.assertEqual(version_to_publish("1:2.0.0.10"), "1:2.0.0.10")
-        self.assertIsNone(version_to_publish("1:2.0.0.7", "1:2.0.0.7"))
-        self.assertIsNone(version_to_publish("1:2.0.0.7", "2.0.0.7"))
-        self.assertIsNone(version_to_publish("1:2.0.0.7", "1:2.0.0.10"))
-        with self.assertRaises(ValueError):
-            version_to_publish("1:2.0.0.7\nother=value")
+    def test_build_args(self):
+        release = {"version": "2.5.4", "commit": "a" * 40, "sha256": {"amd64": "b" * 64, "arm64": "c" * 64}}
+        self.assertEqual(build_args(release).splitlines(), [
+            "ORCA_VERSION=2.5.4", f"ORCA_COMMIT={'a' * 40}", f"ORCA_SHA256_AMD64={'b' * 64}", f"ORCA_SHA256_ARM64={'c' * 64}"])
 
 
 class FlattenTests(unittest.TestCase):
@@ -58,13 +54,27 @@ class FlattenTests(unittest.TestCase):
         self.assertEqual(flat["printer_model"], "Kobra")          # from parent
         self.assertEqual(flat["gcode_flavor"], "marlin")          # from grandparent
 
-    def test_profile_for_cli_inherits_its_own_name(self):
+    def test_profile_for_cli_is_complete_without_inherits(self):
+        # OrcaSlicer's CLI takes a profile with an empty inherits as-is.
         flat = flatten_for_cli("process", "0.30 @Kobra 0.6", PROFILES)
-        self.assertEqual(flat["inherits"], "0.30 @Kobra 0.6")
-        self.assertEqual(flat["from"], "user")
+        self.assertEqual(flat["inherits"], "")
+        self.assertEqual(flat["from"], "User")
         self.assertEqual(flat["print_settings_id"], "0.30 @Kobra 0.6")
         self.assertNotIn("instantiation", flat)
         self.assertEqual((flat["layer_height"], flat["wall_loops"]), ("0.3", "2"))
+
+    def test_fixes_values_the_cli_refuses(self):
+        machine = fix_for_cli("machine", {
+            "retraction_distances_when_cut": ["0", "12", "30"],
+            "printable_area": ["0x0", "255x0", "255x255", "0x255"],
+            "bed_exclude_area": ["0x0", "255x0", "255x255", "0x255", "0x0", "2x2", "2x253", "253x253", "253x2", "2x2"]})
+        self.assertEqual(machine["retraction_distances_when_cut"], ["18", "12", "18"])
+        self.assertEqual(machine["bed_exclude_area"], [])
+        corner = ["0x0", "30x0", "30x30", "0x30"]
+        kept = fix_for_cli("machine", {"printable_area": ["0x0", "255x0", "255x255", "0x255"], "bed_exclude_area": corner})
+        self.assertEqual(kept["bed_exclude_area"], corner)
+        filament = fix_for_cli("filament", {"filament_flush_temp": ["nil", "240"]})
+        self.assertEqual(filament["filament_flush_temp"], ["0", "240"])
 
     def test_does_not_change_the_loaded_profiles(self):
         flatten_for_cli("machine", "Kobra 0.6", PROFILES)
@@ -88,6 +98,10 @@ class FlattenTests(unittest.TestCase):
 class CatalogTests(unittest.TestCase):
     def setUp(self):
         self.catalog = server.build_catalog(PROFILES, "1.0")
+
+    def test_only_verified_printers_when_known(self):
+        catalog = server.build_catalog(PROFILES, "1.0", {"Kobra 0.4"})
+        self.assertEqual([m["name"] for m in catalog["machines"]], ["Kobra 0.4"])
 
     def test_only_selectable_profiles(self):
         names = [item["name"] for kind in ("machines", "processes", "filaments") for item in self.catalog[kind]]
@@ -186,7 +200,7 @@ class ImportTests(unittest.TestCase):
                                           Path(temp), self.state)
             process = json.loads((work / "process.json").read_text())
             self.assertEqual((process["name"], process["print_settings_id"], process["inherits"]),
-                             ("My fine", "My fine", "0.20 @Kobra 0.4"))
+                             ("My fine", "My fine", ""))  # complete, so the CLI takes it as-is
             self.assertEqual((process["wall_loops"], process["layer_height"]), ("4", "0.2"))
             self.assertEqual(json.loads((work / "filament.json").read_text())["filament_type"], ["PLA+"])
 

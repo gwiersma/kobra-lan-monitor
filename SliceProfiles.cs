@@ -88,8 +88,8 @@ internal sealed class SliceProfiles(string dataDirectory)
                     return $"Use the original value type for {group.Name}.{setting.Name}.";
                 if (setting.Name is "name" or "inherits" or "from" && setting.Value.GetString() != original.GetString())
                     return $"Keep the supplied value for {group.Name}.{setting.Name}.";
-                // Post-processing scripts are commands the slicer may run. Slicer Next 2.0.0.7's CLI
-                // doesn't run them, but a future version could, so custom profiles can't set any.
+                // Post-processing scripts are commands the slicer may run. OrcaSlicer's CLI refuses
+                // them, but a future version might not, so custom profiles can't set any.
                 if (setting.Name == "post_process" && setting.Value.ValueKind == JsonValueKind.Array
                     && setting.Value.EnumerateArray().Any(item => !string.IsNullOrWhiteSpace(item.GetString())))
                     return $"Post-processing scripts are not allowed ({group.Name}.post_process).";

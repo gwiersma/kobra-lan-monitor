@@ -47,7 +47,7 @@ public class SliceOptionsTests
     [Fact]
     public void Patterns_match_the_sidecar_list()
     {
-        // docker/slicer/server.py keeps the same allowlist; both were checked against Slicer Next 2.0.0.7.
+        // docker/slicer/server.py keeps the same allowlist; both were checked against OrcaSlicer 2.5.3.
         var server = File.ReadAllText(Path.Combine(FindRoot(), "docker", "slicer", "server.py"));
         foreach (var value in SliceOptions.InfillPatterns.Concat(SliceOptions.SupportTypes).Concat(SliceOptions.BrimTypes))
             Assert.Contains($"\"{value}\"", server);

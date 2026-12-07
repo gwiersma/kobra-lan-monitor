@@ -186,7 +186,7 @@ internal static class SlicerEndpoints
             var form = await context.Request.ReadFormAsync(ct);
             var file = form.Files.GetFile("file");
             if (file == null || file.Length == 0 || Path.GetExtension(file.FileName).ToLowerInvariant() is not (".json" or ".zip"))
-                return Results.BadRequest(new { error = "Choose a .json profile or a .zip with profiles exported from Anycubic Slicer Next." });
+                return Results.BadRequest(new { error = "Choose a .json profile or a .zip with profiles exported from OrcaSlicer." });
             if (await slicer.InfoAsync(ct) == null)
                 return Results.Json(new { error = "The slicer is unavailable." }, statusCode: 503);
 

@@ -5,8 +5,8 @@ using System.Text.RegularExpressions;
 namespace KobraLanMonitor;
 
 /// <summary>
-/// Adds a rendered thumbnail to G-code that has none (#56), for the printer's screen. Slicer Next's
-/// command line asks for "; thumbnails = 230x110/PNG" but writes no image (it has no OpenGL).
+/// Adds a rendered thumbnail to G-code that has none (#56), for the printer's screen. The Orca-based
+/// command lines ask for "; thumbnails = 230x110/PNG" but write no image (they have no OpenGL).
 ///
 /// The block goes where the Orca-based slicers put it, straight after "; HEADER_BLOCK_END":
 /// <code>

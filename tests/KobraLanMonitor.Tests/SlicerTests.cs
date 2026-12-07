@@ -67,12 +67,13 @@ public class SlicerTests
     [Theory]
     [InlineData(null, Architecture.X64, true)]
     [InlineData("auto", Architecture.X64, true)]
-    [InlineData("auto", Architecture.Arm64, false)]
-    [InlineData(null, Architecture.Arm64, false)]
-    [InlineData("true", Architecture.Arm64, true)]
-    [InlineData("TRUE", Architecture.Arm64, true)]
+    [InlineData("auto", Architecture.Arm64, true)]
+    [InlineData(null, Architecture.Arm, false)]
+    [InlineData("true", Architecture.Arm, true)]
+    [InlineData("TRUE", Architecture.Arm, true)]
     [InlineData("false", Architecture.X64, false)]
-    public void Slicer_is_on_for_amd64_unless_configured(string? setting, Architecture architecture, bool enabled) =>
+    [InlineData("false", Architecture.Arm64, false)]
+    public void Slicer_is_on_for_amd64_and_arm64_unless_configured(string? setting, Architecture architecture, bool enabled) =>
         Assert.Equal(enabled, SlicerClient.IsEnabled(setting, architecture));
 
     [Fact]
