@@ -76,7 +76,7 @@ public class PlateComparisonTests
     }
 
     // Real frames from a Kobra S1 Max's own camera: a small black part on the textured plate, the
-    // same scene a few seconds later, and the same frame with the part painted over with plate next to it.
+    // same scene a few seconds later, and the empty plate after taking the part off.
     private static byte[] Fixture(string name) => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", $"plate-s1max-{name}.gray"));
 
     [Fact]
@@ -84,6 +84,8 @@ public class PlateComparisonTests
     {
         var withPart = PlateComparison.Compare(Fixture("empty"), Fixture("part"), Defaults);
         Assert.Equal(PlateVerdict.ObjectSeen, withPart.Verdict);
+        // The empty plate as reference, then the part put back somewhere else.
+        Assert.Equal(PlateVerdict.ObjectSeen, PlateComparison.Compare(Fixture("empty"), Fixture("part-put-back"), Defaults).Verdict);
         var sameScene = PlateComparison.Compare(Fixture("part"), Fixture("part-again"), Defaults);
         Assert.Equal(PlateVerdict.Empty, sameScene.Verdict);
         Assert.Equal(0, sameScene.ChangedPercent);
