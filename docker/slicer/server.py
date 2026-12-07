@@ -1,5 +1,6 @@
 """Private HTTP adapter for Anycubic Slicer Next."""
 
+import hmac
 import json
 import os
 import re
@@ -413,10 +414,43 @@ def slice_model(work, model, profiles, plate, timeout, arrange=True, orient=Fals
     return archive
 
 
+def expected_token():
+    """The shared token (#55): SLICER_TOKEN, or the file SLICER_TOKEN_FILE that the app writes.
+
+    None means no token is configured and every request is allowed (the old behaviour). A token file
+    that's configured but missing or empty refuses everything until the app has written it.
+    """
+    token = os.getenv("SLICER_TOKEN", "").strip()
+    if token:
+        return token
+    path = os.getenv("SLICER_TOKEN_FILE", "").strip()
+    if not path:
+        return None
+    try:
+        return Path(path).read_text().strip() or ""
+    except OSError:
+        return ""
+
+
+def authorized(header, expected):
+    if expected is None:
+        return True
+    prefix = "Bearer "
+    supplied = header[len(prefix):].strip() if header and header.startswith(prefix) else ""
+    return bool(expected) and hmac.compare_digest(supplied.encode(), expected.encode())
+
+
 class Handler(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
         self.connection.settimeout(15)
+
+    def refuse_unauthorized(self):
+        """Every endpoint but /healthz (probes) needs the shared token when one is configured."""
+        if self.path == "/healthz" or authorized(self.headers.get("Authorization"), expected_token()):
+            return False
+        self.send_json(401, {"error": "Missing or wrong slicer token."})
+        return True
 
     def send_json(self, status, data):
         body = json.dumps(data).encode()
@@ -446,6 +480,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(422, {"error": str(error)})
 
     def do_GET(self):
+        if self.refuse_unauthorized():
+            return
         state = self.server.state
         if self.path == "/healthz":
             package, bundle = state.update or (None, None)
@@ -469,6 +505,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
+        if self.refuse_unauthorized():
+            return
         if self.path == "/imports/check":
             self.check_import()
             return

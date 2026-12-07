@@ -24,7 +24,8 @@ ENV KOBRA_LAN_MONITOR_DATA_DIR=/app/data \
     FfmpegPath=/usr/bin/ffmpeg \
     HttpPort=8899
 
-RUN mkdir -p /app/data && chown -R $APP_UID /app/data
+# /run/kobra-slicer holds the slicer token that Docker Compose shares with the slicer sidecar (#55).
+RUN mkdir -p /app/data /run/kobra-slicer && chown -R $APP_UID /app/data /run/kobra-slicer
 USER $APP_UID
 
 VOLUME /app/data

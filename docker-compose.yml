@@ -15,7 +15,10 @@ services:
       # auto: the slicer is on for an amd64 host only (Anycubic Slicer Next is amd64-only).
       Slicer__Enabled: "${KOBRA_SLICER_ENABLED:-auto}"
       Slicer__TimeoutSeconds: "${KOBRA_SLICE_TIMEOUT_SECONDS:-120}"
+      # The app creates a random token here; the slicer reads it from the same volume (#55).
+      Slicer__TokenFile: /run/kobra-slicer/token
     volumes:
+      - slicer-token:/run/kobra-slicer
       # Named volume rather than a ./data bind mount: the container runs as a non-root user,
       # and a named volume inherits the image's ownership of /app/data, so it's writable
       # without any host-side chown.
@@ -47,6 +50,10 @@ services:
       PROFILE_CHECK_INTERVAL_SECONDS: "${ANYCUBIC_PROFILE_CHECK_INTERVAL_SECONDS:-86400}"
       SLICER_MAX_TRIANGLES: "${KOBRA_SLICER_MAX_TRIANGLES:-1000000}"
       SLICER_MAX_SLICE_TIME: "${KOBRA_SLICER_MAX_SLICE_TIME:-120}"
+      SLICER_TOKEN_FILE: /run/kobra-slicer/token
+    volumes:
+      - slicer-token:/run/kobra-slicer:ro
 
 volumes:
   kobra-data:
+  slicer-token:

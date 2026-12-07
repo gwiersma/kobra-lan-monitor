@@ -90,4 +90,5 @@ for amd64, so the slicer always runs on an amd64 node (`kubernetes.io/arch: amd6
 | `slicer.resources` | 500m CPU and 512Mi memory requested, 4 CPU and 2Gi limited | Kubernetes container resource settings. |
 | `slicer.tmpSize` | `2Gi` | Size limit of the slicer's scratch space. |
 | `slicer.networkPolicy` | `true` | In `deployment` mode, only let the monitor Pods reach the slicer. |
+| `slicer.existingTokenSecret` | `""` | Secret with a `token` key that the monitor uses to authenticate to the slicer. Empty: the chart generates one and keeps it across upgrades. Set your own with GitOps tools that render without cluster access, or the token changes on every sync. |
 | `slicer.nodeSelector` and `slicer.tolerations` | Empty | Scheduling options for `deployment` mode. `kubernetes.io/arch: amd64` is always added. |

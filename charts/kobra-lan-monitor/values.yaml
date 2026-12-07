@@ -130,6 +130,11 @@ slicer:
       memory: 2Gi
   # Size limit of the slicer's scratch space (/tmp).
   tmpSize: 2Gi
+  # The monitor authenticates to the slicer with a token from a Secret. By default the chart
+  # generates one and keeps it across upgrades (helm install/upgrade). With GitOps tools that render
+  # templates without cluster access (Argo CD, helm template), set your own Secret with a "token" key
+  # here instead, or the token changes on every sync.
+  existingTokenSecret: ""
   # deployment mode: only the monitor Pods may reach the slicer (needs a CNI that enforces NetworkPolicy).
   networkPolicy: true
   # Scheduling for a separate Deployment; kubernetes.io/arch=amd64 is always added, because

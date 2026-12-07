@@ -60,6 +60,11 @@ spec:
               value: "true"
             - name: Slicer__TimeoutSeconds
               value: {{ .Values.slicer.timeoutSeconds | int64 | quote }}
+            - name: Slicer__Token
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "kobra.slicerTokenSecret" . }}
+                  key: token
             {{- end }}
             {{- range $name, $value := .Values.env }}
             - name: {{ $name }}
