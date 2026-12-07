@@ -251,6 +251,15 @@ public static class HaDiscovery
         catch (FormatException) { return []; }
     }
 
+    /// <summary>The queue job behind the file the printer reports. The printer prefixes uploaded files
+    /// with a timestamp ("20261207-185751-Part.gcode" for queue file "Part.gcode"). The active job wins,
+    /// then the most recently started one.</summary>
+    public static QueueJob? QueueJobFor(IEnumerable<QueueJob> jobs, string printerFile) =>
+        jobs.Where(j => printerFile == j.FileName || printerFile.EndsWith("-" + j.FileName, StringComparison.Ordinal))
+            .OrderByDescending(j => j.IsActive)
+            .ThenByDescending(j => j.StartedAt ?? DateTimeOffset.MinValue)
+            .FirstOrDefault();
+
     /// <summary>Temperature and time for drying this unit: its suggested preset, or the defaults.</summary>
     public static (int TargetTemp, int Minutes) DryingSettings(AceBox box) =>
         DryingPresets.All.FirstOrDefault(p => p.Id == box.SuggestedDryingPreset) is { } preset
@@ -422,6 +431,8 @@ public class HomeAssistantMqttService(
                     {
                         var reply = await printerMqtt.SendFileCommandAsync("fileDetails", new { root = "local", filename = file }, ct, useWebTopic: true);
                         var png = HaDiscovery.PreviewImage(reply);
+                        // Files the printer has no thumbnail for (e.g. a queue upload): the queue's own.
+                        if (png is { Length: 0 }) png = QueuePreview(file);
                         if (png == null) nextPreviewTry = DateTimeOffset.UtcNow.AddSeconds(30);
                         else
                         {
@@ -463,6 +474,22 @@ public class HomeAssistantMqttService(
     }
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    /// <summary>The PNG thumbnail of the queue job that printed this file, or empty.</summary>
+    private byte[] QueuePreview(string printerFile)
+    {
+        try
+        {
+            if (HaDiscovery.QueueJobFor(queue.View().Jobs, printerFile) is { } job
+                && queue.Thumbnail(job.Id, out _) is { ContentType: "image/png" } thumbnail)
+                return File.ReadAllBytes(thumbnail.Path);
+        }
+        catch (IOException ex)
+        {
+            logger.LogWarning("Home Assistant: queue thumbnail for {File} not readable: {Error}", printerFile, ex.Message);
+        }
+        return [];
+    }
 
     private static Task PublishAsync(IMqttClient client, string topic, string payload, bool retain, CancellationToken ct) =>
         client.PublishAsync(new MqttApplicationMessageBuilder()
