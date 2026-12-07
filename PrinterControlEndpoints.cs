@@ -21,6 +21,16 @@ internal static class PrinterControlEndpoints
                 : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         });
 
+        // Pause/resume for the dashboard (#88); the same commands as /api/v1 and Home Assistant.
+        app.MapPost("/api/print/pause", async (MqttMonitorService mqtt, CancellationToken ct) =>
+            await mqtt.SendPrintCommandAsync("pause", ct)
+                ? Results.Ok(new { ok = true })
+                : Results.StatusCode(StatusCodes.Status503ServiceUnavailable));
+        app.MapPost("/api/print/resume", async (MqttMonitorService mqtt, CancellationToken ct) =>
+            await mqtt.SendPrintCommandAsync("resume", ct)
+                ? Results.Ok(new { ok = true })
+                : Results.StatusCode(StatusCodes.Status503ServiceUnavailable));
+
         app.MapPost("/api/print/stop", async (MqttMonitorService mqtt, CancellationToken ct) =>
         {
             var sent = await mqtt.SendPrintCommandAsync("stop", ct);

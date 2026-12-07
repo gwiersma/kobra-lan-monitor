@@ -255,6 +255,8 @@
   .camera-frame .placeholder { color: var(--muted); font-size: 0.85rem; }
 
   .header-row { text-align: center; }
+  .print-actions { display: flex; align-items: center; gap: 10px; margin: 10px 0 4px; }
+  .print-actions button { min-width: 110px; min-height: 38px; padding: 8px 16px; font-size: 0.9rem; font-weight: 600; letter-spacing: 0; border-radius: 8px; }
   .stop-btn {
     flex-shrink: 0;
     background: var(--bad);
@@ -269,9 +271,6 @@
   }
   .stop-btn:hover { filter: brightness(1.1); }
   .stop-btn:disabled { opacity: 0.6; cursor: default; }
-  .stop-status { font-size: 0.8rem; margin-top: 6px; text-align: right; min-height: 1.1em; }
-  .stop-status.ok { color: var(--good); }
-  .stop-status.fail { color: var(--bad); }
 
   .status-main-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
   .print-thumb { width: 64px; height: 64px; border-radius: 6px; object-fit: contain; background: #000; flex-shrink: 0; }
@@ -403,8 +402,6 @@
     .tab-links { grid-column: 1 / -1; grid-row: 2; }
     .tab-links a { padding: 12px 14px; }
     .tab-actions { align-items: flex-end; flex-direction: column; gap: 0; }
-    .stop-btn { padding: 10px 12px; font-size: 0.8rem; min-height: 44px; }
-    .stop-status:empty { display: none; }
     .theme-toggle, .printer-manage-btn { width: 44px; height: 44px; }
     .printer-select { min-height: 44px; max-width: 130px; }
     h1 { font-size: 1.15rem; }
@@ -458,8 +455,6 @@
       <a href="/advanced.html">Advanced</a>
     </div>
     <div class="tab-actions">
-      <button class="stop-btn" id="stopBtn" onclick="emergencyStop()">EMERGENCY STOP</button>
-      <div class="stop-status" id="stopStatus"></div>
     </div>
   </nav>
   <div class="header-row">
@@ -497,6 +492,12 @@
             <span id="layerText">Layer -- / --</span>
             <span id="progressPct">--%</span>
           </div>
+        </div>
+
+        <div class="print-actions" id="printActions" hidden>
+          <button type="button" class="toggle-btn" id="pauseBtn" onclick="togglePause()">Pause</button>
+          <button type="button" class="stop-btn" id="stopBtn" onclick="stopPrint()">Stop</button>
+          <span class="control-status" id="pauseStatus" role="status"></span>
         </div>
 
         <div class="stats-grid">
@@ -749,6 +750,7 @@
         connText.textContent = s.connectionStatus.charAt(0).toUpperCase() + s.connectionStatus.slice(1);
 
         document.getElementById('stateBadge').textContent = s.state || 'Unknown';
+        renderPauseButton(s.state, s.connectionStatus === 'connected');
         document.getElementById('filename').textContent = s.filename || '';
         updatePrintThumb(s.filename);
 
@@ -940,31 +942,62 @@
       fetch('/api/camera/stop', { method: 'POST' }).catch(() => {});
     }
 
-    async function emergencyStop() {
-      if (!confirm('Stop the current print immediately? This cannot be undone.')) return;
+    // Pause/resume toggle (#88). Follows the printer's own state, so a pause from the printer screen
+    // or Slicer Next also turns it into Resume. Waits for the state to change after a click.
+    let pauseRequest = null; // { from, at }
 
+    function renderPauseButton(state, connected) {
+      const actions = document.getElementById('printActions');
+      const button = document.getElementById('pauseBtn');
+      const paused = state === 'paused';
+      const moving = state === 'pausing' || state === 'resuming';
+      actions.hidden = !(state === 'printing' || paused || moving || pauseRequest);
+      if (pauseRequest && (state !== pauseRequest.from || Date.now() - pauseRequest.at > 20000)) {
+        if (state === pauseRequest.from) document.getElementById('pauseStatus').textContent = 'The printer did not respond yet.';
+        pauseRequest = null;
+      }
+      const goingTo = pauseRequest ? (pauseRequest.from === 'paused' ? 'resuming' : 'pausing') : moving ? state : null;
+      button.textContent = goingTo === 'resuming' ? 'Resuming…' : goingTo === 'pausing' ? 'Pausing…' : paused ? 'Resume' : 'Pause';
+      button.classList.toggle('on', paused && !goingTo);
+      button.disabled = !connected || !!goingTo || !(state === 'printing' || paused);
+      document.getElementById('stopBtn').disabled = !connected || state === 'stopping';
+    }
+
+    async function togglePause() {
+      const state = document.getElementById('stateBadge').textContent;
+      if (state !== 'printing' && state !== 'paused') return;
+      const status = document.getElementById('pauseStatus');
+      status.textContent = '';
+      pauseRequest = { from: state, at: Date.now() };
+      renderPauseButton(state, true);
+      try {
+        const res = await fetch(state === 'paused' ? '/api/print/resume' : '/api/print/pause', { method: 'POST' });
+        if (!res.ok) {
+          pauseRequest = null;
+          status.textContent = 'Failed: no live connection to the printer.';
+        }
+      } catch {
+        pauseRequest = null;
+        status.textContent = 'Failed: the app did not answer.';
+      }
+      await poll();
+    }
+
+    async function stopPrint() {
+      if (!confirm('Stop the current print? This cannot be undone.')) return;
       const btn = document.getElementById('stopBtn');
-      const status = document.getElementById('stopStatus');
+      const status = document.getElementById('pauseStatus');
       btn.disabled = true;
-      status.className = 'stop-status';
-      status.textContent = 'Sending stop command...';
-
+      status.textContent = 'Stopping…';
       try {
         const res = await fetch('/api/print/stop', { method: 'POST' });
-        if (res.ok) {
-          status.className = 'stop-status ok';
-          status.textContent = 'Stop command sent.';
-        } else {
-          status.className = 'stop-status fail';
-          status.textContent = 'Failed: no live connection to printer.';
-        }
-      } catch (err) {
-        status.className = 'stop-status fail';
-        status.textContent = 'Failed: could not reach server.';
+        status.textContent = res.ok ? 'Stop command sent.' : 'Failed: no live connection to the printer.';
+      } catch {
+        status.textContent = 'Failed: the app did not answer.';
       } finally {
         btn.disabled = false;
-        setTimeout(() => { status.textContent = ''; status.className = 'stop-status'; }, 8000);
       }
+      await poll();
     }
 
     let lastThumbFilename = null;
