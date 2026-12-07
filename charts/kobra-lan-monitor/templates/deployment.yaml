@@ -56,6 +56,8 @@ spec:
               {{- else }}
               value: "http://127.0.0.1:8080"
               {{- end }}
+            - name: Slicer__Enabled
+              value: "true"
             - name: Slicer__TimeoutSeconds
               value: {{ .Values.slicer.timeoutSeconds | toString | quote }}
             {{- end }}
@@ -113,7 +115,8 @@ spec:
       volumes:
         {{- if and .Values.slicer.enabled (eq .Values.slicer.mode "sidecar") }}
         - name: slicer-tmp
-          emptyDir: {}
+          emptyDir:
+            sizeLimit: {{ .Values.slicer.tmpSize }}
         {{- end }}
         - name: data
           {{- if .Values.persistence.enabled }}
@@ -124,7 +127,12 @@ spec:
           {{- end }}
         - name: tmp
           emptyDir: {}
-      {{- with .Values.nodeSelector }}
+      {{- /* Anycubic Slicer Next only exists for amd64, so a slicer sidecar pins the Pod to amd64 nodes. */}}
+      {{- $nodeSelector := .Values.nodeSelector | default dict }}
+      {{- if and .Values.slicer.enabled (eq .Values.slicer.mode "sidecar") }}
+      {{- $nodeSelector = merge (dict "kubernetes.io/arch" "amd64") $nodeSelector }}
+      {{- end }}
+      {{- with $nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
       {{- end }}

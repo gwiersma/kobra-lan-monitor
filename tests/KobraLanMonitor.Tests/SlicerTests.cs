@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using KobraLanMonitor;
 using Microsoft.Extensions.Configuration;
@@ -18,7 +19,7 @@ public class SlicerTests
         var ct = limit.Token;
         var printer = new PrinterProfile("test-printer", "Test printer", "localhost");
         var settings = new AppSettings { Printers = [printer], ActivePrinterId = printer.Id };
-        var configuration = new ConfigurationManager { ["Slicer:Url"] = "http://slicer", ["Slicer:TimeoutSeconds"] = "42" };
+        var configuration = new ConfigurationManager { ["Slicer:Url"] = "http://slicer", ["Slicer:Enabled"] = "true", ["Slicer:TimeoutSeconds"] = "42" };
         var printerState = new PrinterState();
         using var mqtt = new MqttMonitorService(printerState, settings, configuration, NullLogger<MqttMonitorService>.Instance);
         using var queue = new PrintQueueService(printerState, settings, mqtt, NullLogger<PrintQueueService>.Instance);
@@ -61,6 +62,27 @@ public class SlicerTests
         {
             await jobs.StopAsync(CancellationToken.None);
         }
+    }
+
+    [Theory]
+    [InlineData(null, Architecture.X64, true)]
+    [InlineData("auto", Architecture.X64, true)]
+    [InlineData("auto", Architecture.Arm64, false)]
+    [InlineData(null, Architecture.Arm64, false)]
+    [InlineData("true", Architecture.Arm64, true)]
+    [InlineData("TRUE", Architecture.Arm64, true)]
+    [InlineData("false", Architecture.X64, false)]
+    public void Slicer_is_on_for_amd64_unless_configured(string? setting, Architecture architecture, bool enabled) =>
+        Assert.Equal(enabled, SlicerClient.IsEnabled(setting, architecture));
+
+    [Fact]
+    public async Task Slicer_is_unavailable_when_disabled()
+    {
+        var configuration = new ConfigurationManager { ["Slicer:Url"] = "http://slicer", ["Slicer:Enabled"] = "false" };
+        using var handler = new ControlledSidecar();
+        var slicer = new SlicerClient(new TestClients(handler), configuration);
+        Assert.Null(await slicer.InfoAsync(CancellationToken.None));
+        Assert.Equal(0, handler.Calls);
     }
 
     [Fact]

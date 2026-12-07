@@ -63,7 +63,7 @@
       field('sliceControls').hidden = !available;
       chooseButton.disabled = uploading;
       if (available) {
-        field('sliceBundle').textContent = `${info.engine || 'Anycubic Slicer Next'} ${info.packageVersion} · profile bundle ${info.profileVersion}`;
+        field('sliceBundle').textContent = `Anycubic Slicer Next ${info.packageVersion} · profile bundle ${info.profileVersion}`;
         field('sliceUpdate').hidden = !info.availableProfileVersion;
         field('sliceUpdate').textContent = info.availableProfileVersion
           ? `Anycubic profile bundle ${info.availableProfileVersion} is available in Slicer Next ${info.availablePackageVersion}. Rebuild the slicer sidecar to use it.`

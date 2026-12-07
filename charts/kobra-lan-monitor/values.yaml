@@ -124,6 +124,11 @@ slicer:
     limits:
       cpu: "4"
       memory: 2Gi
-  # Scheduling for a separate Deployment. A sidecar follows the monitor Pod.
+  # Size limit of the slicer's scratch space (/tmp).
+  tmpSize: 2Gi
+  # deployment mode: only the monitor Pods may reach the slicer (needs a CNI that enforces NetworkPolicy).
+  networkPolicy: true
+  # Scheduling for a separate Deployment; kubernetes.io/arch=amd64 is always added, because
+  # Anycubic Slicer Next only exists for amd64. A sidecar pins the whole monitor Pod to amd64.
   nodeSelector: {}
   tolerations: []

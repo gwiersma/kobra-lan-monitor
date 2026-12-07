@@ -1,4 +1,4 @@
-"""Private HTTP adapter for the slicer CLI."""
+"""Private HTTP adapter for Anycubic Slicer Next."""
 
 import json
 import os
@@ -20,9 +20,10 @@ from profile_updates import check_updates
 MAX_MODEL = 100 * 1024 * 1024
 MAX_PROFILE = 256 * 1024
 PROFILES = Path("/opt/kobra-slicer/profiles")
-ENGINE = os.getenv("SLICER_ENGINE", "Anycubic Slicer Next")
-CLI = os.getenv("SLICER_CLI", "/usr/bin/AnycubicSlicerNext")
-VENDOR = Path(os.getenv("SLICER_VENDOR", "/usr/share/AnycubicSlicerNext/resources/profiles/Anycubic"))
+CLI = "/usr/bin/AnycubicSlicerNext"
+VENDOR = Path("/usr/share/AnycubicSlicerNext/resources/profiles/Anycubic")
+# 127.0.0.1 when the app shares the network namespace (Kubernetes sidecar); 0.0.0.0 for a separate container.
+BIND = os.getenv("SLICER_BIND", "0.0.0.0")
 MANIFEST = VENDOR.with_suffix(".json")
 MAX_TRIANGLES = int(os.getenv("SLICER_MAX_TRIANGLES", "1000000"))
 MAX_SLICE_TIME = int(os.getenv("SLICER_MAX_SLICE_TIME", "120"))
@@ -39,10 +40,8 @@ class SliceError(Exception):
 
 class State:
     def __init__(self):
-        version, checksum = ("/opt/orca/VERSION", "/opt/orca/SHA256") if ENGINE == "OrcaSlicer" else (
-            "/etc/anycubic-slicer-version", "/etc/anycubic-slicer-sha256")
-        self.package_version = Path(version).read_text().strip()
-        self.package_checksum = Path(checksum).read_text().strip()
+        self.package_version = Path("/etc/anycubic-slicer-version").read_text().strip()
+        self.package_checksum = Path("/etc/anycubic-slicer-sha256").read_text().strip()
         self.profile_version = json.loads(MANIFEST.read_text())["version"]
         self.defaults = {kind: json.loads((PROFILES / f"{kind}.json").read_text()) for kind in KINDS}
         self.all = load_all(VENDOR)
@@ -213,11 +212,6 @@ def slice_model(work, model, profiles, plate, timeout):
     command = [CLI, "--slice", str(plate), "--arrange", "0" if project else "1",
                "--mtcpp", str(MAX_TRIANGLES), "--mstpp", str(min(MAX_SLICE_TIME, timeout)),
                "--outputdir", str(output)]
-    if ENGINE == "OrcaSlicer":
-        data = work / "data"
-        data.mkdir()
-        (data / "system").symlink_to(VENDOR.parent, target_is_directory=True)
-        command += ["--datadir", str(data)]
     if profiles is not None:
         command += ["--load-settings", f"{profiles / 'machine.json'};{profiles / 'process.json'}",
                     "--load-filaments", str(profiles / "filament.json")]
@@ -241,9 +235,7 @@ def slice_model(work, model, profiles, plate, timeout):
         reason = detail.get("error_string")
         if not reason or reason == "Success.":
             reason = "Check that the model is valid and fits the build plate."
-        if project and ENGINE == "OrcaSlicer":
-            reason += " For Anycubic Slicer Next projects, try the matching Anycubic backend."
-        raise SliceError(f"{ENGINE} failed (exit {exit_code}). {reason[:300]}")
+        raise SliceError(f"Anycubic Slicer Next failed (exit {exit_code}). {reason[:300]}")
     if len(gcode) > 64 or size > MAX_EXPANDED:
         raise SliceError("The slicer output exceeds the plate or G-code size limit.")
     with zipfile.ZipFile(archive, "w") as result_archive:
@@ -274,7 +266,6 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/healthz":
             package, bundle = state.update or (None, None)
             self.send_json(200, {
-                "engine": ENGINE,
                 "packageVersion": state.package_version,
                 "profileVersion": state.profile_version,
                 "availablePackageVersion": package,
@@ -343,12 +334,12 @@ if __name__ == "__main__":
         raise ValueError("SLICER_MAX_TRIANGLES must be positive and SLICER_MAX_SLICE_TIME must be 1–3600 seconds.")
     state = State()
     interval = int(os.getenv("PROFILE_CHECK_INTERVAL_SECONDS", "86400"))
-    if ENGINE == "Anycubic Slicer Next" and interval > 0:
+    if interval > 0:
         repo = os.getenv("ANYCUBIC_REPO", "https://cdn-platform-slicer.anycubicloud.com/prod").rstrip("/")
         threading.Thread(target=check_updates, args=(
             repo, state.package_version, state.package_checksum, state.profile_version, str(MANIFEST).lstrip("/"),
             interval, state.publish,
         ), daemon=True).start()
-    with ThreadingHTTPServer(("0.0.0.0", 8080), Handler) as server:
+    with ThreadingHTTPServer((BIND, 8080), Handler) as server:
         server.state = state
         server.serve_forever()

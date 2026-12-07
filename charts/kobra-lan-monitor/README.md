@@ -65,9 +65,17 @@ helm install kobra charts/kobra-lan-monitor -n kobra --create-namespace \
 
 ## Slicer
 
-Enable the optional OrcaSlicer with `--set slicer.enabled=true`. The default mode runs it in
-the monitor Pod. To schedule it independently, also set `slicer.mode=deployment`. The separate
-Deployment listens on an internal ClusterIP Service on port 8080.
+Enable the optional Anycubic Slicer Next sidecar with `--set slicer.enabled=true`. Anycubic only
+publishes Slicer Next for amd64, so the slicer always runs on an amd64 node (`kubernetes.io/arch: amd64`):
+
+- `slicer.mode=sidecar` (default) runs it in the monitor Pod. That pins the whole Pod to amd64 nodes.
+  The slicer listens on 127.0.0.1 only.
+- `slicer.mode=deployment` gives it its own Deployment and ClusterIP Service on port 8080. The monitor
+  itself can then run on any node, including arm64. A NetworkPolicy lets only the monitor Pods reach
+  the slicer (`slicer.networkPolicy`).
+
+No slicer image is published yet. Build `docker/slicer/Dockerfile` for linux/amd64, push it to your
+own registry, and set `slicer.image.repository` and `slicer.image.tag`.
 
 | Value | Default | Description |
 | --- | --- | --- |
@@ -80,4 +88,6 @@ Deployment listens on an internal ClusterIP Service on port 8080.
 | `slicer.maxSliceTime` | `120` | Sidecar's CLI deadline and maximum time per plate, in seconds. |
 | `slicer.maxTriangles` | `1000000` | CLI triangle limit per plate. |
 | `slicer.resources` | 500m CPU and 512Mi memory requested, 4 CPU and 2Gi limited | Kubernetes container resource settings. |
-| `slicer.nodeSelector` and `slicer.tolerations` | Empty | Scheduling options for `deployment` mode. |
+| `slicer.tmpSize` | `2Gi` | Size limit of the slicer's scratch space. |
+| `slicer.networkPolicy` | `true` | In `deployment` mode, only let the monitor Pods reach the slicer. |
+| `slicer.nodeSelector` and `slicer.tolerations` | Empty | Scheduling options for `deployment` mode. `kubernetes.io/arch: amd64` is always added. |

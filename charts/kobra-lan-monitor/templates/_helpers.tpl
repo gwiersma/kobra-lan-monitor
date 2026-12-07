@@ -57,17 +57,25 @@ app.kubernetes.io/component: slicer
     - name: slicer-http
       containerPort: 8080
   env:
+    {{- if eq .Values.slicer.mode "sidecar" }}
+    # Shares the Pod network with the monitor: listen on localhost only.
+    - name: SLICER_BIND
+      value: "127.0.0.1"
+    {{- end }}
     - name: SLICER_MAX_TRIANGLES
       value: {{ .Values.slicer.maxTriangles | toString | quote }}
     - name: SLICER_MAX_SLICE_TIME
       value: {{ .Values.slicer.maxSliceTime | toString | quote }}
+  # exec rather than httpGet: in sidecar mode the slicer listens on 127.0.0.1 only.
   livenessProbe:
-    httpGet: { path: /healthz, port: slicer-http }
+    exec: { command: [python3, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=5)"] }
     initialDelaySeconds: 10
     periodSeconds: 30
+    timeoutSeconds: 10
   readinessProbe:
-    httpGet: { path: /healthz, port: slicer-http }
+    exec: { command: [python3, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=5)"] }
     periodSeconds: 10
+    timeoutSeconds: 10
   resources:
     {{- toYaml .Values.slicer.resources | nindent 4 }}
   volumeMounts:

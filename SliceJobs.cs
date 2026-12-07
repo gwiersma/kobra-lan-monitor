@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading.Channels;
 
@@ -7,15 +8,28 @@ namespace KobraLanMonitor;
 
 internal record SliceJob(Guid Id, string PrinterId, string FileName, string Status, string? Error = null, string? Warning = null);
 internal record SlicerInfo(string PackageVersion, string ProfileVersion,
-    string? AvailablePackageVersion, string? AvailableProfileVersion, string? Engine = null);
+    string? AvailablePackageVersion, string? AvailableProfileVersion);
 
 internal sealed class SlicerClient(IHttpClientFactory clients, IConfiguration configuration)
 {
     internal const int MaxModelBytes = 100 * 1024 * 1024;
     internal const int MaxProfileBytes = 256 * 1024;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-    private readonly Uri? _url = Uri.TryCreate(configuration["Slicer:Url"]?.TrimEnd('/') + "/", UriKind.Absolute, out var url)
+    private readonly Uri? _url = IsEnabled(configuration["Slicer:Enabled"], RuntimeInformation.OSArchitecture)
+        && Uri.TryCreate(configuration["Slicer:Url"]?.TrimEnd('/') + "/", UriKind.Absolute, out var url)
         && url.Scheme is "http" or "https" ? url : null;
+
+    /// <summary>
+    /// Slicer:Enabled is auto (default), true or false. Anycubic Slicer Next only exists for amd64, so
+    /// auto turns the slicer on for an amd64 host only. Use true when the slicer runs on another
+    /// (amd64) machine than this app.
+    /// </summary>
+    internal static bool IsEnabled(string? setting, Architecture architecture) => setting?.Trim().ToLowerInvariant() switch
+    {
+        "true" => true,
+        "false" => false,
+        _ => architecture == Architecture.X64,
+    };
     private readonly int _timeout = Math.Clamp(configuration.GetValue("Slicer:TimeoutSeconds", 120), 1, 3600);
 
     public async Task<SlicerInfo?> InfoAsync(CancellationToken ct)

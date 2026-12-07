@@ -366,15 +366,29 @@ docker run -d --name kobra-lan-monitor -p 8899:8899 -v kobra-data:/app/data ghcr
 - The container runs as a non-root user and exposes a `/healthz` endpoint used by its built-in healthcheck.
 - The default bridge network supports the app’s outgoing HTTP and MQTT connections to the printer on your LAN.
 
-### Ingebouwde slicer
+### Built-in slicer (amd64)
 
-Enable the optional OrcaSlicer service from a checkout.
+The optional slicer sidecar runs the official [Anycubic Slicer Next](https://www.anycubic.com/pages/anycubic-slicer-next) Linux package (AGPL-3.0) headless. Anycubic only publishes that package for amd64. So the slicer works on an amd64 host only. On a Raspberry Pi or another arm64 host the slicer function stays off, and everything else works as usual.
+
+Build and start it from a checkout:
 
 ```sh
-docker compose --profile slicer up -d
+docker compose --profile slicer up -d --build
 ```
 
-The first time **Queue** finds the sidecar, it asks which Anycubic Slicer Next profiles this printer uses:
+The image build downloads the package from Anycubic's APT repository and checks its SHA-256. Set `ANYCUBIC_SLICER_VERSION` to build another Slicer Next version.
+
+**When the slicer is on.** The app setting `Slicer__Enabled` decides:
+
+| Value | Slicer function |
+| --- | --- |
+| `auto` (default) | On when the app runs on amd64, off otherwise. |
+| `true` | Always on. Use this when the slicer runs on a separate amd64 machine or node. |
+| `false` | Always off. |
+
+The slicer must also be reachable on `Slicer__Url`. Without a reachable slicer, **Queue** hides the slice controls.
+
+**Choosing profiles.** The first time **Queue** finds the sidecar, it asks which Anycubic Slicer Next profiles this printer uses:
 - the printer model, suggested from the printer's name;
 - one or more nozzles;
 - the process profiles (layer heights), with the *Standard* ones ticked by default;
@@ -382,37 +396,30 @@ The first time **Queue** finds the sidecar, it asks which Anycubic Slicer Next p
 
 Only profiles Slicer Next lists as selectable and that suit the chosen nozzles are offered. You can choose **Set up later**, and change the choice at any time with **Choose profiles**. Each printer keeps its own choice.
 
-To slice, pick a printer (nozzle), process and filament profile from your selection and use **Choose STL** for a model of up to 100 MB. The app remembers the last combination per printer. If the sidecar's profile bundle no longer has a profile you selected, **Queue** says so. Without a selection, the fixed default profile is used: Kobra 3 Max with a 0.4 mm nozzle, 0.20 mm Standard and Anycubic PLA. Slice jobs run one at a time. The resulting G-code joins the selected printer's regular queue and follows the **Plate is clear** rule.
+**Slicing.** Use **Choose model** on **Queue**:
+- **STL or STEP** (`.step`/`.stp`) slices with the printer, process and filament profile you pick from your selection. The app remembers the last combination per printer. Without a selection, the fixed default is used: Kobra 3 Max with a 0.4 mm nozzle, 0.20 mm Standard and Anycubic PLA. STEP models are meshed with Gmsh first.
+- **A 3MF project** slices with its own saved settings. Choose one plate or **All plates**: every plate becomes its own queue job. When the app knows the active printer's model, a project for another model asks for confirmation first. Mesh-only 3MF files must be saved as a project or exported to STL. Projects with post-processing scripts are refused.
+- **A sliced `.gcode.3mf`** goes straight into the queue, one job per plate. That also works without the slicer, via **Add G-code to queue** or the OctoPrint-compatible `/api/files/local`.
 
-The service uses `ghcr.io/gwiersma/kobra-lan-monitor-slicer:edge` by default. Set `KOBRA_SLICER_IMAGE` to a matching release image when pinning the monitor version. Use `--build` to build both services from this checkout.
+Models can be up to 100 MB. Slice jobs run one at a time. The resulting G-code joins the selected printer's regular queue and follows the **Plate is clear** rule. If the sidecar's profile bundle no longer has a profile you selected, **Queue** says so.
 
-For Helm, enable the slicer in the monitor Pod with `--set slicer.enabled=true`. Add `--set slicer.mode=deployment` to give it a separate Deployment and ClusterIP Service. Both modes keep the slicer HTTP port internal. See the [Helm values](charts/kobra-lan-monitor/README.md#slicer) for the image, resource and scheduling settings.
+**Custom profiles.** **Edit profile** saves changed JSON settings under your own name, in `/app/data/slicer-profiles`. A custom profile replaces the chosen profiles for STL and STEP, and the project settings for a 3MF.
 
-In **Queue**, select a saved profile or use the Kobra 3 Max 0.4 mm, 0.20 mm Standard and Anycubic PLA defaults for STL and STEP (`.step` or `.stp`). A 3MF project uses its embedded settings unless you select a saved profile. Choose one plate or **All plates** to create a named queue job for each plate. When the monitor has identified the active printer over LAN, a project for a different model requires confirmation before slicing. Mesh-only 3MF files need to be saved as projects or exported to STL. Remove empty plates and disable post-processing scripts before saving a project for headless slicing.
+**Limits.** These Compose variables tune the slicer:
+- `KOBRA_SLICER_CPUS`, default 4;
+- `KOBRA_SLICER_MEMORY`, default 2g;
+- `KOBRA_SLICE_TIMEOUT_SECONDS`, the app's deadline per job;
+- `KOBRA_SLICER_MAX_SLICE_TIME`, the time cap inside the slicer;
+- `KOBRA_SLICER_MAX_TRIANGLES`, the triangle limit per plate, default 1,000,000.
 
-Upload a `.gcode.3mf` with **Add G-code to queue** even when the slicer is disabled. The monitor extracts the plate G-code directly. The OctoPrint-compatible `/api/files/local` endpoint accepts it too. **Upload** holds the jobs, and **Upload and Print** queues them behind the usual plate-clear check.
+Raise both timeouts together for long slices.
 
-STEP uploads are tessellated by Gmsh before slicing. Use **Edit profile** to save JSON settings under a new name. Profiles are stored in `/app/data/slicer-profiles`. A profile saved with a different engine or bundle may need to be recreated from the current defaults. The monitor processes one slice request at a time, accepts models up to 100 MB, and keeps slice status until restart.
+**Updates.** At startup and every 24 hours the sidecar checks Anycubic's APT index. **Queue** shows when a newer profile bundle is available. To install it, rebuild the sidecar.
 
-| Host | Starting point |
-| --- | --- |
-| Raspberry Pi 4 (64-bit OS, 4 GB RAM or more) | 2 CPUs and 2 GiB for the slicer. Keep meshes and projects small. |
-| Raspberry Pi 5 (64-bit OS, 4 GB RAM or more) | 4 CPUs and 2 GiB. Allow extra time for multi-plate projects. |
-| x86-64 | 4 CPUs and 2 GiB. Raise memory for complex meshes or multiple materials. |
-
-Set `KOBRA_SLICER_CPUS` and `KOBRA_SLICER_MEMORY` in Compose. `KOBRA_SLICE_TIMEOUT_SECONDS` controls the monitor's deadline. `KOBRA_SLICER_MAX_SLICE_TIME` caps the time spent in the CLI for the whole request and is passed as its per-plate limit. Raise both timeouts together for long slices. `KOBRA_SLICER_MAX_TRIANGLES` sets the CLI triangle limit per plate (default 1,000,000).
-
-- If the slice controls are missing, check `docker compose --profile slicer logs slicer`. In Helm, check the `slicer` container logs and its `/healthz` readiness probe.
-- If the slicer is killed, reduce model complexity or raise its memory limit. For a timeout on a multi-plate project, try slicing one plate at a time.
-- Some Anycubic Slicer Next settings are incompatible with OrcaSlicer. On amd64 you can build the local Anycubic Slicer Next backend for those projects or to match the desktop engine.
-
-```sh
-docker compose build kobra-lan-monitor
-docker build -t kobra-slicer-anycubic -f docker/slicer/Dockerfile .
-KOBRA_SLICER_IMAGE=kobra-slicer-anycubic docker compose --profile slicer up -d --no-build --pull never
-```
-
-The published amd64 and arm64 images contain upstream OrcaSlicer [v2.5.3 source](https://github.com/OrcaSlicer/OrcaSlicer/tree/v2.5.3) binaries and its [GNU AGPL v3 license](https://github.com/OrcaSlicer/OrcaSlicer/blob/v2.5.3/LICENSE.txt) at `/opt/orca/LICENSE.txt`. The image labels identify the same source tag, and the monitor's MIT license is at `/usr/share/doc/kobra-slicer/LICENSE`. The published image uses OrcaSlicer's upstream profile bundle. The local Anycubic build uses a different Dockerfile and image name.
+**Troubleshooting.**
+- If the slice controls are missing, check `Slicer__Enabled`, and look at `docker compose --profile slicer logs slicer`.
+- If the slicer is killed, reduce model complexity or raise its memory limit.
+- For a timeout on a multi-plate project, slice one plate at a time.
 
 ## Running on Kubernetes (Helm)
 

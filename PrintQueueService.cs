@@ -104,7 +104,9 @@ public class PrintQueueService(
             {
                 var entry = entries[number];
                 await using var gcode = entry.Open();
-                var name = SlicerArchive.GcodeName(fileName, expectedPlates != null || entries.Count > 1 ? number : null);
+                // Number the jobs only when it tells them apart: a single-plate project stays "name.gcode".
+                var numbered = plates.Count > 1 || entries.Count > 1 || number != 1;
+                var name = SlicerArchive.GcodeName(fileName, numbered ? number : null);
                 stored.Add(await StoreAsync(printer, name, gcode, hold, ct, entry.Length));
             }
         }
