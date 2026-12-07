@@ -86,7 +86,7 @@ public static partial class GcodeMetadataReader
             FilamentMmPerFilament = Numbers(Get(values, "filament used [mm]")),
             FilamentGramsPerFilament = Numbers(Get(values, "filament used [g]")),
             FilamentTypes = SplitList(Get(values, "filament_type")),
-            FilamentColours = SplitList(Get(values, "filament_colour")),
+            FilamentColours = SplitList(Get(values, "filament_colour"), keepEmpty: true),
             ThumbnailContentType = thumbnail?.ContentType,
         };
         return (metadata, thumbnail);
@@ -211,11 +211,11 @@ public static partial class GcodeMetadataReader
         return any ? Math.Round(sum, 2) : null;
     }
 
-    private static IReadOnlyList<string> SplitList(string? value) =>
+    private static IReadOnlyList<string> SplitList(string? value, bool keepEmpty = false) =>
         string.IsNullOrWhiteSpace(value)
             ? []
-            : value.Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Select(v => v.Trim('"')).Where(v => v.Length > 0).ToList();
+            : value.Split([';', ','], StringSplitOptions.TrimEntries)
+                .Select(v => v.Trim('"')).Where(v => keepEmpty || v.Length > 0).ToList();
 
     [GeneratedRegex(@"^;\s*(thumbnail(?:_[A-Za-z]+)?) begin (\d+)x(\d+)")]
     private static partial Regex ThumbnailBegin();

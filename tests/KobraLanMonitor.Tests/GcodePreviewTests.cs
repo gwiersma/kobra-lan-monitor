@@ -33,7 +33,7 @@ public class GcodePreviewTests
     [Fact]
     public void Renders_a_png_that_fills_the_image_with_the_model_only()
     {
-        var png = GcodePreview.Render(Write(Square), "#FF0000")!;
+        var png = GcodePreview.Render(Write(Square), ["#FF0000"])!;
         var (width, height, pixels) = Decode(png);
         Assert.Equal((GcodePreview.Size, GcodePreview.Size), (width, height));
 
@@ -50,6 +50,26 @@ public class GcodePreviewTests
         Assert.True(drawn > 500, $"only {drawn} pixels drawn");
         // Scaled to the square alone: a drawn purge line at X200–250 would shrink it to a few pixels.
         Assert.True(maxX - minX > GcodePreview.Size / 2, $"model spans {maxX - minX} px");
+    }
+
+    [Fact]
+    public void Renders_each_tools_colour_even_when_an_intervening_colour_is_missing()
+    {
+        var path = Write("""
+            G90
+            M83
+            T0
+            G1 X20 E1
+            G1 Y10
+            T2 ; blue
+            G1 X0 E1
+            ; filament_colour = #FF0000;;#0000FF
+            """);
+        var (metadata, _) = GcodeMetadataReader.Read(path);
+        Assert.Equal(["#FF0000", "", "#0000FF"], metadata.FilamentColours);
+        var (_, _, pixels) = Decode(GcodePreview.Render(path, metadata.FilamentColours)!);
+        Assert.Contains(pixels.Chunk(4), p => p[3] == 255 && p[0] > 0 && p[2] == 0);
+        Assert.Contains(pixels.Chunk(4), p => p[3] == 255 && p[0] == 0 && p[2] > 0);
     }
 
     [Fact]

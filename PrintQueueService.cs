@@ -153,7 +153,7 @@ public class PrintQueueService(
                 var (meta, thumbnail) = GcodeMetadataReader.Read(path);
                 metadata = meta;
                 if (thumbnail != null) await File.WriteAllBytesAsync(_store.ThumbnailPathFor(id), thumbnail.Data, ct);
-                else RenderPreview(id, path, meta.FilamentColours.FirstOrDefault());
+                else RenderPreview(id, path, meta.FilamentColours);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -215,9 +215,10 @@ public class PrintQueueService(
         if (job == null) return null;
         var path = _store.ThumbnailPathFor(jobId);
         if (job.Metadata?.ThumbnailContentType is { } contentType && File.Exists(path)) return (path, contentType);
-        var preview = _store.PreviewPathFor(jobId);
+        var colours = job.Metadata?.FilamentColours ?? [];
+        var preview = _store.PreviewPathFor(jobId, multiColour: colours.Count > 1);
         if (!File.Exists(preview) && File.Exists(_store.PathFor(jobId)))
-            RenderPreview(jobId, _store.PathFor(jobId), job.Metadata?.FilamentColours.FirstOrDefault());
+            RenderPreview(jobId, _store.PathFor(jobId), colours);
         return File.Exists(preview) ? (preview, "image/png") : null;
     }
 
@@ -229,12 +230,12 @@ public class PrintQueueService(
         return File.Exists(path) ? path : null;
     }
 
-    private void RenderPreview(string jobId, string gcodePath, string? colour)
+    private void RenderPreview(string jobId, string gcodePath, IReadOnlyList<string> colours)
     {
         try
         {
-            if (GcodePreview.Render(gcodePath, colour) is not { } png) return;
-            var target = _store.PreviewPathFor(jobId);
+            if (GcodePreview.Render(gcodePath, colours) is not { } png) return;
+            var target = _store.PreviewPathFor(jobId, multiColour: colours.Count > 1);
             var temporary = target + ".tmp";
             File.WriteAllBytes(temporary, png);
             File.Move(temporary, target, overwrite: true);
