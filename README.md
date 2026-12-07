@@ -115,7 +115,7 @@ Under **Camera check…** you can:
 - take a new picture of the empty plate;
 - let an empty plate **continue automatically**. This is off by default: a thin or transparent part can look like an empty plate, so only turn it on once the check has been right for a while.
 
-On a Kobra S1 Max, a small black part on the textured plate showed up as 0.7–1.0% changed, and two pictures of an unchanged plate as 0%. The check uses the camera the live view uses (onboard or network camera, with its rotation) and switches the printer's own camera off again afterwards, unless someone is watching it.
+The check analyses a 640 × 480 greyscale image to retain detail from thin objects. It can recover that detail from an existing reference picture. The check uses the live-view camera and its rotation settings. The printer's own camera is switched off after the check unless someone is watching it.
 
 ### Managing jobs
 

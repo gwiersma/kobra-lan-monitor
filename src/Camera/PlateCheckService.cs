@@ -85,15 +85,14 @@ public sealed class PlateCheckService(
     public async Task<PlateCheckResult> CheckAsync(PrinterProfile printer, CancellationToken ct)
     {
         PlateCheckResult result;
-        var referencePath = Path.Combine(Folder(printer.Id), "reference.gray");
-        if (!File.Exists(referencePath))
+        if (!HasReference(printer.Id))
             result = new(PlateCheckResult.Unknown, null, DateTimeOffset.UtcNow,
                 "No picture of the empty plate yet. It is taken the next time you confirm the plate is clear.");
-        else if (await CaptureAsync(printer, "current", ct) is not { } current)
+        else if (await CaptureAsync(printer, "current", ct) is not { } capture)
             result = new(PlateCheckResult.Unknown, null, DateTimeOffset.UtcNow, "The camera gave no picture.");
         else
         {
-            var comparison = PlateComparison.Compare(await File.ReadAllBytesAsync(referencePath, ct), current, Settings(printer));
+            var comparison = PlateComparison.Compare(capture.Reference ?? [], capture.Frame, Settings(printer));
             result = comparison.Verdict switch
             {
                 PlateVerdict.Empty => new(PlateCheckResult.Empty, comparison.ChangedPercent, DateTimeOffset.UtcNow),
@@ -146,13 +145,18 @@ public sealed class PlateCheckService(
     }
 
     /// <summary>Grabs one frame as name.jpg (to show) and name.gray (to compare). Null on failure.</summary>
-    private async Task<byte[]?> CaptureAsync(PrinterProfile printer, string name, CancellationToken ct)
+    private async Task<(byte[] Frame, byte[]? Reference)?> CaptureAsync(PrinterProfile printer, string name, CancellationToken ct)
     {
         await _capture.WaitAsync(ct);
         try
         {
             var folder = Folder(printer.Id);
             Directory.CreateDirectory(folder);
+            var reference = name == "current" ? await ReadReferenceAsync(folder, ct) : null;
+            var legacy = reference?.Length == PlateComparison.Width * PlateComparison.Height;
+            var (width, height) = legacy
+                ? (PlateComparison.Width, PlateComparison.Height)
+                : (PlateComparison.DetailWidth, PlateComparison.DetailHeight);
             var network = printer.EffectiveCameraSource == "network" && printer.HasNetworkCamera;
             var url = network ? printer.BuildNetworkCameraRtspUrl() : $"http://{printer.Host}:18088/flv";
             if (!network)
@@ -171,18 +175,16 @@ public sealed class PlateCheckService(
                 grab.AddRange(["-i", url, "-frames:v", "1"]);
                 var filters = new List<string>();
                 if (CameraStreamHandler.TransposeFilter(printer.CameraRotationDeg) is { } transpose) filters.Add(transpose);
-                filters.Add("scale=640:-2");
+                filters.Add($"scale={PlateComparison.DetailWidth}:-2");
                 grab.AddRange(["-vf", string.Join(',', filters), "-q:v", "4", "-f", "image2", "-y", jpg]);
                 if (!await RunFfmpegAsync(grab, ct) || !File.Exists(jpg)) return null;
 
-                if (!await RunFfmpegAsync(["-i", jpg, "-vf", $"scale={PlateComparison.Width}:{PlateComparison.Height},format=gray",
-                        "-f", "rawvideo", "-y", gray], ct)) return null;
-                var frame = await File.ReadAllBytesAsync(gray, ct);
-                if (frame.Length != PlateComparison.Width * PlateComparison.Height) return null;
+                var frame = await ConvertToGrayAsync(jpg, gray, width, height, ct);
+                if (frame == null) return null;
 
                 File.Move(jpg, Path.Combine(folder, name + ".jpg"), overwrite: true);
                 File.Move(gray, Path.Combine(folder, name + ".gray"), overwrite: true);
-                return frame;
+                return (frame, reference);
             }
             finally
             {
@@ -197,6 +199,39 @@ public sealed class PlateCheckService(
         {
             _capture.Release();
         }
+    }
+
+    // Older versions saved the display JPEG at full detail alongside the small analysis frame.
+    // Recover that detail once, under the same lock used to replace the reference.
+    private async Task<byte[]?> ReadReferenceAsync(string folder, CancellationToken ct)
+    {
+        var gray = Path.Combine(folder, "reference.gray");
+        if (!File.Exists(gray)) return null;
+        var frame = await File.ReadAllBytesAsync(gray, ct);
+        var jpg = Path.Combine(folder, "reference.jpg");
+        if (frame.Length != PlateComparison.Width * PlateComparison.Height || !File.Exists(jpg)) return frame;
+
+        var temporary = Path.Combine(folder, "reference-upgrade.tmp.gray");
+        try
+        {
+            var upgraded = await ConvertToGrayAsync(jpg, temporary, PlateComparison.DetailWidth, PlateComparison.DetailHeight, ct);
+            if (upgraded == null) return frame;
+            File.SetLastWriteTimeUtc(temporary, File.GetLastWriteTimeUtc(gray));
+            File.Move(temporary, gray, overwrite: true);
+            return upgraded;
+        }
+        finally
+        {
+            File.Delete(temporary);
+        }
+    }
+
+    private async Task<byte[]?> ConvertToGrayAsync(string jpg, string gray, int width, int height, CancellationToken ct)
+    {
+        if (!await RunFfmpegAsync(["-i", jpg, "-vf", $"scale={width}:{height},format=gray",
+                "-f", "rawvideo", "-y", gray], ct)) return null;
+        var frame = await File.ReadAllBytesAsync(gray, ct);
+        return frame.Length == width * height ? frame : null;
     }
 
     private async Task<bool> RunFfmpegAsync(IEnumerable<string> arguments, CancellationToken ct)

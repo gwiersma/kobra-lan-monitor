@@ -31,8 +31,7 @@ public enum PlateVerdict { Unknown, Empty, ObjectSeen }
 public record PlateComparisonResult(PlateVerdict Verdict, double ChangedPercent);
 
 /// <summary>
-/// Compares a frame of the plate with a reference frame of the empty plate: both small greyscale
-/// images (<see cref="Width"/> × <see cref="Height"/>, one byte per pixel). No model: a blurred
+/// Compares greyscale frames of the plate and the empty reference (one byte per pixel). A blurred
 /// difference inside the plate area, after evening out the overall brightness, so the printer light
 /// or daylight doesn't count as an object. Small objects also count when neighbouring pixels in
 /// the original frames change together, before blurring dilutes their contrast.
@@ -40,6 +39,7 @@ public record PlateComparisonResult(PlateVerdict Verdict, double ChangedPercent)
 public static class PlateComparison
 {
     public const int Width = 160, Height = 120;
+    internal const int DetailWidth = 640, DetailHeight = 480;
     private const int PixelThreshold = 28;
 
     /// <summary>Plate-wide change threshold (in %): 2% at sensitivity 1, about 0.4% at 5,
@@ -49,78 +49,86 @@ public static class PlateComparison
 
     public static PlateComparisonResult Compare(byte[] reference, byte[] current, PlateCheckSettings settings)
     {
-        if (reference.Length != Width * Height || current.Length != Width * Height)
+        if (reference.Length != current.Length || reference.Length is not (Width * Height or DetailWidth * DetailHeight))
             return new(PlateVerdict.Unknown, 0);
+        var detailed = reference.Length == DetailWidth * DetailHeight;
+        var (width, height) = detailed ? (DetailWidth, DetailHeight) : (Width, Height);
         var s = settings.Normalized();
-        var (x0, x1) = ((int)(s.Left * Width), Math.Max((int)(s.Left * Width) + 1, (int)(s.Right * Width)));
-        var (y0, y1) = ((int)(s.Top * Height), Math.Max((int)(s.Top * Height) + 1, (int)(s.Bottom * Height)));
+        var (x0, x1) = ((int)(s.Left * width), (int)(s.Right * width));
+        var (y0, y1) = ((int)(s.Top * height), (int)(s.Bottom * height));
 
-        var a = Blur(reference);
-        var b = Blur(current);
+        var a = Blur(reference, width, height);
+        var b = Blur(current, width, height);
         double meanA = 0, meanB = 0;
         for (var y = y0; y < y1; y++)
-            for (var x = x0; x < x1; x++) { meanA += a[y * Width + x]; meanB += b[y * Width + x]; }
+            for (var x = x0; x < x1; x++) { meanA += a[y * width + x]; meanB += b[y * width + x]; }
         var scale = meanB > 0 ? meanA / meanB : 1;
 
         var changed = 0;
         for (var y = y0; y < y1; y++)
             for (var x = x0; x < x1; x++)
-                if (Math.Abs(a[y * Width + x] - b[y * Width + x] * scale) > PixelThreshold) changed++;
+                if (Math.Abs(a[y * width + x] - b[y * width + x] * scale) > PixelThreshold) changed++;
 
         var percent = 100.0 * changed / ((x1 - x0) * (y1 - y0));
         var objectSeen = percent >= ThresholdPercent(s.Sensitivity)
-            || HasLocalChange(reference, current, scale, s.Sensitivity, x0, y0, x1, y1);
+            || HasLocalChange(reference, current, width, scale, s.Sensitivity, x0, y0, x1, y1);
         return new(objectSeen ? PlateVerdict.ObjectSeen : PlateVerdict.Empty, Math.Round(percent, 2));
     }
 
-    private static bool HasLocalChange(byte[] reference, byte[] current, double scale, int sensitivity,
+    private static bool HasLocalChange(byte[] reference, byte[] current, int width, double scale, int sensitivity,
         int x0, int y0, int x1, int y1)
     {
-        var size = sensitivity >= 5 ? 2 : sensitivity == 4 ? 3 : 4;
+        var detailed = width == DetailWidth;
+        var smallestPatchSensitivity = detailed ? 8 : 5;
+        var size = sensitivity >= smallestPatchSensitivity ? 2 : sensitivity >= 4 ? 3 : 4;
+        // A thin object can fill only two columns of a three-pixel patch.
+        var minimum = detailed && size == 3 ? 6 : size * size;
         var threshold = 44 - 2.5 * (sensitivity - 1);
-        var changes = new sbyte[Width * Height];
+        if (detailed) threshold -= 6;
+        var changes = new sbyte[reference.Length];
         for (var y = y0; y < y1; y++)
             for (var x = x0; x < x1; x++)
             {
-                var index = y * Width + x;
+                var index = y * width + x;
                 var difference = reference[index] - current[index] * scale;
                 if (Math.Abs(difference) > threshold) changes[index] = (sbyte)Math.Sign(difference);
             }
 
-        // Require a solid patch moving in the same direction. Isolated noise and alternating
-        // changes along texture edges don't provide that support.
+        // Require a group of pixels changing in the same direction.
         for (var y = y0; y <= y1 - size; y++)
             for (var x = x0; x <= x1 - size; x++)
             {
-                var direction = changes[y * Width + x];
-                if (direction == 0) continue;
-
-                var matching = 0;
+                var brighter = 0;
+                var darker = 0;
                 for (var dy = 0; dy < size; dy++)
                     for (var dx = 0; dx < size; dx++)
-                        if (changes[(y + dy) * Width + x + dx] == direction) matching++;
+                    {
+                        var direction = changes[(y + dy) * width + x + dx];
+                        if (direction > 0) darker++;
+                        else if (direction < 0) brighter++;
+                    }
 
-                if (matching == size * size) return true;
+                if (brighter >= minimum || darker >= minimum) return true;
             }
         return false;
     }
 
     // 3 x 3 box blur: takes the sensor noise out without losing a small part.
-    private static float[] Blur(byte[] frame)
+    private static float[] Blur(byte[] frame, int width, int height)
     {
         var result = new float[frame.Length];
-        for (var y = 0; y < Height; y++)
-            for (var x = 0; x < Width; x++)
+        for (var y = 0; y < height; y++)
+            for (var x = 0; x < width; x++)
             {
                 float sum = 0; var count = 0;
                 for (var dy = -1; dy <= 1; dy++)
                     for (var dx = -1; dx <= 1; dx++)
                     {
                         int nx = x + dx, ny = y + dy;
-                        if (nx < 0 || ny < 0 || nx >= Width || ny >= Height) continue;
-                        sum += frame[ny * Width + nx]; count++;
+                        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+                        sum += frame[ny * width + nx]; count++;
                     }
-                result[y * Width + x] = sum / count;
+                result[y * width + x] = sum / count;
             }
         return result;
     }

@@ -81,6 +81,50 @@ public class PlateComparisonTests
         Assert.Equal(PlateVerdict.Empty, PlateComparison.Compare(EmptyPlate(), current, Defaults).Verdict);
     }
 
+    [Theory]
+    [InlineData(90)]
+    [InlineData(166)]
+    public void The_detailed_frame_detects_a_thin_object_lost_at_the_old_resolution(byte shade)
+    {
+        const int width = PlateComparison.DetailWidth, height = PlateComparison.DetailHeight;
+        var reference = Enumerable.Repeat((byte)128, width * height).ToArray();
+        var current = (byte[])reference.Clone();
+        const int x = 320, y = 240;
+        // A short shaft and a wider head, just a few pixels across in the camera image.
+        for (var row = 0; row < 2; row++)
+            current.AsSpan((y + row) * width + x, 7).Fill(shade);
+        current.AsSpan((y - 1) * width + x, 2).Fill(shade);
+        current.AsSpan((y + 2) * width + x, 2).Fill(shade);
+
+        var smallReference = Enumerable.Repeat((byte)128, W * H).ToArray();
+        var smallCurrent = new byte[W * H];
+        for (var row = 0; row < H; row++)
+            for (var col = 0; col < W; col++)
+            {
+                var sum = 0;
+                for (var dy = 0; dy < 4; dy++)
+                    for (var dx = 0; dx < 4; dx++)
+                        sum += current[(row * 4 + dy) * width + col * 4 + dx];
+                smallCurrent[row * W + col] = (byte)(sum / 16);
+            }
+
+        Assert.Equal(PlateVerdict.Empty, PlateComparison.Compare(smallReference, smallCurrent, Defaults).Verdict);
+        Assert.Equal(PlateVerdict.ObjectSeen, PlateComparison.Compare(reference, current, Defaults).Verdict);
+    }
+
+    [Fact]
+    public void The_detailed_frame_ignores_exposure_changes_and_isolated_noise()
+    {
+        const int width = PlateComparison.DetailWidth, height = PlateComparison.DetailHeight;
+        var reference = Enumerable.Repeat((byte)128, width * height).ToArray();
+        var current = Enumerable.Repeat((byte)102, reference.Length).ToArray();
+        current[240 * width + 320] = 235;
+        current[240 * width + 322] = 235;
+        current[242 * width + 321] = 235;
+
+        Assert.Equal(PlateVerdict.Empty, PlateComparison.Compare(reference, current, Defaults).Verdict);
+    }
+
     [Fact]
     public void Only_the_plate_area_counts()
     {
