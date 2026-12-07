@@ -126,7 +126,7 @@ function render(view) {
     const id = esc(j.id);
     const meta = [j.copies > 1 ? `${j.copiesDone}/${j.copies} copies` : '', fmtTime(j.finishedAt),
       fmtDuration(j.startedAt, j.finishedAt)].filter(Boolean).join(' · ');
-    return `<li class="job">
+    return `<li class="job history">
       ${jobThumb(j)}
       <div class="job-main">
         <div class="job-name">${esc(j.fileName)}</div>

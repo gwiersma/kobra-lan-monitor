@@ -66,12 +66,25 @@ button.primary:disabled { opacity: 0.5; cursor: default; }
 .msg.ok { color: var(--good); }
 
 .jobs { list-style: none; margin: 0; padding: 0; }
-.job { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid var(--border); }
+/* Job rows (#90): number, thumbnail and the name with its details on top, the buttons on their own
+   row under the text, so a long name never gets squeezed into a narrow column. */
+.job {
+  display: grid; grid-template-columns: 1.6em 56px minmax(0, 1fr);
+  grid-template-areas: "pos thumb main" ". . controls";
+  column-gap: 12px; row-gap: 10px; align-items: center;
+  padding: 14px 0; border-top: 1px solid var(--border);
+}
+.job.history { grid-template-columns: 56px minmax(0, 1fr); grid-template-areas: "thumb main" ". controls"; }
+.job.empty { display: block; }
+.job-pos { grid-area: pos; }
+.job > .job-thumb { grid-area: thumb; }
+.job-main { grid-area: main; }
+.job-controls { grid-area: controls; }
 .job:first-child { border-top: none; }
-.job-pos { color: var(--muted); font-weight: 700; width: 1.6em; text-align: right; flex-shrink: 0; }
-.job-main { flex: 1; min-width: 0; }
+.job-pos { color: var(--muted); font-weight: 700; text-align: right; }
+.job-main { min-width: 0; }
 .job-name { font-weight: 600; overflow-wrap: anywhere; }
-.job-meta { color: var(--muted); font-size: 0.8rem; margin-top: 2px; }
+.job-meta { color: var(--muted); font-size: 0.8rem; margin-top: 4px; }
 .job-error { color: var(--bad); font-size: 0.8rem; margin-top: 2px; }
 .badge {
   display: inline-block; font-size: 0.72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px;
@@ -100,8 +113,20 @@ button.secondary.small { min-height: 40px; font-size: 0.85rem; }
 .paused-card { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; border-left: 4px solid var(--bad); }
 .paused-card[hidden] { display: none; }
 .paused-card button { flex: 1 1 200px; }
-.job { flex-wrap: wrap; }
-.job-controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.job-controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-start; }
+/* One height and shape for every button in a job row; remove stays at the far right. */
+.job-controls .release-btn, .job-controls .remove-btn, .job-controls .icon-btn, .job-controls .copies {
+  min-height: 40px; height: 40px; border-radius: 8px;
+}
+.job-controls .release-btn { padding: 0 14px; font-size: 0.85rem; }
+.job-controls .icon-btn, .job-controls .remove-btn { min-width: 40px; }
+.job-controls .copies .icon-btn { height: 38px; min-height: 38px; }
+.job-controls .remove-btn { margin-left: auto; }
+@media (max-width: 520px) {
+  .job { grid-template-columns: 1.4em 48px minmax(0, 1fr); grid-template-areas: "pos thumb main" "controls controls controls"; }
+  .job.history { grid-template-columns: 48px minmax(0, 1fr); grid-template-areas: "thumb main" "controls controls"; }
+  .job > .job-thumb { width: 48px; height: 48px; }
+}
 .icon-btn {
   background: transparent; border: 1px solid var(--border); color: var(--text); border-radius: 10px;
   min-width: 44px; min-height: 44px; font-size: 1rem; cursor: pointer;
