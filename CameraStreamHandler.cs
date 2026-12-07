@@ -13,6 +13,20 @@ public static class CameraStreamHandler
 {
     private const string Boundary = "kobraframe";
 
+    // Browsers currently watching the stream. The plate check (#81) only switches the printer's
+    // own camera off again after grabbing a frame when nobody is watching.
+    private static int _viewers;
+    public static int ActiveViewers => Volatile.Read(ref _viewers);
+
+    /// <summary>The ffmpeg transpose filter for a camera rotated this many degrees clockwise.</summary>
+    public static string? TransposeFilter(int rotationDeg) => rotationDeg switch
+    {
+        90 => "transpose=1",
+        180 => "transpose=1,transpose=1",
+        270 => "transpose=2",
+        _ => null
+    };
+
     public static async Task StreamAsync(HttpContext ctx, AppSettings appSettings, IConfiguration config, MqttMonitorService mqtt, ILogger logger)
     {
         var printer = appSettings.ActivePrinter;
@@ -78,13 +92,7 @@ public static class CameraStreamHandler
         // 90 degrees, not degrees-as-a-number, hence the explicit map rather than passing
         // rotationDeg straight through: 1=90 CW, 2=90 CCW, and 180 is just two 90s stacked
         // (transpose has no native 180 mode of its own).
-        var transposeFilter = printer.CameraRotationDeg switch
-        {
-            90 => "transpose=1",
-            180 => "transpose=1,transpose=1",
-            270 => "transpose=2",
-            _ => null
-        };
+        var transposeFilter = TransposeFilter(printer.CameraRotationDeg);
         if (transposeFilter != null)
         {
             psi.ArgumentList.Add("-vf");
@@ -130,6 +138,7 @@ public static class CameraStreamHandler
             catch { /* process exited/killed -- expected */ }
         }, ct);
 
+        Interlocked.Increment(ref _viewers);
         ctx.Response.ContentType = $"multipart/x-mixed-replace; boundary={Boundary}";
         ctx.Response.Headers.CacheControl = "no-cache";
 
@@ -172,6 +181,7 @@ public static class CameraStreamHandler
         }
         finally
         {
+            Interlocked.Decrement(ref _viewers);
             if (!process.HasExited)
             {
                 try { process.Kill(entireProcessTree: true); } catch { /* already exited */ }

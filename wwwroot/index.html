@@ -1584,7 +1584,12 @@
     }
 
     async function confirmPlateFromDashboard() {
-      if (!confirm('Is the build plate empty and ready for the next print?')) return;
+      // A stronger question when the camera check (#81) still sees something on the plate.
+      const plate = await fetch('/api/plate', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+      const question = plate?.enabled && plate.result?.status === 'object'
+        ? 'The camera still sees something on the build plate. Is it really empty and ready for the next print?'
+        : 'Is the build plate empty and ready for the next print?';
+      if (!confirm(question)) return;
       const btn = document.getElementById('queueBannerBtn');
       btn.disabled = true;
       try {

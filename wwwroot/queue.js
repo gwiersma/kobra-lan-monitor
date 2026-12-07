@@ -365,7 +365,7 @@ async function revokeToken() {
 loadTokenState();
 
 async function confirmPlate() {
-  if (!confirm('Is the build plate empty and ready for the next print?')) return;
+  if (!confirm(await plateCheck.confirmText())) return;
   const res = await fetch('/api/queue/plate-cleared', { method: 'POST' });
   if (!res.ok) {
     const body = await res.json().catch(() => null);

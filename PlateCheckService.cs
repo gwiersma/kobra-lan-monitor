@@ -1,0 +1,238 @@
+using System.Diagnostics;
+using System.Text.Json;
+
+namespace KobraLanMonitor;
+
+/// <summary>The last camera check of a printer's plate.</summary>
+public record PlateCheckResult(string Status, double? ChangedPercent, DateTimeOffset CheckedAt, string? Message = null)
+{
+    public const string Empty = "empty", Object = "object", Unknown = "unknown";
+}
+
+/// <summary>
+/// Camera check of the build plate (#81). When the plate is confirmed clear it saves a frame of the
+/// empty plate as the reference. When the queue then waits for the plate again (a print finished),
+/// it takes a new frame and compares it (<see cref="PlateComparison"/>). The result is advice next
+/// to the Plate is clear button; only with AutoConfirm on does an empty plate confirm itself.
+///
+/// Frames come from the same camera as the live stream (the printer's own, or a network camera)
+/// through ffmpeg: one JPEG to show, and the same frame as a small greyscale image to compare.
+/// Files per printer under data/plate/&lt;printer id&gt;/.
+/// </summary>
+public sealed class PlateCheckService(
+    AppSettings appSettings,
+    PrintQueueService queue,
+    MqttMonitorService mqtt,
+    IConfiguration config,
+    ILogger<PlateCheckService> logger) : BackgroundService
+{
+    private static readonly TimeSpan SettleDelay = TimeSpan.FromSeconds(15);
+    private readonly SemaphoreSlim _capture = new(1, 1);
+    private readonly Dictionary<string, PlateCheckResult> _results = new();
+    private readonly Lock _lock = new();
+    private string? _waitingSince; // printer id whose current wait for the plate was already checked
+
+    public static string Folder(string printerId) =>
+        Path.Combine(AppSettings.DataDirectory, "plate", string.Concat(printerId.Where(char.IsLetterOrDigit)));
+
+    public static string ImagePath(string printerId, string name) => Path.Combine(Folder(printerId), name + ".jpg");
+
+    public PlateCheckSettings Settings(PrinterProfile printer) => (printer.PlateCheck ?? new()).Normalized();
+
+    public bool HasReference(string printerId) => File.Exists(Path.Combine(Folder(printerId), "reference.gray"));
+
+    public DateTimeOffset? ReferenceAt(string printerId)
+    {
+        var path = Path.Combine(Folder(printerId), "reference.gray");
+        return File.Exists(path) ? File.GetLastWriteTimeUtc(path) : null;
+    }
+
+    public PlateCheckResult? LastResult(string printerId)
+    {
+        lock (_lock)
+        {
+            if (_results.TryGetValue(printerId, out var result)) return result;
+            var path = Path.Combine(Folder(printerId), "result.json");
+            try { return File.Exists(path) ? JsonSerializer.Deserialize<PlateCheckResult>(File.ReadAllText(path)) : null; }
+            catch (JsonException) { return null; }
+        }
+    }
+
+    public override Task StartAsync(CancellationToken cancellationToken)
+    {
+        queue.PlateConfirmed += printerId => _ = Task.Run(() => OnPlateConfirmedAsync(printerId));
+        return base.StartAsync(cancellationToken);
+    }
+
+    // The plate was just confirmed empty: that is the reference to compare the next check with.
+    private async Task OnPlateConfirmedAsync(string printerId)
+    {
+        var printer = appSettings.Printers.FirstOrDefault(p => p.Id == printerId);
+        if (printer == null || !Settings(printer).Enabled) return;
+        try { await CaptureReferenceAsync(printer, CancellationToken.None); }
+        catch (Exception ex) { logger.LogWarning(ex, "Plate check: could not take a reference frame"); }
+    }
+
+    public async Task<bool> CaptureReferenceAsync(PrinterProfile printer, CancellationToken ct)
+    {
+        var frame = await CaptureAsync(printer, "reference", ct);
+        if (frame == null) return false;
+        logger.LogInformation("Plate check: new reference frame for {Printer}", printer.Name);
+        return true;
+    }
+
+    /// <summary>Takes a frame now and compares it with the reference.</summary>
+    public async Task<PlateCheckResult> CheckAsync(PrinterProfile printer, CancellationToken ct)
+    {
+        PlateCheckResult result;
+        var referencePath = Path.Combine(Folder(printer.Id), "reference.gray");
+        if (!File.Exists(referencePath))
+            result = new(PlateCheckResult.Unknown, null, DateTimeOffset.UtcNow,
+                "No picture of the empty plate yet. It is taken the next time you confirm the plate is clear.");
+        else if (await CaptureAsync(printer, "current", ct) is not { } current)
+            result = new(PlateCheckResult.Unknown, null, DateTimeOffset.UtcNow, "The camera gave no picture.");
+        else
+        {
+            var comparison = PlateComparison.Compare(await File.ReadAllBytesAsync(referencePath, ct), current, Settings(printer));
+            result = comparison.Verdict switch
+            {
+                PlateVerdict.Empty => new(PlateCheckResult.Empty, comparison.ChangedPercent, DateTimeOffset.UtcNow),
+                PlateVerdict.ObjectSeen => new(PlateCheckResult.Object, comparison.ChangedPercent, DateTimeOffset.UtcNow),
+                _ => new(PlateCheckResult.Unknown, null, DateTimeOffset.UtcNow, "The picture could not be compared."),
+            };
+        }
+
+        lock (_lock)
+        {
+            _results[printer.Id] = result;
+            Directory.CreateDirectory(Folder(printer.Id));
+            File.WriteAllText(Path.Combine(Folder(printer.Id), "result.json"), JsonSerializer.Serialize(result));
+        }
+        logger.LogInformation("Plate check for {Printer}: {Status} ({Changed}% changed)", printer.Name, result.Status, result.ChangedPercent);
+        return result;
+    }
+
+    // Checks once each time the queue starts waiting for the plate (a print finished, or the app
+    // started with the printer idle), after a short wait so the printer has finished moving.
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        DateTimeOffset? waitingFrom = null;
+        while (await timer.WaitForNextTickAsync(stoppingToken))
+        {
+            try
+            {
+                var printer = appSettings.ActivePrinter;
+                var view = queue.View();
+                var waiting = printer != null && view.PrinterConnected && view.PrinterIdle && !view.PlateClear;
+                if (!waiting || printer == null)
+                {
+                    waitingFrom = null;
+                    _waitingSince = null;
+                    continue;
+                }
+                waitingFrom ??= DateTimeOffset.UtcNow;
+                var settings = Settings(printer);
+                if (!settings.Enabled || _waitingSince == printer.Id || DateTimeOffset.UtcNow - waitingFrom < SettleDelay) continue;
+
+                _waitingSince = printer.Id;
+                var result = await CheckAsync(printer, stoppingToken);
+                if (settings.AutoConfirm && result.Status == PlateCheckResult.Empty && queue.ConfirmPlateClear())
+                    logger.LogInformation("Plate check: the camera sees an empty plate on {Printer}; confirmed automatically", printer.Name);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
+            catch (Exception ex) { logger.LogWarning(ex, "Plate check failed"); }
+        }
+    }
+
+    /// <summary>Grabs one frame as name.jpg (to show) and name.gray (to compare). Null on failure.</summary>
+    private async Task<byte[]?> CaptureAsync(PrinterProfile printer, string name, CancellationToken ct)
+    {
+        await _capture.WaitAsync(ct);
+        try
+        {
+            var folder = Folder(printer.Id);
+            Directory.CreateDirectory(folder);
+            var network = printer.EffectiveCameraSource == "network" && printer.HasNetworkCamera;
+            var url = network ? printer.BuildNetworkCameraRtspUrl() : $"http://{printer.Host}:18088/flv";
+            if (!network)
+            {
+                // The printer's camera serves no frames until its encoder is started (see CameraStreamHandler).
+                await mqtt.SendVideoCaptureControlAsync(true, ct);
+                await Task.Delay(1500, ct);
+            }
+
+            var jpg = Path.Combine(folder, name + ".tmp.jpg");
+            var gray = Path.Combine(folder, name + ".tmp.gray");
+            try
+            {
+                var grab = new List<string>();
+                if (network) grab.AddRange(["-rtsp_transport", "tcp"]);
+                grab.AddRange(["-i", url, "-frames:v", "1"]);
+                var filters = new List<string>();
+                if (CameraStreamHandler.TransposeFilter(printer.CameraRotationDeg) is { } transpose) filters.Add(transpose);
+                filters.Add("scale=640:-2");
+                grab.AddRange(["-vf", string.Join(',', filters), "-q:v", "4", "-f", "image2", "-y", jpg]);
+                if (!await RunFfmpegAsync(grab, ct) || !File.Exists(jpg)) return null;
+
+                if (!await RunFfmpegAsync(["-i", jpg, "-vf", $"scale={PlateComparison.Width}:{PlateComparison.Height},format=gray",
+                        "-f", "rawvideo", "-y", gray], ct)) return null;
+                var frame = await File.ReadAllBytesAsync(gray, ct);
+                if (frame.Length != PlateComparison.Width * PlateComparison.Height) return null;
+
+                File.Move(jpg, Path.Combine(folder, name + ".jpg"), overwrite: true);
+                File.Move(gray, Path.Combine(folder, name + ".gray"), overwrite: true);
+                return frame;
+            }
+            finally
+            {
+                File.Delete(jpg);
+                File.Delete(gray);
+                // Switch the printer's camera off again, unless someone is watching it.
+                if (!network && CameraStreamHandler.ActiveViewers == 0)
+                    await mqtt.SendVideoCaptureControlAsync(false, CancellationToken.None);
+            }
+        }
+        finally
+        {
+            _capture.Release();
+        }
+    }
+
+    private async Task<bool> RunFfmpegAsync(IEnumerable<string> arguments, CancellationToken ct)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = config["FfmpegPath"] ?? Path.Combine(AppContext.BaseDirectory, "ffmpeg.exe"),
+            UseShellExecute = false,
+            RedirectStandardError = true,
+            RedirectStandardOutput = true,
+            CreateNoWindow = true,
+        };
+        psi.ArgumentList.Add("-hide_banner");
+        psi.ArgumentList.Add("-loglevel");
+        psi.ArgumentList.Add("error");
+        foreach (var argument in arguments) psi.ArgumentList.Add(argument);
+
+        using var process = Process.Start(psi);
+        if (process == null) return false;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(25));
+        var errors = process.StandardError.ReadToEndAsync(timeout.Token);
+        _ = process.StandardOutput.ReadToEndAsync(timeout.Token);
+        try
+        {
+            await process.WaitForExitAsync(timeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            try { process.Kill(entireProcessTree: true); } catch { /* already gone */ }
+            if (ct.IsCancellationRequested) throw;
+            logger.LogWarning("Plate check: ffmpeg timed out");
+            return false;
+        }
+        if (process.ExitCode != 0)
+            logger.LogWarning("Plate check: ffmpeg failed ({Code}): {Error}", process.ExitCode, (await errors).Trim());
+        return process.ExitCode == 0;
+    }
+}
