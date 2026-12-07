@@ -189,6 +189,8 @@ public static class HaDiscovery
             c["availability_mode"] = "all";
 
             if (e.Component != "button") c["state_topic"] = StateTopic(s, printer.Id);
+            // HA ignores json_attributes_template without a topic to apply it to.
+            if (c.ContainsKey("json_attributes_template")) c["json_attributes_topic"] = StateTopic(s, printer.Id);
             if (e.Component is "button" or "switch" or "select")
             {
                 c["command_topic"] = CommandTopic(s, printer.Id, e.Key);

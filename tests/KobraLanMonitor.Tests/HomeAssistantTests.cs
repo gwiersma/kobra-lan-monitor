@@ -117,6 +117,7 @@ public class HaDiscoveryTests
         var slot = c["homeassistant/sensor/kobra_abc123/ace_slot_2/config"];
         Assert.Contains("selectattr('slot', 'eq', 2)", slot.GetProperty("value_template").GetString());
         Assert.Contains("remaining_percent", slot.GetProperty("json_attributes_template").GetString());
+        Assert.Equal("kobra_lan_monitor/abc123/state", slot.GetProperty("json_attributes_topic").GetString());
     }
 
     [Fact]
