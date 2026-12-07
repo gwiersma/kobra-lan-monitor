@@ -568,6 +568,9 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
                 }
 
                 logger.LogInformation("MQTT <- {Topic} ({Type})", topic, reportType);
+                // The raw payload, for when a report is parsed wrong (#83): enable with
+                // Logging__LogLevel__KobraLanMonitor.MqttMonitorService=Debug.
+                logger.LogDebug("MQTT payload {Type}: {Payload}", reportType, payloadText);
                 state.ApplyMessage(reportType, doc.RootElement);
             }
             catch (Exception ex)
