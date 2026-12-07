@@ -62,6 +62,7 @@ public static class HaDiscovery
     public static string StateTopic(HomeAssistantSettings s, string printerId) => $"{s.BaseTopic}/{printerId}/state";
     public static string CommandTopic(HomeAssistantSettings s, string printerId, string command) => $"{s.BaseTopic}/{printerId}/cmd/{command}";
     public static string CommandSubscription(HomeAssistantSettings s) => $"{s.BaseTopic}/+/cmd/+";
+    public static string PreviewTopic(HomeAssistantSettings s, string printerId) => $"{s.BaseTopic}/{printerId}/preview";
 
     private record Entity(string Component, string Key, string Name, JsonObject Config);
 
@@ -146,6 +147,8 @@ public static class HaDiscovery
         yield return new("sensor", "ace_dry_remaining", "ACE drying remaining", Sensor($"{{{{ {ace}.dryingRemainingMinutes if {ace} and {ace}.drying else none }}}}", "min", "duration"));
         yield return new("sensor", "ace_dry_preset", "ACE drying preset", Sensor($"{{{{ ({ace}.dryingPreset or 'default') if {ace} else none }}}}", icon: "mdi:fan"));
         yield return new("button", "ace_dry_start", "Start drying", new JsonObject { ["icon"] = "mdi:fan" });
+        // The thumbnail of the file being (or last) printed, as raw PNG on its own topic.
+        yield return new("image", "preview", "Print preview", new JsonObject { ["content_type"] = "image/png" });
         yield return new("button", "ace_dry_stop", "Stop drying", new JsonObject { ["icon"] = "mdi:fan-off" });
     }
 
@@ -188,7 +191,8 @@ public static class HaDiscovery
             c["availability"] = availability;
             c["availability_mode"] = "all";
 
-            if (e.Component != "button") c["state_topic"] = StateTopic(s, printer.Id);
+            if (e.Component == "image") c["image_topic"] = PreviewTopic(s, printer.Id);
+            else if (e.Component != "button") c["state_topic"] = StateTopic(s, printer.Id);
             // HA ignores json_attributes_template without a topic to apply it to.
             if (c.ContainsKey("json_attributes_template")) c["json_attributes_topic"] = StateTopic(s, printer.Id);
             if (e.Component is "button" or "switch" or "select")
@@ -232,6 +236,19 @@ public static class HaDiscovery
             _ => CommandKind.None,
         };
         return (parts[0], kind);
+    }
+
+    /// <summary>The PNG in a fileDetails reply: null when there was no reply (try again later), empty
+    /// when the file has no thumbnail.</summary>
+    public static byte[]? PreviewImage(JsonElement? fileDetailsReply)
+    {
+        if (fileDetailsReply is not { } reply) return null;
+        if (!reply.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object
+            || !data.TryGetProperty("file_details", out var details) || details.ValueKind != JsonValueKind.Object
+            || PrinterControlEndpoints.FileThumbnail(details) is not { } base64)
+            return [];
+        try { return Convert.FromBase64String(base64); }
+        catch (FormatException) { return []; }
     }
 
     /// <summary>Temperature and time for drying this unit: its suggested preset, or the defaults.</summary>
@@ -347,7 +364,8 @@ public class HomeAssistantMqttService(
         await client.SubscribeAsync(HaDiscovery.CommandSubscription(s), MqttQualityOfServiceLevel.AtLeastOnce, ct);
         await PublishAsync(client, HaDiscovery.AppStatusTopic(s), HaDiscovery.Online, true, ct);
 
-        string? lastConfigKey = null, lastState = null, lastAvailability = null, lastPrinterId = null;
+        string? lastConfigKey = null, lastState = null, lastAvailability = null, lastPrinterId = null, lastPreviewFile = null;
+        var nextPreviewTry = DateTimeOffset.MinValue;
         var published = new HashSet<string>();
         try
         {
@@ -386,6 +404,7 @@ public class HomeAssistantMqttService(
                         lastPrinterId = active.Id;
                         lastState = null;
                         lastAvailability = null;
+                        lastPreviewFile = null;
                     }
 
                     // Only publish when something changed, not every cycle.
@@ -395,6 +414,28 @@ public class HomeAssistantMqttService(
                         await PublishAsync(client, HaDiscovery.StateTopic(s, active.Id), state, true, ct);
                         lastState = state;
                     }
+                    // Preview: fetched from the printer once per file. A failed fetch (printer busy
+                    // or offline) is retried after 30 s; a file without a thumbnail keeps the last image.
+                    var file = printerState.Filename;
+                    if (!string.IsNullOrEmpty(file) && file != lastPreviewFile && DateTimeOffset.UtcNow >= nextPreviewTry
+                        && printerState.ConnectionStatus == "connected")
+                    {
+                        var reply = await printerMqtt.SendFileCommandAsync("fileDetails", new { root = "local", filename = file }, ct, useWebTopic: true);
+                        var png = HaDiscovery.PreviewImage(reply);
+                        if (png == null) nextPreviewTry = DateTimeOffset.UtcNow.AddSeconds(30);
+                        else
+                        {
+                            lastPreviewFile = file;
+                            if (png.Length > 0)
+                                await client.PublishAsync(new MqttApplicationMessageBuilder()
+                                    .WithTopic(HaDiscovery.PreviewTopic(s, active.Id))
+                                    .WithPayload(png)
+                                    .WithRetainFlag()
+                                    .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce)
+                                    .Build(), ct);
+                        }
+                    }
+
                     var availability = printerState.ConnectionStatus == "connected" ? HaDiscovery.Online : HaDiscovery.Offline;
                     if (availability != lastAvailability)
                     {
