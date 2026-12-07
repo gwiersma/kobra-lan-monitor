@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Kobra 3 Max Monitor</title>
+<title>Kobra LAN Monitor</title>
 <link rel="icon" type="image/png" href="favicon.png">
 <script>
   // Applied before first paint (blocking, in <head>) to avoid a flash of the wrong theme.
@@ -463,7 +463,7 @@
     </div>
   </nav>
   <div class="header-row">
-    <h1>Anycubic Kobra 3 Max</h1>
+    <h1 id="printerTitle">Kobra LAN Monitor</h1>
     <p class="sub">Live status via local MQTT</p>
   </div>
 
@@ -662,7 +662,7 @@
       <h2>Printers</h2>
       <div id="printerList"></div>
       <div class="printer-add-row">
-        <input type="text" id="printerFormName" placeholder="Name (e.g. Kobra 3 Max)">
+        <input type="text" id="printerFormName" placeholder="Name (e.g. Kobra S1 Max)">
         <input type="text" id="printerFormHost" placeholder="IP address">
         <button class="apply-btn" id="printerFormBtn" onclick="submitPrinterForm()">Add printer</button>
       </div>
@@ -737,6 +737,7 @@
       return hours * 3600 + mins * 60;
     }
 
+    let lastConnectionStatus = null;
     async function poll() {
       try {
         const res = await fetch('/api/status', { cache: 'no-store' });
@@ -788,6 +789,9 @@
         document.getElementById('errorBox').textContent = s.error || '';
 
         renderAceUnits(s.aceBoxes ?? [], s.connectionStatus === 'connected');
+        // The printer reports its model on connecting: refresh the title then (#84).
+        if (s.connectionStatus === 'connected' && lastConnectionStatus !== 'connected') loadPrinters();
+        lastConnectionStatus = s.connectionStatus;
       } catch (err) {
         document.getElementById('connText').textContent = 'Page cannot reach backend';
         renderAceUnits([]);
@@ -1197,10 +1201,18 @@
         const printers = await res.json();
         renderPrinterSelect(printers);
         renderPrinterList(printers);
+        renderPrinterTitle(printers.find(p => p.active));
         renderCameraSourceSwitch(printers.find(p => p.active));
       } catch (err) {
         // Leave whatever was there before -- a transient fetch failure here shouldn't disrupt the page.
       }
+    }
+
+    // The model the printer reports (#84), else the name it was saved under.
+    function renderPrinterTitle(printer) {
+      const title = printer?.model || printer?.name || 'Kobra LAN Monitor';
+      document.getElementById('printerTitle').textContent = title;
+      document.title = printer ? `${title} - Kobra LAN Monitor` : 'Kobra LAN Monitor';
     }
 
     function renderPrinterSelect(printers) {
