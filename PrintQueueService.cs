@@ -416,6 +416,9 @@ public class PrintQueueService(
 
     public bool Release(string jobId) => Mutate(q => q.Release(jobId));
 
+    /// <summary>Raised with the printer id after the plate was confirmed clear (by anyone).</summary>
+    public event Action<string>? PlateConfirmed;
+
     public bool ConfirmPlateClear()
     {
         var printer = appSettings.ActivePrinter;
@@ -426,6 +429,7 @@ public class PrintQueueService(
         {
             logger.LogInformation("Plate confirmed clear for {Printer}", printer.Name);
             _wake.Release();
+            PlateConfirmed?.Invoke(printer.Id);
         }
         return ok;
     }

@@ -12,6 +12,8 @@ builder.Services.AddSingleton<MqttMonitorService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<MqttMonitorService>());
 builder.Services.AddSingleton<PrintQueueService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<PrintQueueService>());
+builder.Services.AddSingleton<PlateCheckService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<PlateCheckService>());
 builder.Services.AddSingleton<SlicerClient>();
 builder.Services.AddSingleton(new SliceProfiles(AppSettings.DataDirectory));
 builder.Services.AddSingleton(new SliceImports(AppSettings.DataDirectory));
@@ -56,5 +58,6 @@ app.MapQueueEndpoints();
 app.MapSettingsEndpoints();
 app.MapOctoPrintEndpoints();
 app.MapMoonrakerEndpoints();
+app.MapPlateEndpoints();
 
 app.Run();

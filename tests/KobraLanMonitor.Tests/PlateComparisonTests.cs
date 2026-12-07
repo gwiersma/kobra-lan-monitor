@@ -1,0 +1,110 @@
+using KobraLanMonitor;
+using Xunit;
+
+namespace KobraLanMonitor.Tests;
+
+public class PlateComparisonTests
+{
+    private const int W = PlateComparison.Width, H = PlateComparison.Height;
+
+    // An empty plate: a textured surface (PEI-like gradient with a grid), as the camera sees it.
+    private static byte[] EmptyPlate(double brightness = 1.0, int seed = 1)
+    {
+        var random = new Random(seed);
+        var frame = new byte[W * H];
+        for (var y = 0; y < H; y++)
+            for (var x = 0; x < W; x++)
+            {
+                var value = 90 + x / 4 + y / 6 + ((x % 20 == 0 || y % 20 == 0) ? 25 : 0) + random.Next(-4, 5);
+                frame[y * W + x] = (byte)Math.Clamp(value * brightness, 0, 255);
+            }
+        return frame;
+    }
+
+    private static byte[] WithObject(byte[] plate, int x0, int y0, int width, int height, byte shade = 230)
+    {
+        var frame = (byte[])plate.Clone();
+        for (var y = y0; y < y0 + height; y++)
+            for (var x = x0; x < x0 + width; x++)
+                frame[y * W + x] = shade;
+        return frame;
+    }
+
+    private static readonly PlateCheckSettings Defaults = new();
+
+    [Fact]
+    public void The_same_empty_plate_is_empty()
+    {
+        var result = PlateComparison.Compare(EmptyPlate(seed: 1), EmptyPlate(seed: 2), Defaults);
+        Assert.Equal(PlateVerdict.Empty, result.Verdict);
+        Assert.True(result.ChangedPercent < 0.5, $"{result.ChangedPercent}%");
+    }
+
+    [Fact]
+    public void A_darker_or_brighter_frame_of_an_empty_plate_is_still_empty()
+    {
+        Assert.Equal(PlateVerdict.Empty, PlateComparison.Compare(EmptyPlate(), EmptyPlate(0.8, 3), Defaults).Verdict);
+        Assert.Equal(PlateVerdict.Empty, PlateComparison.Compare(EmptyPlate(), EmptyPlate(1.15, 4), Defaults).Verdict);
+    }
+
+    [Fact]
+    public void A_print_on_the_plate_is_seen()
+    {
+        var reference = EmptyPlate();
+        // A 20 x 20 mm part is roughly 8 x 8 pixels at this size on a 500 mm bed.
+        var small = PlateComparison.Compare(reference, WithObject(EmptyPlate(seed: 5), 70, 70, 8, 8), Defaults);
+        Assert.Equal(PlateVerdict.ObjectSeen, small.Verdict);
+        var dark = PlateComparison.Compare(reference, WithObject(EmptyPlate(seed: 6), 40, 50, 30, 20, shade: 20), Defaults);
+        Assert.Equal(PlateVerdict.ObjectSeen, dark.Verdict);
+    }
+
+    [Fact]
+    public void Only_the_plate_area_counts()
+    {
+        // Something in the top-left corner, outside the default plate area (the frame edge, a cable).
+        var outside = PlateComparison.Compare(EmptyPlate(), WithObject(EmptyPlate(seed: 7), 0, 0, 15, 15), Defaults);
+        Assert.Equal(PlateVerdict.Empty, outside.Verdict);
+    }
+
+    [Fact]
+    public void Lower_sensitivity_ignores_a_tiny_change()
+    {
+        var reference = EmptyPlate();
+        var speck = WithObject(EmptyPlate(seed: 8), 80, 80, 3, 3);
+        Assert.Equal(PlateVerdict.ObjectSeen, PlateComparison.Compare(reference, speck, Defaults with { Sensitivity = 10 }).Verdict);
+        Assert.Equal(PlateVerdict.Empty, PlateComparison.Compare(reference, speck, Defaults with { Sensitivity = 1 }).Verdict);
+    }
+
+    // Real frames from a Kobra S1 Max's own camera: a small black part on the textured plate, the
+    // same scene a few seconds later, and the empty plate after taking the part off.
+    private static byte[] Fixture(string name) => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", $"plate-s1max-{name}.gray"));
+
+    [Fact]
+    public void A_real_part_on_the_plate_is_seen_and_camera_noise_is_not()
+    {
+        var withPart = PlateComparison.Compare(Fixture("empty"), Fixture("part"), Defaults);
+        Assert.Equal(PlateVerdict.ObjectSeen, withPart.Verdict);
+        // The empty plate as reference, then the part put back somewhere else.
+        Assert.Equal(PlateVerdict.ObjectSeen, PlateComparison.Compare(Fixture("empty"), Fixture("part-put-back"), Defaults).Verdict);
+        var sameScene = PlateComparison.Compare(Fixture("part"), Fixture("part-again"), Defaults);
+        Assert.Equal(PlateVerdict.Empty, sameScene.Verdict);
+        Assert.Equal(0, sameScene.ChangedPercent);
+    }
+
+    [Fact]
+    public void Frames_of_the_wrong_size_cannot_be_compared()
+    {
+        var result = PlateComparison.Compare(EmptyPlate(), new byte[100], Defaults);
+        Assert.Equal(PlateVerdict.Unknown, result.Verdict);
+    }
+
+    [Fact]
+    public void Settings_are_kept_within_range()
+    {
+        var odd = new PlateCheckSettings(Left: -1, Top: 0.9, Right: 0.5, Bottom: 2, Sensitivity: 40).Normalized();
+        Assert.InRange(odd.Left, 0, 1);
+        Assert.True(odd.Right > odd.Left);
+        Assert.True(odd.Bottom > odd.Top);
+        Assert.InRange(odd.Sensitivity, 1, 10);
+    }
+}

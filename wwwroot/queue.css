@@ -56,7 +56,33 @@ button.primary, label.primary {
 }
 button.primary.good { background: var(--good); }
 button.primary:disabled { opacity: 0.5; cursor: default; }
-.plate button { flex: 1 1 200px; }
+.plate button.primary { flex: 1 1 200px; }
+/* Camera check of the plate (#81) */
+.plate-camera { flex: 1 1 100%; display: flex; gap: 12px; align-items: center; padding-top: 10px; border-top: 1px solid var(--border); }
+.plate-camera[hidden] { display: none; }
+.plate-camera img { width: 160px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; background: var(--bg); flex: none; cursor: zoom-in; }
+.plate-camera img.big { width: 100%; max-width: 640px; cursor: zoom-out; }
+.plate-camera:has(img.big) { flex-wrap: wrap; }
+.plate-camera-text { display: grid; gap: 4px; min-width: 0; }
+.plate-verdict { font-weight: 700; }
+.plate-verdict.object { color: var(--bad); }
+.plate-verdict.empty { color: var(--good); }
+.plate-detail { color: var(--muted); font-size: 0.8rem; }
+.plate-camera-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.plate-settings { width: min(520px, calc(100% - 24px)); color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+.plate-settings h2 { font-size: 1.05rem; margin: 0 0 8px; }
+.plate-settings .hint { color: var(--muted); font-size: 0.85rem; margin: 0 0 10px; }
+.plate-settings .hint.warn { color: var(--warn); }
+.plate-settings label { display: block; margin: 8px 0; }
+.plate-settings label.check { display: flex; gap: 8px; align-items: center; }
+.plate-settings input[type=range] { width: 100%; }
+.plate-settings fieldset { border: 1px solid var(--border); border-radius: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin: 10px 0; }
+.plate-settings fieldset label { margin: 0; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.plate-settings fieldset input { width: 5em; }
+.plate-reference { display: flex; gap: 10px; align-items: center; margin: 10px 0; font-size: 0.85rem; color: var(--muted); }
+.plate-reference img { width: 120px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; background: var(--bg); }
+.plate-reference img:not([src]) { display: none; }
+.dialog-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 
 .upload { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .upload label.primary { flex: 1 1 200px; }

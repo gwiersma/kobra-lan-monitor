@@ -45,7 +45,49 @@
       <span id="plateHint">The next print only starts after you confirm the plate is empty.</span>
     </div>
     <button class="primary good" id="plateBtn" onclick="confirmPlate()">Plate is clear</button>
+    <div class="plate-camera" id="plateCamera" hidden>
+      <img id="plateImage" alt="Camera picture of the build plate">
+      <div class="plate-camera-text">
+        <span class="plate-verdict" id="plateVerdict"></span>
+        <span class="plate-detail" id="plateDetail"></span>
+        <div class="plate-camera-actions">
+          <button class="secondary small" type="button" id="plateCheckBtn" onclick="plateCheck.check()">Check again</button>
+          <button class="secondary small" type="button" onclick="plateCheck.openSettings()">Camera check…</button>
+        </div>
+      </div>
+    </div>
   </div>
+
+  <dialog class="plate-settings" id="plateSettings">
+    <form method="dialog" id="plateSettingsForm">
+      <h2>Camera check of the build plate</h2>
+      <p class="hint">After every print the app compares a camera picture of the plate with one of the empty plate,
+        taken when you last confirmed it clear. It only advises: you still press <b>Plate is clear</b>, unless you turn on
+        continuing automatically.</p>
+      <label class="check"><input type="checkbox" name="enabled"> Check the plate with the camera</label>
+      <label class="check"><input type="checkbox" name="autoConfirm"> Continue automatically when the camera sees an empty plate</label>
+      <p class="hint warn">Only turn that on once the check has been right for a while: a thin or transparent part can look empty.</p>
+      <label>Sensitivity <span id="plateSensitivityValue"></span>
+        <input type="range" name="sensitivity" min="1" max="10" step="1"></label>
+      <fieldset>
+        <legend>Plate area in the picture (% from the edges)</legend>
+        <label>Left <input type="number" name="left" min="0" max="100"></label>
+        <label>Right <input type="number" name="right" min="0" max="100"></label>
+        <label>Top <input type="number" name="top" min="0" max="100"></label>
+        <label>Bottom <input type="number" name="bottom" min="0" max="100"></label>
+      </fieldset>
+      <div class="plate-reference">
+        <img id="plateReferenceImage" alt="Reference picture of the empty plate">
+        <span id="plateReferenceText"></span>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="secondary small" onclick="plateCheck.retakeReference()">The plate is empty now: new reference</button>
+        <button value="cancel" class="secondary small">Cancel</button>
+        <button type="button" class="primary small" onclick="plateCheck.saveSettings()">Save</button>
+      </div>
+      <div class="msg" id="plateSettingsMsg"></div>
+    </form>
+  </dialog>
 
   <div class="card">
     <div class="upload">
@@ -272,6 +314,7 @@
 </main>
 
 <script src="/queue.js"></script>
+<script src="/plate-check.js"></script>
 <script src="/auth.js"></script>
 <script src="/slice-options.js"></script>
 <script src="/model-view.js"></script>

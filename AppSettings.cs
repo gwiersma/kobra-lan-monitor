@@ -24,7 +24,9 @@ public record PrinterProfile(
     // Which Anycubic Slicer Next profiles the built-in slicer offers for this printer. Null until chosen.
     SliceProfileSelection? SliceProfiles = null,
     // Default print-start options (#57) for jobs that don't set their own. Null: send none.
-    PrintStartOptions? StartOptions = null)
+    PrintStartOptions? StartOptions = null,
+    // Camera check of the build plate (#81). Null: the defaults (on, advisory only).
+    PlateCheckSettings? PlateCheck = null)
 {
     [JsonIgnore]
     public bool HasNetworkCamera => !string.IsNullOrWhiteSpace(NetworkCameraHost);
