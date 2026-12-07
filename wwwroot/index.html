@@ -223,10 +223,12 @@
   .spool.active .spool-active-marker::after { visibility: visible; }
   .spool-icon {
     width: 48px; height: 48px; margin: 0 auto 6px;
+    display: grid; place-items: center;
     border-radius: 50%;
     border: 6px solid var(--spool-color, #888);
     background: var(--card);
     box-sizing: border-box;
+    font-size: 0.68rem; font-weight: 600; font-variant-numeric: tabular-nums;
   }
   .spool.active .spool-icon { box-shadow: 0 0 0 2px var(--accent); }
   .spool .type { font-size: 0.8rem; font-weight: 600; }
@@ -1077,14 +1079,18 @@
       const element = document.createElement('div');
       element.className = 'spool' + (loadedSlot === slot.index ? ' active' : '');
       element.innerHTML = '<div class="spool-active-marker"></div><div class="spool-icon"></div><div class="type"></div><div class="index"></div>';
-      element.querySelector('.spool-icon').style.setProperty('--spool-color', slot.colorHex);
+      const icon = element.querySelector('.spool-icon');
+      icon.style.setProperty('--spool-color', slot.colorHex);
+      if (slot.remainingPercent != null) {
+        icon.textContent = `${slot.remainingPercent}%`;
+        icon.title = 'Filament remaining';
+      }
       element.querySelector('.type').textContent = slot.type || '--';
       element.querySelector('.index').textContent = slot.index + 1;
       return element;
     }
 
-    // Material presets (#80). Starting values only: Anycubic publishes no ACE Pro table, and the
-    // ACE's 55 °C maximum is below what PETG, ABS/ASA, PA and PC usually get in a dryer.
+    // Material presets (#80) are shared with Home Assistant.
     let dryingPresets = [];
     const dryingPresetsLoaded = fetch('/api/drying/presets', { cache: 'no-store' })
       .then(response => response.ok ? response.json() : [])
@@ -1094,8 +1100,6 @@
     async function setupDryingPresets(unit) {
       const { form } = unit;
       await dryingPresetsLoaded;
-      form.elements.preset.append(...dryingPresets.map(preset =>
-        new Option(`${preset.name} — ${preset.targetTemp} °C, ${preset.hours} h`, preset.id)));
       form.elements.preset.addEventListener('change', () => {
         unit.dryingTouched = true;
         applyDryingPreset(form, form.elements.preset.value);
@@ -1111,28 +1115,44 @@
     function applyDryingPreset(form, id) {
       const preset = dryingPresets.find(p => p.id === id);
       if (!preset) return;
-      form.elements.temperature.value = preset.targetTemp;
+      form.elements.temperature.value = presetTemperature(form, preset);
       form.elements.hours.value = preset.hours;
+    }
+
+    function presetTemperature(form, preset) {
+      return form.elements.temperature.max === '65' ? preset.ace2TargetTemp ?? preset.targetTemp : preset.targetTemp;
     }
 
     function renderDryingPreset(unit) {
       const { form, box } = unit;
+      const select = form.elements.preset;
+      const max = form.elements.temperature.max;
+      if (select.dataset.max !== max) {
+        const selected = select.value;
+        select.options.length = 1;
+        select.append(...dryingPresets.map(preset =>
+          new Option(`${preset.name} — ${presetTemperature(form, preset)} °C, ${preset.hours} h`, preset.id)));
+        select.dataset.max = max;
+        select.value = selected;
+        applyDryingPreset(form, selected);
+      }
       const suggested = dryingPresets.find(p => p.id === box.suggestedDryingPreset);
       // Follow the loaded filament until the user picks or types something themselves.
-      if (suggested && !unit.dryingTouched && box.dryingOn !== true && form.elements.preset.value !== suggested.id) {
-        form.elements.preset.value = suggested.id;
+      if (suggested && !unit.dryingTouched && box.dryingOn !== true && select.value !== suggested.id) {
+        select.value = suggested.id;
         applyDryingPreset(form, suggested.id);
       }
-      form.elements.preset.disabled = form.elements.temperature.disabled;
-      form.querySelector('[data-drying-hint]').textContent = (suggested
-        ? `Suggested for the loaded filament: ${suggested.name}. `
-        : '') + 'Starting values; the ACE dries at 55 °C at most.';
+      select.disabled = form.elements.temperature.disabled;
+      form.querySelector('[data-drying-hint]').textContent = suggested
+        ? `Suggested for the loaded filament: ${suggested.name}. Maximum: ${max} °C.`
+        : `Maximum drying temperature: ${max} °C.`;
     }
 
     function renderDrying({ box, form, connected, pending }) {
       const on = box.dryingOn === true;
       const available = connected && box.dryingOn != null && !pending;
       const button = form.querySelector('button');
+      form.elements.temperature.max = box.maxDryingTemp ?? 55;
       form.hidden = box.dryingOn == null;
       button.textContent = on ? 'Stop drying' : 'Start drying';
       button.classList.toggle('on', on);

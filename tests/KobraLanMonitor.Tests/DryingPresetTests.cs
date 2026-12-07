@@ -43,9 +43,22 @@ public class DryingPresetTests
         Assert.All(DryingPresets.All, p =>
         {
             Assert.InRange(p.TargetTemp, 35, 55);
+            Assert.InRange(p.TemperatureFor(DryingPresets.Ace2ProMaxTemp), 35, 65);
             Assert.InRange(p.Hours, 1, 24);
         });
         Assert.Equal(DryingPresets.All.Count, DryingPresets.All.Select(p => p.Id).Distinct().Count());
+    }
+
+    [Theory]
+    [InlineData("PETG", 55, 60)]
+    [InlineData("ASA", 55, 65)]
+    [InlineData("ABS", 55, 65)]
+    [InlineData("PLA", 45, 45)]
+    public void Home_assistant_uses_the_preset_for_the_detected_model(string material, int aceProTemp, int ace2ProTemp)
+    {
+        var box = new AceBox(0, null, null, [new(0, material, "#000000", null)], null, null, null, null, ModelId: 40001);
+        Assert.Equal(aceProTemp, HaDiscovery.DryingSettings(box).TargetTemp);
+        Assert.Equal(ace2ProTemp, HaDiscovery.DryingSettings(box with { ModelId = 40002 }).TargetTemp);
     }
 
     [Fact]

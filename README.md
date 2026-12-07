@@ -4,7 +4,7 @@ A self-hosted web app for Anycubic Kobra printers (Kobra 3 / S1 generation) with
 
 ## Features
 
-Monitor print progress, temperatures and camera feeds, browse printer files and time-lapses, and control prints from your phone or desktop. Queue jobs from OrcaSlicer over Moonraker, upload G-code through the OctoPrint-compatible API, or slice STL, STEP and 3MF files with the built-in OrcaSlicer. Preview toolpaths in 3D and inspect individual layers before printing. Draw a detection zone on the empty build plate photo so the camera checks for small objects within the outline before the next job. See ACE Pro materials, remaining filament and humidity, run drying presets, map slots per job and sync them to OrcaSlicer. Integrate with Home Assistant through MQTT discovery or automate through the REST API. Run on Docker (amd64 or arm64), Kubernetes with Helm, or Windows, and use local login or OpenID Connect.
+Monitor print progress, temperatures and camera feeds, browse printer files and time-lapses, and control prints from your phone or desktop. Queue jobs from OrcaSlicer over Moonraker or send bed leveling and flow calibration choices with the optional printer agent. Upload G-code from OctoPrint-compatible slicers, or slice STL, STEP and 3MF files with the built-in OrcaSlicer. Preview toolpaths in 3D and inspect individual layers before printing. Draw a detection zone on the empty build plate photo so the camera checks for small objects before the next job. See remaining filament and humidity on the ACE card, use drying presets for ACE Pro and ACE 2 Pro, and map or sync filament slots. Integrate with Home Assistant through MQTT discovery or automate through the REST API. Run on Docker (amd64 or arm64), Kubernetes with Helm, or Windows, and use local login or OpenID Connect.
 
 ![Kobra LAN Monitor dashboard, live mid-print](docs/dashboard-screenshot.png)
 
@@ -55,25 +55,27 @@ The **Home** tab shows everything about the active printer:
 ### What you see
 
 Per ACE unit, on the dashboard's **Material (ACE)** card:
-- The four slots with **colour, material** and **remaining filament**, and which slot is feeding.
+- The four slots with **colour and material**, and which slot is feeding. The spool icon shows the **percentage remaining** when the ACE reports it.
 - **Temperature and humidity** of the unit, for example *27 °C · 21% humidity*.
 - Spools **without RFID** show no remaining percentage instead of a misleading 0%: the printer doesn't know how much is left on them. Colour and material are whatever was set for the slot on the printer or in Slicer Next.
 
 ### Drying
 
-Each unit has a drying form on the card. Choose a **Material** and the temperature and time fill in from the presets below, or pick *Custom* and set them yourself (35–55 °C, 1–24 h). Then press **Start drying**; the same button becomes **Stop drying**. The suggested material follows the loaded spools: when several materials are loaded, the most heat-sensitive one decides.
+Choose a **Material** to fill in the preset, or pick **Custom** to set a temperature from 35 °C up to the unit's limit and a time from 1 to 24 hours. ACE Pro is limited to 55 °C and ACE 2 Pro to 65 °C. If the printer does not identify the model, the app uses 55 °C. When several materials are loaded, the lowest preset temperature is suggested. [ACE Pro manual](https://wiki.anycubic.com/%E5%90%84%E6%9C%BA%E5%9E%8B%E8%AF%B4%E6%98%8E%E4%B9%A6/k3c/anycubic_kobra_3_combo_user_manual-en-v1.7.pdf#page=22) · [ACE 2 Pro specifications](https://store.anycubic.com/products/ace-2-pro)
 
-| Preset | Temperature | Time |
-|---|---|---|
-| PLA | 45 °C | 6 h |
-| PETG / PET | 55 °C | 8 h |
-| TPU | 50 °C | 8 h |
-| ABS | 55 °C | 8 h |
-| ASA | 55 °C | 8 h |
-| PA (nylon) | 55 °C | 12 h |
-| PC | 55 °C | 12 h |
-| PVA / BVOH | 50 °C | 10 h |
-| HIPS | 55 °C | 8 h |
+| Preset | ACE Pro | ACE 2 Pro | Time |
+|---|---|---|---|
+| PLA | 45 °C | 45 °C | 6 h |
+| PETG / PET | 55 °C | 60 °C | 8 h |
+| TPU | 50 °C | 50 °C | 8 h |
+| ABS | 55 °C | 65 °C | 8 h |
+| ASA | 55 °C | 65 °C | 8 h |
+| PA (nylon) | 55 °C | 65 °C | 12 h |
+| PC | 55 °C | 65 °C | 12 h |
+| PVA / BVOH | 50 °C | 50 °C | 10 h |
+| HIPS | 55 °C | 55 °C | 8 h |
+
+These are starting points within the unit's range. Some materials benefit from higher drying temperatures. Follow the filament maker's instructions when drying material outside the ACE. [Anycubic drying guidance](https://wiki.anycubic.com/en/fdm-3d-printer/ace-pro/ace-pro-dryerguide)
 
 The presets are also available as `GET /api/drying/presets`, and as **Drying preset** / **Start drying** in [Home Assistant](#home-assistant-mqtt-discovery).
 
@@ -185,6 +187,17 @@ curl -H "X-Api-Key: <key>" "http://<host>:8899/server/database/item?namespace=la
 ```
 
 This should list one lane per ACE slot. The app only answers what OrcaSlicer needs: `/server/info`, `/printer/objects/query`, the `lane_data` namespace, `/server/files/upload` and the print-start command `SDCARD_PRINT_FILE`. Other G-code such as pause or cancel is refused, and there's no websocket, so OrcaSlicer's live status panel stays empty. The setting names above are from OrcaSlicer 2.5.3.
+
+### OrcaSlicer: send calibration choices with the print
+
+The [Kobra LAN Monitor printer agent](integrations/orcaslicer/kobra_lan_monitor.py) is an experimental desktop plugin for **Auto Bed Leveling** and **Flow Dynamics Calibration**. It requires OrcaSlicer 2.5.3 or later and a current monitor build from `master` or the `edge` image. The monitor advertises support as `kobra_start_options` in its `/server/info` response.
+
+1. Download `kobra_lan_monitor.py`. In OrcaSlicer's **Plugins** menu, choose **Install local plugin** and select that file. Enable the plugin and allow its requested access to temporary sliced projects and background threads.
+2. Under **Preferences → Developer → Experimental Features**, enable **Use printer agents instead of print hosts**.
+3. In the printer preset, set **Basic information → Advanced → Printer Agent** to **Kobra LAN Monitor**. Set the print host to the monitor's URL and enter the monitor's **slicer API key**.
+4. Choose bed leveling and flow calibration when you click **Print**. The job enters the queue with those options and follows the monitor's usual build plate rules. **Auto** uses the monitor's printer default. **Send** uploads a job on hold. Set resonance compensation and pre-print ACE drying in the monitor's **Options** dialog.
+
+The agent reads the same ACE slots as the Moonraker integration. It sends only the selected plate of a sliced 3MF and keeps the original G-code. For the agent interface and permissions, see the [OrcaSlicer Printer Agent documentation](https://github.com/orcaslicer/orcaslicer/wiki/printer_agent).
 
 ## Built-in slicer
 

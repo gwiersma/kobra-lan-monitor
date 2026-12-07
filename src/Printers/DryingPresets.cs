@@ -3,24 +3,30 @@ namespace KobraLanMonitor;
 /// <summary>
 /// Drying settings per material for the ACE dryer (#80): starting values the user can still change.
 ///
-/// Anycubic publishes no drying table for the ACE Pro, and the ACE accepts at most 55 °C. That is
-/// below the usual drying temperature for PETG, ABS/ASA, PA and PC (60–80 °C in an oven or a
-/// stand-alone dryer), so those presets use the maximum and a longer time instead. Anycubic itself
-/// calls drying in the ACE Pro "not optimal" for ASA, ABS, PA and PC.
+/// The presets are bounded by the dryer. Some materials need a higher temperature for optimal drying.
 /// </summary>
 public static class DryingPresets
 {
-    public sealed record Preset(string Id, string Name, int TargetTemp, int Hours, string[] Aliases);
+    public const int MinTemp = 35, AceProMaxTemp = 55, Ace2ProMaxTemp = 65;
+
+    public sealed record Preset(string Id, string Name, int TargetTemp, int Hours, string[] Aliases, int? Ace2TargetTemp = null)
+    {
+        public int TemperatureFor(int maxTemp) =>
+            Math.Min(maxTemp, maxTemp == Ace2ProMaxTemp ? Ace2TargetTemp ?? TargetTemp : TargetTemp);
+    }
+
+    public static bool IsValidCycle(int temperature, int minutes, int maxTemp) =>
+        temperature >= MinTemp && temperature <= maxTemp && minutes is >= 60 and <= 1440;
 
     public static readonly IReadOnlyList<Preset> All =
     [
         new("PLA", "PLA", 45, 6, ["PLA"]),
-        new("PETG", "PETG / PET", 55, 8, ["PETG", "PET"]),
+        new("PETG", "PETG / PET", 55, 8, ["PETG", "PET"], Ace2TargetTemp: 60),
         new("TPU", "TPU", 50, 8, ["TPU", "TPE"]),
-        new("ABS", "ABS", 55, 8, ["ABS"]),
-        new("ASA", "ASA", 55, 8, ["ASA"]),
-        new("PA", "PA (nylon)", 55, 12, ["PA", "PA6", "PA12", "PA66", "PAHT", "NYLON"]),
-        new("PC", "PC", 55, 12, ["PC"]),
+        new("ABS", "ABS", 55, 8, ["ABS"], Ace2TargetTemp: 65),
+        new("ASA", "ASA", 55, 8, ["ASA"], Ace2TargetTemp: 65),
+        new("PA", "PA (nylon)", 55, 12, ["PA", "PA6", "PA12", "PA66", "PAHT", "NYLON"], Ace2TargetTemp: 65),
+        new("PC", "PC", 55, 12, ["PC"], Ace2TargetTemp: 65),
         new("PVA", "PVA / BVOH", 50, 10, ["PVA", "BVOH"]),
         new("HIPS", "HIPS", 55, 8, ["HIPS"]),
     ];
@@ -37,8 +43,8 @@ public static class DryingPresets
     /// <summary>The preset for an ACE unit with these materials loaded: the most heat-sensitive one,
     /// so drying never softens a PLA spool sitting next to PETG. With equal temperatures the longest
     /// time wins. Null when no loaded material is known.</summary>
-    public static Preset? Suggest(IEnumerable<string?> types) =>
+    public static Preset? Suggest(IEnumerable<string?> types, int maxTemp = AceProMaxTemp) =>
         types.Select(Match).OfType<Preset>()
-            .OrderBy(p => p.TargetTemp).ThenByDescending(p => p.Hours)
+            .OrderBy(p => p.TemperatureFor(maxTemp)).ThenByDescending(p => p.Hours)
             .FirstOrDefault();
 }

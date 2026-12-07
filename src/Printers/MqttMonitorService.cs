@@ -220,6 +220,10 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
     /// </summary>
     public async Task<bool> SendDryingControlAsync(int boxId, bool on, int targetTemp, int durationMinutes, CancellationToken ct)
     {
+        var maxTemp = state.AceBoxes.FirstOrDefault(box => box.Id == boxId)?.MaxDryingTemp ?? DryingPresets.AceProMaxTemp;
+        if (on && !DryingPresets.IsValidCycle(targetTemp, durationMinutes, maxTemp))
+            return false;
+
         var client = _currentClient;
         var topic = _multiColorBoxCommandTopic;
         if (client is not { IsConnected: true } || topic == null)

@@ -84,25 +84,26 @@ public class PrintQueueService(
     }
 
     /// <summary>Stores the upload and appends it to the active printer's queue.</summary>
-    public async Task<QueueJob?> AddAsync(string fileName, Stream content, CancellationToken ct, bool hold = false)
+    public async Task<QueueJob?> AddAsync(string fileName, Stream content, CancellationToken ct, bool hold = false,
+        PrintStartOptions? startOptions = null)
     {
         var printer = appSettings.ActivePrinter;
         if (printer == null) return null;
         return SlicerArchive.IsSliced(fileName)
-            ? (await AddArchiveAsync(printer, fileName, content, ct, hold))[0]
-            : await AddForPrinterAsync(printer, fileName, content, ct, hold);
+            ? (await AddArchiveAsync(printer, fileName, content, ct, hold, startOptions: startOptions))[0]
+            : await AddForPrinterAsync(printer, fileName, content, ct, hold, startOptions);
     }
 
     internal async Task<QueueJob> AddForPrinterAsync(PrinterProfile printer, string fileName, Stream content,
-        CancellationToken ct, bool hold = false)
+        CancellationToken ct, bool hold = false, PrintStartOptions? startOptions = null)
     {
-        var stored = await StoreAsync(printer, fileName, content, hold, ct);
+        var stored = await StoreAsync(printer, fileName, content, hold, ct, startOptions);
         Commit([stored]);
         return stored;
     }
 
     internal async Task<QueueJob[]> AddArchiveAsync(PrinterProfile printer, string fileName, Stream content,
-        CancellationToken ct, bool hold = false, IReadOnlyList<int>? expectedPlates = null)
+        CancellationToken ct, bool hold = false, IReadOnlyList<int>? expectedPlates = null, PrintStartOptions? startOptions = null)
     {
         using var archive = new ZipArchive(content, ZipArchiveMode.Read, leaveOpen: true);
         var entries = SlicerArchive.ReadGcode(archive);
@@ -120,7 +121,7 @@ public class PrintQueueService(
                 // Number the jobs only when it tells them apart: a single-plate project stays "name.gcode".
                 var numbered = plates.Count > 1 || entries.Count > 1 || number != 1;
                 var name = SlicerArchive.GcodeName(fileName, numbered ? number : null);
-                stored.Add(await StoreAsync(printer, name, gcode, hold, ct, entry.Length));
+                stored.Add(await StoreAsync(printer, name, gcode, hold, ct, startOptions, entry.Length));
             }
         }
         catch
@@ -134,7 +135,7 @@ public class PrintQueueService(
     }
 
     private async Task<QueueJob> StoreAsync(PrinterProfile printer, string fileName, Stream content, bool hold,
-        CancellationToken ct, long? archiveLength = null)
+        CancellationToken ct, PrintStartOptions? startOptions, long? archiveLength = null)
     {
         var id = Guid.NewGuid().ToString("N");
         Directory.CreateDirectory(_store.FilesDirectory);
@@ -180,6 +181,7 @@ public class PrintQueueService(
                 FileName = Path.GetFileName(fileName),
                 AddedAt = DateTimeOffset.UtcNow,
                 SizeBytes = size,
+                StartOptions = startOptions is { IsEmpty: false } ? startOptions : null,
                 Status = hold ? QueueJobStatus.Held : QueueJobStatus.Queued,
             };
         }

@@ -202,19 +202,22 @@ internal static class PrinterControlEndpoints
         });
 
         app.MapGet("/api/drying/presets", () => Results.Ok(DryingPresets.All.Select(p =>
-            new { p.Id, p.Name, p.TargetTemp, p.Hours })));
+            new { p.Id, p.Name, p.TargetTemp, p.Hours, Ace2TargetTemp = p.TemperatureFor(DryingPresets.Ace2ProMaxTemp) })));
 
         app.MapPost("/api/drying", async (DryingRequest req, MqttMonitorService mqtt, PrinterState state, CancellationToken ct) =>
         {
             var targetTemp = req.TargetTemp ?? 50;
             var durationMinutes = req.DurationMinutes ?? 480;
-            if (req.On && (targetTemp is < 35 or > 55 || durationMinutes is < 60 or > 1440))
-                return Results.BadRequest(new { error = "Choose 35–55 °C and a drying time from 1 to 24 hours." });
-
-            if (state.ResolveAceBoxId(req.BoxId) is not int boxId)
+            var boxes = state.AceBoxes;
+            var box = req.BoxId is int boxId ? boxes.FirstOrDefault(b => b.Id == boxId) : boxes.FirstOrDefault();
+            if (req.BoxId.HasValue && box == null)
                 return Results.BadRequest(new { error = "The selected ACE was not detected." });
 
-            var sent = await mqtt.SendDryingControlAsync(boxId, req.On, targetTemp, durationMinutes, ct);
+            var maxTemp = box?.MaxDryingTemp ?? DryingPresets.AceProMaxTemp;
+            if (req.On && !DryingPresets.IsValidCycle(targetTemp, durationMinutes, maxTemp))
+                return Results.BadRequest(new { error = $"Choose {DryingPresets.MinTemp}–{maxTemp} °C and a drying time from 1 to 24 hours." });
+
+            var sent = await mqtt.SendDryingControlAsync(box?.Id ?? 0, req.On, targetTemp, durationMinutes, ct);
             return sent
                 ? Results.Ok(new { ok = true })
                 : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);

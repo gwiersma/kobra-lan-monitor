@@ -50,10 +50,10 @@ public class AceDryingTests
         var state = new PrinterState();
         using var inventory = JsonDocument.Parse("""
             {"action":"getInfo","data":{"multi_color_box":[
-              {"id":5,"temp":27,"loaded_slot":2,"slots":[{"index":2,"type":"PETG","color":[1,2,3]}],
+              {"id":5,"model_id":40001,"temp":27,"loaded_slot":2,"slots":[{"index":2,"type":"PETG","color":[1,2,3]}],
                "drying_status":{"status":0,"target_temp":0,"duration":0}},
               {"id":-1,"temp":0},
-              {"id":2,"temp":45,"loaded_slot":0,"slots":[{"index":0,"type":"PLA","color":[200,50,5]}],
+              {"id":2,"model_id":40002,"temp":45,"loaded_slot":0,"slots":[{"index":0,"type":"PLA","color":[200,50,5]}],
                "drying_status":{"status":1,"target_temp":50,"duration":480}}
             ]}}
             """);
@@ -71,6 +71,7 @@ public class AceDryingTests
                 Assert.Equal(2, first.Id);
                 Assert.Equal(480, first.DryingDurationMinutes);
                 Assert.Equal(0, first.LoadedSlot);
+                Assert.Equal(65, first.MaxDryingTemp);
             },
             second =>
             {
@@ -78,6 +79,8 @@ public class AceDryingTests
                 Assert.Equal(360, second.DryingDurationMinutes);
                 Assert.Equal(45, second.DryingTargetTemp);
                 Assert.Equal("PETG", Assert.Single(second.Slots!).Type);
+                Assert.Equal(40001, second.ModelId);
+                Assert.Equal(55, second.MaxDryingTemp);
             });
         Assert.Equal(2, state.ResolveAceBoxId(null));
         Assert.Equal(5, state.ResolveAceBoxId(5));
@@ -93,5 +96,30 @@ public class AceDryingTests
         state.ApplyMessage("multiColorBox", empty.RootElement);
         Assert.Empty(state.Snapshot().AceBoxes);
         Assert.Null(state.ResolveAceBoxId(5));
+    }
+
+    [Theory]
+    [InlineData(40001, 55, false)]
+    [InlineData(40002, 65, true)]
+    [InlineData(null, 55, false)]
+    [InlineData(40999, 55, false)]
+    public void The_limit_follows_the_model_and_not_the_box_position(int? modelId, int maxTemp, bool accepts65)
+    {
+        var state = new PrinterState();
+        var report = JsonSerializer.SerializeToElement(new
+        {
+            action = "getInfo",
+            data = new { multi_color_box = new[] { new { id = 0, model_id = modelId } } },
+        });
+        state.ApplyMessage("multiColorBox", report);
+        using var update = JsonDocument.Parse("""
+            {"action":"setDry","data":{"multi_color_box":[{"id":0,"drying_status":{"status":0}}]}}
+            """);
+        state.ApplyMessage("multiColorBox", update.RootElement);
+
+        var box = Assert.Single(state.AceBoxes);
+        Assert.Equal(maxTemp, box.MaxDryingTemp);
+        Assert.Equal(accepts65, DryingPresets.IsValidCycle(65, 480, box.MaxDryingTemp));
+        Assert.False(DryingPresets.IsValidCycle(66, 480, box.MaxDryingTemp));
     }
 }

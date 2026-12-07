@@ -147,9 +147,8 @@ public class FakePrinterTests
         public async Task<QueueJob> AddAsync(string name, string gcode, List<SlotAssignment>? mapping = null, PrintStartOptions? startOptions = null)
         {
             using var content = new MemoryStream(Encoding.UTF8.GetBytes(gcode));
-            var job = await Queue.AddForPrinterAsync(Profile, name, content, Timeout);
+            var job = await Queue.AddForPrinterAsync(Profile, name, content, Timeout, startOptions: startOptions);
             if (mapping != null) Assert.True(Queue.SetSlotMapping(job.Id, mapping));
-            if (startOptions != null) Assert.True(Queue.SetStartOptions(job.Id, startOptions));
             Assert.True(Queue.ConfirmPlateClear());
             return job;
         }

@@ -263,7 +263,7 @@ public static class HaDiscovery
     /// <summary>Temperature and time for drying this unit: its suggested preset, or the defaults.</summary>
     public static (int TargetTemp, int Minutes) DryingSettings(AceBox box) =>
         DryingPresets.All.FirstOrDefault(p => p.Id == box.SuggestedDryingPreset) is { } preset
-            ? (preset.TargetTemp, preset.Hours * 60)
+            ? (preset.TemperatureFor(box.MaxDryingTemp), preset.Hours * 60)
             : (DefaultDryingTemp, DefaultDryingMinutes);
 
     private static string Slug(string name)
@@ -542,8 +542,8 @@ public class HomeAssistantMqttService(
     /// <summary>Drying on the first ACE, with the preset for the loaded materials (as the web UI suggests).</summary>
     private async Task<bool> SetDryingAsync(bool on, CancellationToken ct)
     {
-        if (printerState.ResolveAceBoxId(null) is not int boxId || printerState.AceBoxes.Count == 0) return false;
-        var (temp, minutes) = HaDiscovery.DryingSettings(printerState.AceBoxes[0]);
-        return await printerMqtt.SendDryingControlAsync(boxId, on, temp, minutes, ct);
+        if (printerState.AceBoxes.FirstOrDefault() is not { } box) return false;
+        var (temp, minutes) = HaDiscovery.DryingSettings(box);
+        return await printerMqtt.SendDryingControlAsync(box.Id, on, temp, minutes, ct);
     }
 }

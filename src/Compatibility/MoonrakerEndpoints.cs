@@ -113,6 +113,12 @@ public static class Moonraker
 
 internal static class MoonrakerEndpoints
 {
+    private const string StartOptionsField = "kobra_start_options";
+    private static readonly JsonSerializerOptions StartOptionsJson = new(JsonSerializerOptions.Web)
+    {
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    };
+
     private static IResult Error(int code, string message) =>
         Results.Json(new { error = new { code, message } }, statusCode: code);
 
@@ -126,7 +132,7 @@ internal static class MoonrakerEndpoints
             {
                 klippy_connected = true,
                 klippy_state = "ready",
-                components = new[] { "database", "file_manager" },
+                components = new[] { "database", "file_manager", StartOptionsField },
                 failed_components = Array.Empty<string>(),
                 warnings = Array.Empty<string>(),
                 moonraker_version = "v0.9.3-kobra-lan-monitor",
@@ -183,12 +189,19 @@ internal static class MoonrakerEndpoints
             if (file == null || file.Length == 0) return Error(400, "No file provided.");
             if (!PrintQueueService.IsAllowedFile(file.FileName)) return Error(415, "Only .gcode and .gcode.3mf files can be queued.");
 
+            PrintStartOptions? startOptions = null;
+            if (form.TryGetValue(StartOptionsField, out var options))
+            {
+                try { startOptions = JsonSerializer.Deserialize<PrintStartOptions>(options.ToString(), StartOptionsJson); }
+                catch (JsonException) { return Error(400, "Invalid print start options."); }
+            }
+
             // print=true puts it in line, otherwise on hold, like the OctoPrint upload. Orca sends
             // print=false and starts it with SDCARD_PRINT_FILE afterwards.
             var print = string.Equals(form["print"].ToString(), "true", StringComparison.OrdinalIgnoreCase);
             await using var stream = file.OpenReadStream();
             QueueJob? job;
-            try { job = await queue.AddAsync(file.FileName, stream, ct, hold: !print); }
+            try { job = await queue.AddAsync(file.FileName, stream, ct, hold: !print, startOptions: startOptions); }
             catch (InvalidDataException ex) { return Error(400, ex.Message); }
             if (job == null) return Error(409, "No active printer.");
 
