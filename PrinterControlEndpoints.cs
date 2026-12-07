@@ -300,10 +300,7 @@ internal static class PrinterControlEndpoints
                 return Results.NotFound(new { error = "No thumbnail in response." });
             }
 
-            var thumbBase64 = details.TryGetProperty("png_image", out var png) && png.ValueKind == JsonValueKind.String
-                ? png.GetString()
-                : details.TryGetProperty("thumbnail", out var thumb) && thumb.ValueKind == JsonValueKind.String ? thumb.GetString() : null;
-
+            var thumbBase64 = FileThumbnail(details);
             return thumbBase64 == null
                 ? Results.NotFound(new { error = "No thumbnail in response." })
                 : Results.Ok(new { thumbnailBase64 = thumbBase64 });
@@ -326,5 +323,16 @@ internal static class PrinterControlEndpoints
                 ? Results.Ok(new { ok = true, printerResponse = result.PrinterResponse })
                 : Results.StatusCode(result.StatusCode);
         });
+    }
+
+    /// <summary>The base64 image in a fileDetails reply. A file without a thumbnail (e.g. sent from
+    /// Slicer Next) comes back with empty strings for every field (#89): that is no image.</summary>
+    internal static string? FileThumbnail(JsonElement details)
+    {
+        foreach (var key in new[] { "png_image", "thumbnail" })
+            if (details.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String
+                && value.GetString() is { Length: > 0 } image)
+                return image;
+        return null;
     }
 }
