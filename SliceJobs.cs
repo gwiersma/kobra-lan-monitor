@@ -41,6 +41,26 @@ internal sealed class SlicerClient(IHttpClientFactory clients, IConfiguration co
         return await client.GetFromJsonAsync<JsonElement>(new Uri(_url, "profiles"), ct);
     }
 
+    // The catalog only changes with the sidecar's profile bundle, so one copy per bundle version is enough.
+    private SlicerCatalog? _catalog;
+
+    public async Task<SlicerCatalog?> CatalogAsync(CancellationToken ct)
+    {
+        var info = await InfoAsync(ct);
+        if (info == null) return null;
+        if (_catalog is { } cached && cached.Version == info.ProfileVersion) return cached;
+        using var client = clients.CreateClient(nameof(SlicerClient));
+        client.Timeout = TimeSpan.FromSeconds(15);
+        try
+        {
+            return _catalog = await client.GetFromJsonAsync<SlicerCatalog>(new Uri(_url!, "catalog"), JsonOptions, ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException || ex is OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
     public async Task<string> SliceAsync(string directory, CancellationToken ct)
     {
         using var client = clients.CreateClient(nameof(SlicerClient));
@@ -99,7 +119,7 @@ internal sealed class SliceJobs(
     }
 
     public async Task<SliceJob?> SubmitAsync(PrinterProfile printer, string fileName, Stream model,
-        JsonElement? profile, CancellationToken ct)
+        JsonElement? profile, CancellationToken ct, SliceChoice? choice = null)
     {
         if (!_capacity.Wait(0)) return null;
         DirectoryInfo? directory = null;
@@ -116,6 +136,13 @@ internal sealed class SliceJobs(
                 {
                     await using var entry = zip.CreateEntry("profile.json").Open();
                     await JsonSerializer.SerializeAsync(entry, settings, cancellationToken: ct);
+                }
+                else if (choice != null)
+                {
+                    // The sidecar flattens these catalog profiles itself (selection.json).
+                    await using var entry = zip.CreateEntry("selection.json").Open();
+                    await JsonSerializer.SerializeAsync(entry,
+                        new { machine = choice.Machine, process = choice.Process, filament = choice.Filament }, cancellationToken: ct);
                 }
             }
 

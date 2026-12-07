@@ -17,6 +17,20 @@
   let previousJobs = '';
   let previousProfiles = '';
 
+  // Slicer Next profiles enabled for the active printer (#31).
+  const choice = { machine: field('sliceMachine'), process: field('sliceProcess'), filament: field('sliceFilament') };
+  const selectionDialog = field('sliceSelection');
+  const defaultProfileText = selector.options[0].textContent;
+  let catalog = null;
+  let catalogIndex = null;
+  let loadingCatalog = null;
+  let selection = null;
+  let printer = { id: null, name: '' };
+  let previousSelection = '';
+  let autoOpened = false;
+  const draft = { machines: new Set(), processes: new Set(), filaments: new Set() };
+  const short = name => name.replace(' @Anycubic ', ' @ ');
+
   function message(id, text, failed = false) {
     const element = field(id);
     element.textContent = text;
@@ -38,7 +52,9 @@
     if (rendering) return;
     rendering = true;
     try {
-      const { available, info, jobs: items, profiles } = await request(api);
+      const { available, info, jobs: items, profiles, selection: saved, printerId, printerName } = await request(api);
+      printer = { id: printerId, name: printerName || '' };
+      if (JSON.stringify(saved) !== JSON.stringify(selection)) { selection = saved; previousSelection = ''; }
       field('builtInSlicer').hidden = !available && !items.length && !uploading;
       field('sliceControls').hidden = !available;
       chooseButton.disabled = uploading;
@@ -48,6 +64,13 @@
         field('sliceUpdate').textContent = info.availableProfileVersion
           ? `Anycubic profile bundle ${info.availableProfileVersion} is available in Slicer Next ${info.availablePackageVersion}. Rebuild the slicer sidecar to use it.`
           : '';
+        if (catalog?.version !== info.profileVersion) loadCatalog();
+        renderChoice();
+        if (!selection && !autoOpened && !selectionDialog.open && !dialog.open
+            && !localStorage.getItem('kobra-slice-later-' + printer.id)) {
+          autoOpened = true;
+          openSelection();
+        }
         const profileList = JSON.stringify(profiles);
         if (profileList !== previousProfiles) {
           const selected = selector.value;
@@ -75,6 +98,175 @@
     }
   }
 
+  // Concurrent callers share one request.
+  function loadCatalog() {
+    loadingCatalog ??= fetchCatalog().finally(() => { loadingCatalog = null; });
+    return loadingCatalog;
+  }
+
+  async function fetchCatalog() {
+    try {
+      catalog = await request(api + '/catalog');
+      catalogIndex = {
+        machines: new Map(catalog.machines.map(item => [item.name, item])),
+        processes: new Map(catalog.processes.map(item => [item.name, item])),
+        filaments: new Map(catalog.filaments.map(item => [item.name, item])),
+      };
+      previousSelection = '';
+      renderChoice();
+    } catch {
+      // The next status poll tries again.
+    }
+    return catalog;
+  }
+
+  function fill(select, names, preferred) {
+    const current = select.value || preferred;
+    select.replaceChildren(...names.map(name => new Option(short(name), name)));
+    if (names.includes(current)) select.value = current;
+  }
+
+  // Enabled names that are still in the catalog (all of them until the catalog has loaded).
+  function present(kind) {
+    return catalogIndex ? selection[kind].filter(name => catalogIndex[kind].has(name)) : selection[kind];
+  }
+
+  function updateChoiceLists() {
+    const machine = choice.machine.value;
+    const suits = kind => present(kind).filter(name => !catalogIndex || catalogIndex[kind].get(name).compatible.includes(machine));
+    // Without an earlier choice, start from the usual 0.20 mm Standard and plain PLA.
+    const processes = suits('processes');
+    const filaments = suits('filaments');
+    fill(choice.process, processes, selection.last?.process ?? processes.find(name => name.startsWith('0.20mm Standard')));
+    fill(choice.filament, filaments, selection.last?.filament ?? filaments.find(name => /^Anycubic PLA @/.test(name)));
+  }
+
+  function renderChoice() {
+    field('sliceChoice').hidden = !selection || selector.value !== '';
+    selector.options[0].textContent = selection ? 'None: use the profiles above' : defaultProfileText;
+    const state = JSON.stringify([selection, catalog?.version]);
+    if (state === previousSelection) return;
+    previousSelection = state;
+    const missing = selection && catalogIndex
+      ? ['machines', 'processes', 'filaments'].flatMap(kind => selection[kind].filter(name => !catalogIndex[kind].has(name)))
+      : [];
+    field('sliceMissing').hidden = !missing.length;
+    field('sliceMissing').textContent = missing.length
+      ? `No longer in Anycubic profile bundle ${catalog.version}: ${missing.join(', ')}. Choose profiles again.`
+      : '';
+    if (!selection) return;
+    fill(choice.machine, present('machines'), selection.last?.machine);
+    updateChoiceLists();
+  }
+
+  choice.machine.addEventListener('change', updateChoiceLists);
+  selector.addEventListener('change', () => { field('sliceChoice').hidden = !selection || selector.value !== ''; });
+
+  // --- Choosing which profiles this printer offers ---
+  const normalize = value => value.toLowerCase().replace(/anycubic|[^a-z0-9]/g, '');
+  const suitsDraft = list => list.filter(item => item.compatible.some(name => draft.machines.has(name)));
+  const prune = (set, items) => { const names = new Set(items.map(item => item.name)); for (const name of set) if (!names.has(name)) set.delete(name); };
+
+  function suggestModel(models) {
+    const name = normalize(printer.name);
+    return models.filter(model => name.includes(normalize(model))).sort((a, b) => b.length - a.length)[0] || '';
+  }
+
+  function applyDefaults(model) {
+    const machines = catalog.machines.filter(machine => machine.model === model);
+    const nozzle = machines.find(machine => machine.nozzle === '0.4') ?? machines[0];
+    draft.machines = new Set(nozzle ? [nozzle.name] : []);
+    draft.processes = new Set(suitsDraft(catalog.processes)
+      .filter(profile => profile.name.includes('Standard') && !profile.name.includes('((')).map(profile => profile.name));
+    draft.filaments = new Set(suitsDraft(catalog.filaments)
+      .filter(profile => profile.vendor === 'Anycubic').map(profile => profile.name));
+  }
+
+  function checkboxes(container, items, set, label, onChange) {
+    container.replaceChildren(...items.map(item => {
+      const row = document.createElement('label');
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = set.has(item.name);
+      box.addEventListener('change', () => {
+        if (box.checked) set.add(item.name); else set.delete(item.name);
+        onChange?.();
+      });
+      row.append(box, label(item));
+      return row;
+    }));
+  }
+
+  function renderFilaments() {
+    const query = field('selectionFilamentSearch').value.trim().toLowerCase();
+    const filaments = suitsDraft(catalog.filaments);
+    prune(draft.filaments, filaments);
+    const shown = filaments.filter(item => !query || `${item.name} ${item.type} ${item.vendor}`.toLowerCase().includes(query));
+    checkboxes(field('selectionFilaments'), shown, draft.filaments, item => short(item.name));
+  }
+
+  function renderSelection() {
+    const machines = catalog.machines.filter(machine => machine.model === field('selectionModel').value);
+    prune(draft.machines, machines);
+    checkboxes(field('selectionMachines'), machines, draft.machines, machine => `${machine.nozzle} mm nozzle`, renderSelection);
+    const processes = suitsDraft(catalog.processes);
+    prune(draft.processes, processes);
+    checkboxes(field('selectionProcesses'), processes, draft.processes, item => short(item.name));
+    renderFilaments();
+  }
+
+  async function openSelection() {
+    if (!catalog && !await loadCatalog()) {
+      message('sliceMessage', 'Could not load the Slicer Next profiles.', true);
+      return;
+    }
+    const models = [...new Set(catalog.machines.map(machine => machine.model).filter(Boolean))].sort();
+    const model = selection
+      ? catalogIndex.machines.get(selection.machines.find(name => catalogIndex.machines.has(name)))?.model ?? ''
+      : suggestModel(models);
+    const select = field('selectionModel');
+    select.replaceChildren(new Option('Choose a model', ''), ...models.map(name => new Option(name, name)));
+    select.value = model;
+    if (selection) {
+      draft.machines = new Set(selection.machines);
+      draft.processes = new Set(selection.processes);
+      draft.filaments = new Set(selection.filaments);
+    } else if (model) applyDefaults(model);
+    else for (const set of Object.values(draft)) set.clear();
+    field('sliceSelectionPrinter').textContent = printer.name || 'this printer';
+    field('selectionFilamentSearch').value = '';
+    message('sliceSelectionMessage', '');
+    renderSelection();
+    selectionDialog.showModal();
+  }
+
+  field('chooseSliceProfiles').addEventListener('click', openSelection);
+  field('selectionModel').addEventListener('change', event => { applyDefaults(event.target.value); renderSelection(); });
+  field('selectionFilamentSearch').addEventListener('input', renderFilaments);
+  field('laterSliceSelection').addEventListener('click', () => {
+    if (!selection) localStorage.setItem('kobra-slice-later-' + printer.id, '1');
+    selectionDialog.close();
+  });
+  field('sliceSelectionForm').addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = field('saveSliceSelection');
+    button.disabled = true;
+    try {
+      selection = await request(api + '/selection', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ machines: [...draft.machines], processes: [...draft.processes], filaments: [...draft.filaments] }),
+      });
+      previousSelection = '';
+      selectionDialog.close();
+      renderChoice();
+    } catch (error) {
+      message('sliceSelectionMessage', error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
   chooseButton.addEventListener('click', () => fileInput.click());
   fileInput.addEventListener('change', async () => {
     const file = fileInput.files[0];
@@ -89,7 +281,10 @@
     message('sliceMessage', `Uploading ${file.name}…`);
     const body = new FormData();
     body.append('file', file);
-    body.append('profile', selector.value);
+    if (selector.value) body.append('profile', selector.value);
+    else if (selection && choice.machine.value) {
+      for (const [key, select] of Object.entries(choice)) body.append(key, select.value);
+    }
     try {
       await request(api + '/jobs', { method: 'POST', body });
       message('sliceMessage', '');

@@ -17,6 +17,9 @@ internal static class SlicerEndpoints
                 available = info != null,
                 info,
                 jobs = jobs.ForPrinter(settings.ActivePrinterId),
+                printerId = settings.ActivePrinter?.Id,
+                printerName = settings.ActivePrinter?.Name,
+                selection = settings.ActivePrinter?.SliceProfiles,
                 profiles = info == null ? [] : profiles.List().Select(preset => new { preset.Id, preset.Name }).ToArray(),
             });
         });
@@ -40,16 +43,50 @@ internal static class SlicerEndpoints
                 return Results.Json(new { error = "The STL exceeds 100 MB." }, statusCode: 413);
 
             SlicePreset? preset = null;
+            SliceChoice? choice = null;
             if (form.TryGetValue("profile", out var value) && !string.IsNullOrEmpty(value))
             {
                 if (!Guid.TryParse(value, out var id) || (preset = profiles.Find(id)) == null)
                     return Results.BadRequest(new { error = "The selected profile no longer exists." });
             }
+            else if (!string.IsNullOrEmpty(form["machine"]))
+            {
+                choice = new SliceChoice(form["machine"].ToString(), form["process"].ToString(), form["filament"].ToString());
+                if (printer.SliceProfiles is not { } selection || !SlicerCatalog.IsEnabled(selection, choice))
+                    return Results.BadRequest(new { error = "Choose a printer, process and filament profile enabled for this printer." });
+                RememberChoice(settings, printer.Id, choice);
+            }
 
             await using var model = file.OpenReadStream();
-            var job = await jobs.SubmitAsync(printer, file.FileName, model, preset?.Settings, ct);
+            var job = await jobs.SubmitAsync(printer, file.FileName, model, preset?.Settings, ct, choice);
             return job == null ? Results.Conflict(new { error = "The slice queue is full. Try again shortly." })
                 : Results.Json(job, statusCode: 202);
+        });
+
+        routes.MapGet("/catalog", async (SlicerClient slicer, CancellationToken ct) =>
+            await slicer.CatalogAsync(ct) is { } catalog ? Results.Ok(catalog)
+                : Results.Json(new { error = "The slicer is unavailable." }, statusCode: 503));
+
+        routes.MapPut("/selection", async (SliceProfileSelection? request, SlicerClient slicer, AppSettings settings,
+            CancellationToken ct) =>
+        {
+            var printer = settings.ActivePrinter;
+            if (printer == null) return Results.Conflict(new { error = "No active printer." });
+            if (request?.Machines == null || request.Processes == null || request.Filaments == null)
+                return Results.BadRequest(new { error = "Expected machines, processes and filaments." });
+            if (await slicer.CatalogAsync(ct) is not { } catalog)
+                return Results.Json(new { error = "The slicer is unavailable." }, statusCode: 503);
+            if (catalog.Validate(request) is { } error) return Results.BadRequest(new { error });
+
+            var selection = SlicerCatalog.Normalize(request, printer.SliceProfiles?.Last);
+            lock (settings)
+            {
+                var index = settings.Printers.FindIndex(item => item.Id == printer.Id);
+                if (index < 0) return Results.NotFound();
+                settings.Printers[index] = settings.Printers[index] with { SliceProfiles = selection };
+                settings.Save();
+            }
+            return Results.Ok(selection);
         });
 
         routes.MapGet("/profiles/default", async (SlicerClient slicer, CancellationToken ct) =>
@@ -95,6 +132,17 @@ internal static class SlicerEndpoints
         catch (Exception ex) when (ex is HttpRequestException or JsonException || ex is OperationCanceledException && !ct.IsCancellationRequested)
         {
             return null;
+        }
+    }
+
+    private static void RememberChoice(AppSettings settings, string printerId, SliceChoice choice)
+    {
+        lock (settings)
+        {
+            var index = settings.Printers.FindIndex(item => item.Id == printerId);
+            if (index < 0 || settings.Printers[index].SliceProfiles is not { } selection || selection.Last == choice) return;
+            settings.Printers[index] = settings.Printers[index] with { SliceProfiles = selection with { Last = choice } };
+            settings.Save();
         }
     }
 

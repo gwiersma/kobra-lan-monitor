@@ -12,13 +12,16 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from flatten_slicer_profiles import flatten, flatten_for_cli, load_all
 from profile_updates import check_updates
 
 MAX_MODEL = 100 * 1024 * 1024
 MAX_PROFILE = 256 * 1024
 PROFILES = Path("/opt/kobra-slicer/profiles")
+VENDOR = Path("/usr/share/AnycubicSlicerNext/resources/profiles/Anycubic")
 MANIFEST = Path("/usr/share/AnycubicSlicerNext/resources/profiles/Anycubic.json")
 KINDS = ("machine", "process", "filament")
+PLURAL = {"machine": "machines", "process": "processes", "filament": "filaments"}
 SLICE_LOCK = threading.Lock()
 
 
@@ -32,13 +35,62 @@ class State:
         self.package_checksum = Path("/etc/anycubic-slicer-sha256").read_text().strip()
         self.profile_version = json.loads(MANIFEST.read_text())["version"]
         self.defaults = {kind: json.loads((PROFILES / f"{kind}.json").read_text()) for kind in KINDS}
+        self.all = load_all(VENDOR)
+        self.catalog = build_catalog(self.all, self.profile_version)
         self.update = None
 
     def publish(self, update):
         self.update = update
 
 
-def unpack_request(path, work, defaults):
+def _first(value):
+    return value[0] if isinstance(value, list) and value else value
+
+
+def build_catalog(profiles, version):
+    """The selectable (instantiation "true") Anycubic profiles, with what the UI needs to filter."""
+    machines, processes, filaments = [], [], []
+    for name, data in profiles.items():
+        if data.get("instantiation") != "true":
+            continue
+        flat = flatten(name, profiles)
+        kind = data.get("type")
+        if kind == "machine":
+            machines.append({"name": name, "model": flat.get("printer_model"),
+                             "nozzle": _first(flat.get("nozzle_diameter"))})
+        elif kind == "process":
+            processes.append({"name": name, "layerHeight": flat.get("layer_height"),
+                              "compatible": flat.get("compatible_printers") or []})
+        elif kind == "filament":
+            filaments.append({"name": name, "type": _first(flat.get("filament_type")),
+                              "vendor": _first(flat.get("filament_vendor")),
+                              "compatible": flat.get("compatible_printers") or []})
+    key = lambda item: item["name"].lower()
+    return {"version": version, "machines": sorted(machines, key=key),
+            "processes": sorted(processes, key=key), "filaments": sorted(filaments, key=key)}
+
+
+def write_selection(selection, work, state):
+    """Flattens a chosen machine/process/filament set (names from the catalog) into work/."""
+    if not isinstance(selection, dict) or set(selection) != set(KINDS):
+        raise SliceError("A profile selection must name a machine, process and filament profile.")
+    entries = {}
+    for kind in KINDS:
+        name = selection[kind]
+        entries[kind] = next((item for item in state.catalog[PLURAL[kind]]
+                              if isinstance(name, str) and item["name"] == name), None)
+        if entries[kind] is None:
+            raise SliceError(f"Unknown {kind} profile: {str(name)[:120]}")
+    machine = selection["machine"]
+    for kind in ("process", "filament"):
+        if machine not in entries[kind]["compatible"]:
+            raise SliceError(f"The {kind} profile is not compatible with {machine}.")
+    for kind in KINDS:
+        (work / f"{kind}.json").write_text(json.dumps(flatten_for_cli(kind, selection[kind], state.all)))
+    return work
+
+
+def unpack_request(path, work, defaults, state=None):
     with zipfile.ZipFile(path) as request:
         model = request.getinfo("model.stl")
         if not 0 < model.file_size <= MAX_MODEL:
@@ -51,7 +103,13 @@ def unpack_request(path, work, defaults):
             target.write(header)
             shutil.copyfileobj(source, target)
 
-        if "profile.json" not in request.namelist():
+        names = request.namelist()
+        if "profile.json" not in names:
+            if "selection.json" in names and state is not None:
+                info = request.getinfo("selection.json")
+                if info.file_size > 4096:
+                    raise SliceError("The profile selection is too large.")
+                return write_selection(json.loads(request.read(info)), work, state)
             return PROFILES
         profile = request.getinfo("profile.json")
         if profile.file_size > MAX_PROFILE:
@@ -133,6 +191,8 @@ class Handler(BaseHTTPRequestHandler):
             })
         elif self.path == "/profiles":
             self.send_json(200, state.defaults)
+        elif self.path == "/catalog":
+            self.send_json(200, state.catalog)
         else:
             self.send_error(404)
 
@@ -163,7 +223,7 @@ class Handler(BaseHTTPRequestHandler):
                         file.write(chunk)
                         length -= len(chunk)
                 try:
-                    profiles = unpack_request(payload, work, self.server.state.defaults)
+                    profiles = unpack_request(payload, work, self.server.state.defaults, self.server.state)
                 except (zipfile.BadZipFile, KeyError, ValueError) as error:
                     raise SliceError("Invalid model or profile data.") from error
                 archive = slice_model(work, profiles, timeout)
