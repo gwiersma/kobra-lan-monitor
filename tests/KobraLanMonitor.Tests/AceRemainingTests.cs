@@ -57,4 +57,21 @@ public class AceRemainingTests
         Assert.Empty(AceMapping.Warnings(single, null, low));
         Assert.Single(AceMapping.Warnings(single, [new SlotAssignment(0, 0, 0)], low));
     }
+
+    [Fact]
+    public void Spools_without_rfid_have_no_known_remaining_amount()
+    {
+        // Captured on a Kobra S1 Max with ACE Pro (#83): no RFID spools, so an empty sku and
+        // consumables_percent 0 on every slot.
+        using var report = JsonDocument.Parse(File.ReadAllText(
+            Path.Combine(AppContext.BaseDirectory, "Fixtures", "ace-pro-s1max-no-rfid.json")));
+        var state = new PrinterState();
+        state.ApplyMessage("multiColorBox", report.RootElement);
+
+        var slots = state.AceBoxes.Single().Slots!;
+        Assert.Equal(["PETG", "ASA", "PETG", "PLA+"], slots.Select(s => s.Type));
+        Assert.Equal(["#FFFFFF", "#212721", "#010101", "#212721"], slots.Select(s => s.ColorHex));
+        Assert.All(slots, s => Assert.Null(s.RemainingPercent));
+        Assert.Empty(AceMapping.Warnings(Print, null, state.AceBoxes));
+    }
 }
