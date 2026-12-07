@@ -121,6 +121,27 @@ public class HaDiscoveryTests
     }
 
     [Fact]
+    public void Print_preview_is_an_image_on_its_own_topic()
+    {
+        var preview = Configs()["homeassistant/image/kobra_abc123/preview/config"];
+        Assert.Equal("kobra_lan_monitor/abc123/preview", preview.GetProperty("image_topic").GetString());
+        Assert.Equal("image/png", preview.GetProperty("content_type").GetString());
+        Assert.False(preview.TryGetProperty("state_topic", out _));
+        Assert.False(preview.TryGetProperty("command_topic", out _));
+    }
+
+    [Fact]
+    public void Preview_image_from_a_file_details_reply()
+    {
+        Assert.Null(HaDiscovery.PreviewImage(null));
+        static JsonElement Reply(string details) => JsonDocument.Parse($$$"""{"data":{"file_details":{{{details}}}}}""").RootElement;
+        Assert.Equal([1, 2, 3], HaDiscovery.PreviewImage(Reply("""{"png_image":"AQID"}""")));
+        // A file without a thumbnail answers with empty strings (#89).
+        Assert.Empty(HaDiscovery.PreviewImage(Reply("""{"png_image":"","thumbnail":""}"""))!);
+        Assert.Empty(HaDiscovery.PreviewImage(JsonDocument.Parse("""{"data":{}}""").RootElement)!);
+    }
+
+    [Fact]
     public void Status_numbers_ace_slots_from_one()
     {
         var status = ApiV1.BuildStatus(AceState().Snapshot(),

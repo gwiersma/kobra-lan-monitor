@@ -251,6 +251,7 @@ Entities, per printer profile (only the active printer gets live updates):
 | Buttons | Pause print, Resume print, Stop print (same as Stop on the dashboard), Plate is clear |
 | Switch | Light |
 | Select | Print speed (Silent, Standard, Sport) |
+| Image | Print preview (thumbnail of the current or last file, from the printer) |
 | ACE (first unit) | Temperature, Humidity, Active slot, Slot 1–4 (material; colour, remaining % and ready as attributes), Run-out refill, Drying, Drying temperature/remaining, Drying preset, Start/Stop drying |
 
 Notes:
