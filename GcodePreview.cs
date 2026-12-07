@@ -93,10 +93,13 @@ public static class GcodePreview
         return EncodePng(pixels, width, height);
     }
 
-    private readonly record struct Point(double X, double Y, double Z);
+    internal readonly record struct Point(double X, double Y, double Z);
 
-    /// <summary>Calls draw for every extruding XY move (G0/G1; arcs as straight lines).</summary>
-    private static void Walk(string path, Action<Point, Point, int> draw)
+    /// <summary>
+    /// Calls draw for every extruding XY move (G0/G1; arcs as straight lines), and layer for every
+    /// layer marker once printing has started. Shared by the thumbnail and the layer viewer (#60).
+    /// </summary>
+    internal static void Walk(string path, Action<Point, Point, int> draw, Action? layer = null)
     {
         var hasLayers = HasLayerMarkers(path);
         var printing = !hasLayers;
@@ -110,7 +113,11 @@ public static class GcodePreview
             if (line.IsEmpty) continue;
             if (line[0] == ';')
             {
-                if (!printing && IsLayerMarker(line)) printing = true;
+                if (hasLayers && IsLayerMarker(line))
+                {
+                    printing = true;
+                    layer?.Invoke();
+                }
                 continue;
             }
             var comment = line.IndexOf(';');

@@ -280,6 +280,35 @@ public class PrintQueueService(
         while (!_rendering.IsEmpty) await Task.Delay(20, ct);
     }
 
+    private readonly SemaphoreSlim _layerBuilds = new(1);
+
+    /// <summary>
+    /// The layer index of a job's G-code for the layer viewer (#60), built and cached on first use
+    /// (one build at a time). Null when the job or its G-code is gone.
+    /// </summary>
+    public async Task<LayerIndex?> LayersAsync(string jobId, CancellationToken ct)
+    {
+        if (GcodePath(jobId) is not { } gcode) return null;
+        var (indexPath, layersPath) = (_store.LayerIndexPathFor(jobId), _store.LayersPathFor(jobId));
+        if (GcodeLayers.ReadIndex(indexPath, layersPath) is { } cached) return cached;
+        await _layerBuilds.WaitAsync(ct);
+        try
+        {
+            if (GcodeLayers.ReadIndex(indexPath, layersPath) is { } built) return built;
+            var index = await Task.Run(() => GcodeLayers.Build(gcode, layersPath), ct);
+            GcodeLayers.WriteIndex(indexPath, index);
+            if (Find(jobId) == null) _store.DeleteFile(jobId); // removed while building
+            return index;
+        }
+        finally
+        {
+            _layerBuilds.Release();
+        }
+    }
+
+    /// <summary>The stored layer moves of a job, for <see cref="GcodeLayers.CopyLayersAsync"/>.</summary>
+    public string LayersPath(string jobId) => _store.LayersPathFor(jobId);
+
     /// <summary>The stored G-code of a job (for the layer viewer), or null.</summary>
     public string? GcodePath(string jobId)
     {
