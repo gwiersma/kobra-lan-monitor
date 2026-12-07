@@ -11,7 +11,9 @@ RUN dotnet publish -c Release -a $TARGETARCH --self-contained false -o /app --no
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 
 # ffmpeg powers the camera stream (onboard and RTSP); curl is only used by the healthcheck.
+# The upgrade pulls in security fixes released after the base image was built.
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends ffmpeg curl \
     && rm -rf /var/lib/apt/lists/*
 

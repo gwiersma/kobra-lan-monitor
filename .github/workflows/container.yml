@@ -6,6 +6,11 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      rebuild:
+        description: Build without layer cache, to pick up security fixes in the base image and OS packages
+        type: boolean
+        default: false
   schedule:
     - cron: "23 4 * * 1"
 
@@ -71,6 +76,8 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          pull: true
+          no-cache: ${{ inputs.rebuild == true }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -139,5 +146,7 @@ jobs:
           build-args: ${{ steps.package.outputs.version != '' && format('SLICER_VERSION={0}', steps.package.outputs.version) || '' }}
           # Keep the Dockerfile's version label, which describes the bundled slicer package.
           labels: org.opencontainers.image.revision=${{ github.sha }}
+          pull: true
+          no-cache: ${{ inputs.rebuild == true }}
           cache-from: type=gha,scope=slicer
           cache-to: type=gha,scope=slicer,mode=max
