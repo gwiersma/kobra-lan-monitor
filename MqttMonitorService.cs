@@ -93,7 +93,29 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
     /// (rvanderp3/kobra-connect docs/mqtt-commands.md) -- confirmed live: Jason has fired off multiple
     /// real prints from the Monitor UI using this exact command.
     /// </summary>
-    public async Task<bool> SendPrintStartAsync(string fileName, string path, CancellationToken ct)
+    /// <summary>The print/start message; ams_settings only when there is a slot mapping.</summary>
+    internal static string PrintStartPayload(string fileName, string path, object? amsSettings, DateTimeOffset now, Guid id)
+    {
+        var data = new Dictionary<string, object?>
+        {
+            ["taskid"] = "-1",
+            ["filename"] = fileName,
+            ["filepath"] = path,
+            ["filetype"] = 1,
+        };
+        if (amsSettings != null) data["ams_settings"] = amsSettings;
+        return JsonSerializer.Serialize(new
+        {
+            type = "print",
+            action = "start",
+            timestamp = now.ToUnixTimeMilliseconds(),
+            msgid = id.ToString(),
+            data,
+        });
+    }
+
+    /// <param name="amsSettings">The ACE slot mapping (AceMapping.ForPrintStart), or null to send none.</param>
+    public async Task<bool> SendPrintStartAsync(string fileName, string path, CancellationToken ct, object? amsSettings = null)
     {
         var client = _currentClient;
         var topic = _printCommandTopic;
@@ -103,27 +125,13 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
             return false;
         }
 
-        var payload = new
-        {
-            type = "print",
-            action = "start",
-            timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-            msgid = Guid.NewGuid().ToString(),
-            data = new
-            {
-                taskid = "-1",
-                filename = fileName,
-                filepath = path,
-                filetype = 1,
-            },
-        };
-
         var message = new MqttApplicationMessageBuilder()
             .WithTopic(topic)
-            .WithPayload(JsonSerializer.Serialize(payload))
+            .WithPayload(PrintStartPayload(fileName, path, amsSettings, DateTimeOffset.UtcNow, Guid.NewGuid()))
             .Build();
 
-        logger.LogInformation("Starting print: {FileName}", fileName);
+        logger.LogInformation("Starting print: {FileName}{Mapping}", fileName,
+            amsSettings == null ? "" : " with ACE mapping " + JsonSerializer.Serialize(amsSettings));
         await client.PublishAsync(message, ct);
         return true;
     }

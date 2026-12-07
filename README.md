@@ -34,6 +34,11 @@ Managing the queue:
 - **When something goes wrong:** if a print fails or is cancelled (or the upload/start fails), the job is marked failed and **the queue pauses**. Nothing else starts until you press **Resume queue**. **Retry** puts the failed job back at the front and keeps the copies that already printed.
 - **History:** failed jobs are visible by default. Enable **Show completed prints** to see successful jobs with their time and duration. **Print again** queues a job from history again. Deleting it from history also deletes its stored G-code.
 - **Pause:** you can pause the queue yourself at any time.
+- **ACE slots:** **Slots** chooses which ACE slot feeds each filament of a job. The app suggests one from the printer's live ACE status: a loaded slot with the same material, then the nearest colour. It warns when a slot holds a different material, is empty or isn't reported. The queue sends the mapping with the print start (`ams_settings`).
+  - Multi-colour G-code without a saved choice uses the suggestion.
+  - Single-colour G-code starts as before, without a mapping, unless you save one.
+  - A start is refused, with the job marked failed, when a mapped slot is empty or missing, because the printer would refuse it too.
+  - The message format comes from community captures (Rinkhals, Kobralink, kobracontrol) and isn't yet confirmed on a printer of our own. A spool holder next to an ACE (Kobra X) isn't supported.
 
 ### Printing from your slicer
 

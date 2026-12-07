@@ -288,6 +288,19 @@ public class PrintQueueService(
 
     public bool Move(string jobId, int direction) => Mutate(q => q.Move(jobId, direction));
 
+    /// <summary>Saves (or clears, with null) a pending job's ACE slot mapping.</summary>
+    public bool SetSlotMapping(string jobId, List<SlotAssignment>? mapping) => Mutate(q =>
+    {
+        if (q.Find(jobId) is not { IsPending: true } job) return false;
+        job.SlotMapping = mapping;
+        return true;
+    });
+
+    public QueueJob? Find(string jobId)
+    {
+        lock (_lock) return Queue.Find(jobId);
+    }
+
     public bool SetCopies(string jobId, int copies) => Mutate(q => q.SetCopies(jobId, copies));
 
     public bool Requeue(string jobId) => Mutate(q => q.Requeue(jobId));
@@ -370,8 +383,11 @@ public class PrintQueueService(
         var uploadUrl = printerState.FileUploadUrl;
         var path = _store.PathFor(job.Id);
         string? error = null;
+        // Checked before uploading: the printer refuses a mapping to an empty or missing slot (#25).
+        var (amsSettings, mappingError) = AceMapping.ForPrintStart(job.Metadata, job.SlotMapping, printerState.AceBoxes);
 
-        if (uploadUrl == null) error = "Printer upload is not available";
+        if (mappingError != null) error = mappingError;
+        else if (uploadUrl == null) error = "Printer upload is not available";
         else if (!File.Exists(path)) error = "Stored G-code file is missing";
         else
         {
@@ -379,7 +395,7 @@ public class PrintQueueService(
             await using var stream = File.OpenRead(path);
             var upload = await PrinterFileUploader.UploadAsync(uploadUrl, job.FileName, stream, stream.Length, logger, ct);
             if (!upload.Ok) error = $"Upload failed: {upload.Error}";
-            else if (!await mqtt.SendPrintStartAsync(job.FileName, "/", ct)) error = "No live connection to send the start command";
+            else if (!await mqtt.SendPrintStartAsync(job.FileName, "/", ct, amsSettings)) error = "No live connection to send the start command";
         }
 
         lock (_lock)

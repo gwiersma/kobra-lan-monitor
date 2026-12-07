@@ -35,6 +35,10 @@ public class QueueJob
     // What the slicer wrote in the G-code (time, filament, ...), read once when the job is added.
     public GcodeMetadata? Metadata { get; set; }
 
+    // Which ACE slot feeds each filament of the G-code (#25). Null: use the suggestion for multi-colour
+    // G-code, and send no mapping for single-colour G-code (as before).
+    public List<SlotAssignment>? SlotMapping { get; set; }
+
     [JsonIgnore]
     public bool IsPending => Status is QueueJobStatus.Queued or QueueJobStatus.Held;
 
