@@ -190,9 +190,9 @@ This should list one lane per ACE slot. The app only answers what OrcaSlicer nee
 
 ### OrcaSlicer: send calibration choices with the print
 
-The [Kobra LAN Monitor printer agent](integrations/orcaslicer/kobra_lan_monitor.py) is an experimental desktop plugin for **Auto Bed Leveling** and **Flow Dynamics Calibration**. It requires OrcaSlicer 2.5.3 or later and a current monitor build from `master` or the `edge` image. The monitor advertises support as `kobra_start_options` in its `/server/info` response.
+The [Kobra LAN Monitor printer agent](integrations/orcaslicer/kobra_lan_monitor.py) is an experimental desktop plugin for **Auto Bed Leveling** and **Flow Dynamics Calibration**. It requires OrcaSlicer 2.5.3 or later and Kobra LAN Monitor 1.2.0 or later. The monitor advertises support as `kobra_start_options` in its `/server/info` response.
 
-1. Download `kobra_lan_monitor.py`. In OrcaSlicer's **Plugins** menu, choose **Install local plugin** and select that file. Enable the plugin and allow its requested access to temporary sliced projects and background threads.
+1. Download `kobra_lan_monitor.py` from the [release assets](https://github.com/gwiersma/kobra-lan-monitor/releases/tag/v1.2.0). In OrcaSlicer's **Plugins** menu, choose **Install local plugin** and select that file. Enable the plugin and allow its requested access to temporary sliced projects and background threads.
 2. Under **Preferences → Developer → Experimental Features**, enable **Use printer agents instead of print hosts**.
 3. In the printer preset, set **Basic information → Advanced → Printer Agent** to **Kobra LAN Monitor**. Set the print host to the monitor's URL and enter the monitor's **slicer API key**.
 4. Choose bed leveling and flow calibration when you click **Print**. The job enters the queue with those options and follows the monitor's usual build plate rules. **Auto** uses the monitor's printer default. **Send** uploads a job on hold. Set resonance compensation and pre-print ACE drying in the monitor's **Options** dialog.
