@@ -281,11 +281,13 @@ Entities, per printer profile (only the active printer gets live updates):
 | Switch | Light |
 | Select | Print speed (Silent, Standard, Sport) |
 | Image | Print preview (thumbnail of the current or last file, from the printer) |
-| ACE (first unit) | Temperature, Humidity, Active slot, Slot 1–4 (material; colour, remaining % and ready as attributes), Run-out refill, Drying, Drying temperature/remaining, Drying preset, Start/Stop drying |
+| ACE (first unit) | Temperature, Humidity, Active slot, Slot 1–4 (material; colour, remaining % and ready as attributes), Slot 1–4 remaining (%), Run-out refill, Drying, Drying temperature/remaining, Drying preset, Start/Stop drying |
+| Statistics | Prints, Failed prints, Total print time, Filament used, Filament cost, Filament through nozzle, Abrasive filament through nozzle, Nozzle replaced (button). See [Maintenance tab](#maintenance-tab) |
 
 Notes:
 - **Availability:** printer entities go *unavailable* when the printer is offline, and everything does when the app stops (MQTT last will).
 - **Publishing:** state is published only when something changes, and retained.
+- **Statistics** have their own topic (`kobra_lan_monitor/<printer id>/statistics`) and stay available while the printer is offline.
 - **Plate is clear:** the button follows the same rules as in the web UI; it's refused while the printer is busy or offline.
 - **Start drying** uses the preset for the loaded materials (the most heat-sensitive one wins), or 50 °C for 8 hours when none is known. Slots are numbered 1–4, as on the printer.
 - **Broker problems:** a wrong or unreachable broker never blocks the app. It retries with backoff (5 s up to 5 min).
@@ -610,6 +612,19 @@ The printer's onboard camera works out of the box. A generic USB webcam on the p
 - **Razer Kiyo** (1080p by default) streams with a "doubled frame" artifact, also in Slicer Next, so it's the printer's video pipeline. A **720p webcam is the safer choice.**
 
 Or skip the printer's camera and add a network (RTSP) camera per printer on the dashboard.
+
+## Maintenance tab
+
+Lifetime statistics per printer, kept in `statistics.json` in the data folder, apart from the queue: removing finished jobs never lowers them.
+
+- **Prints and print time:** every print the monitor sees end counts once, also prints started from the printer screen or a slicer. Failed and cancelled prints count as prints and as *failed*. A restart during a print doesn't count it twice; if the app was down when it ended, it counts as failed.
+- **Filament:** grams come from the G-code of queue jobs. A failed or cancelled print counts its share up to where it stopped. Prints from outside the queue count without grams (shown as "without filament data").
+- **Cost:** set a price per kg per material type, and one for the rest, under *Filament prices*. Each print is costed at the prices that apply when it ends.
+- **Nozzle:** filament through the current nozzle, and the abrasive part of it (types with CF or GF, such as PLA-CF, PAHT-CF or PC-GF). Press **Nozzle replaced** (here or in Home Assistant) after a swap to reset both.
+- **ACE spools:** remaining filament per slot, for spools the printer reports an amount for.
+- **Starting values:** carry over earlier totals, for example the last Anycubic cloud values from Home Assistant's history.
+
+API: `GET`/`PUT /api/statistics` (starting values), `POST /api/statistics/nozzle-replaced`, `GET`/`PUT /api/settings/filament-prices`. Add `?printerId=` for a printer other than the active one.
 
 ## Advanced tab
 

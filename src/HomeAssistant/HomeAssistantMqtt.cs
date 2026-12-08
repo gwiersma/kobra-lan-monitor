@@ -50,6 +50,7 @@ public class HomeAssistantSettings
 /// - {base}/status: "online"/"offline" for the app itself (retained, LWT)
 /// - {base}/{printerId}/availability: "online" while that printer is the active, connected one
 /// - {base}/{printerId}/state: JSON, the same shape as GET /api/v1/status (retained)
+/// - {base}/{printerId}/statistics: JSON, the same shape as GET /api/statistics (retained, every printer)
 /// - {base}/{printerId}/cmd/{pause|resume|stop|plate_cleared|light}: commands from HA
 /// </summary>
 public static class HaDiscovery
@@ -63,8 +64,9 @@ public static class HaDiscovery
     public static string CommandTopic(HomeAssistantSettings s, string printerId, string command) => $"{s.BaseTopic}/{printerId}/cmd/{command}";
     public static string CommandSubscription(HomeAssistantSettings s) => $"{s.BaseTopic}/+/cmd/+";
     public static string PreviewTopic(HomeAssistantSettings s, string printerId) => $"{s.BaseTopic}/{printerId}/preview";
+    public static string StatisticsTopic(HomeAssistantSettings s, string printerId) => $"{s.BaseTopic}/{printerId}/statistics";
 
-    private record Entity(string Component, string Key, string Name, JsonObject Config);
+    private record Entity(string Component, string Key, string Name, JsonObject Config, bool Statistics = false);
 
     private static JsonObject Sensor(string template, string? unit = null, string? deviceClass = null, string? stateClass = null, string? icon = null)
     {
@@ -84,7 +86,7 @@ public static class HaDiscovery
         return o;
     }
 
-    private static IEnumerable<Entity> Entities()
+    private static IEnumerable<Entity> Entities(string currency = "EUR")
     {
         // Values that can be null use "| default(none)"-style templates so HA shows "unknown".
         yield return new("sensor", "state", "Status", Sensor("{{ value_json.state if value_json.state is not none else 'unknown' }}", icon: "mdi:printer-3d"));
@@ -140,6 +142,9 @@ public static class HaDiscovery
             config["json_attributes_template"] = slot
                 + "{{ {'color': s.color, 'remaining_percent': s.remainingPercent, 'ready': s.ready} | tojson if s else '{}' }}";
             yield return new("sensor", $"ace_slot_{n}", $"ACE slot {n}", config);
+            yield return new("sensor", $"ace_slot_{n}_remaining", $"ACE slot {n} remaining",
+                Sensor(slot + "{{ s.remainingPercent if s and s.remainingPercent is not none else none }}", "%",
+                    stateClass: "measurement", icon: "mdi:printer-3d-nozzle-outline"));
         }
         yield return new("binary_sensor", "ace_auto_feed", "ACE run-out refill", Binary($"{ace} and {ace}.autoFeed", icon: "mdi:swap-horizontal"));
         yield return new("binary_sensor", "ace_drying", "ACE drying", Binary($"{ace} and {ace}.drying", "running"));
@@ -150,6 +155,16 @@ public static class HaDiscovery
         // The thumbnail of the file being (or last) printed, as raw PNG on its own topic.
         yield return new("image", "preview", "Print preview", new JsonObject { ["content_type"] = "image/png" });
         yield return new("button", "ace_dry_stop", "Stop drying", new JsonObject { ["icon"] = "mdi:fan-off" });
+
+        // Print statistics (#115), on their own topic: they keep their value while the printer is off.
+        yield return new("sensor", "print_count", "Prints", Sensor("{{ value_json.prints }}", stateClass: "total_increasing", icon: "mdi:counter"), true);
+        yield return new("sensor", "print_count_failed", "Failed prints", Sensor("{{ value_json.printsFailed }}", stateClass: "total_increasing", icon: "mdi:alert-circle-outline"), true);
+        yield return new("sensor", "print_time_total", "Total print time", Sensor("{{ (value_json.printSeconds / 3600) | round(2) }}", "h", "duration", "total_increasing"), true);
+        yield return new("sensor", "filament_used_total", "Filament used", Sensor("{{ value_json.filamentGrams | round(1) }}", "g", "weight", "total_increasing"), true);
+        yield return new("sensor", "filament_cost_total", "Filament cost", Sensor("{{ value_json.filamentCost | round(2) }}", currency, "monetary", "total"), true);
+        yield return new("sensor", "nozzle_filament_total", "Filament through nozzle", Sensor("{{ value_json.nozzleGrams | round(1) }}", "g", "weight", "total_increasing", "mdi:printer-3d-nozzle"), true);
+        yield return new("sensor", "nozzle_abrasive_filament", "Abrasive filament through nozzle", Sensor("{{ value_json.nozzleAbrasiveGrams | round(1) }}", "g", "weight", "total_increasing", "mdi:printer-3d-nozzle-alert"), true);
+        yield return new("button", "nozzle_replaced", "Nozzle replaced", new JsonObject { ["icon"] = "mdi:printer-3d-nozzle" });
     }
 
     /// <summary>Slots per ACE unit (ACE Pro: 4).</summary>
@@ -162,10 +177,12 @@ public static class HaDiscovery
     private static readonly HashSet<string> NeedsPrinter = ["state", "progress", "layer", "total_layers", "remaining", "elapsed", "file",
         "nozzle_temp", "nozzle_target", "bed_temp", "bed_target", "fan", "printing", "pause", "resume", "stop", "light",
         "speed_mode", "ace_temp", "ace_humidity", "ace_loaded_slot", "ace_slot_1", "ace_slot_2", "ace_slot_3", "ace_slot_4",
+        "ace_slot_1_remaining", "ace_slot_2_remaining", "ace_slot_3_remaining", "ace_slot_4_remaining",
         "ace_auto_feed", "ace_drying", "ace_dry_target", "ace_dry_remaining", "ace_dry_preset", "ace_dry_start", "ace_dry_stop"];
 
     /// <summary>All discovery messages (topic, JSON payload) for one printer profile.</summary>
-    public static IEnumerable<(string Topic, string Payload)> Configs(HomeAssistantSettings s, PrinterProfile printer, string? firmware)
+    public static IEnumerable<(string Topic, string Payload)> Configs(HomeAssistantSettings s, PrinterProfile printer, string? firmware,
+        string currency = "EUR")
     {
         var nodeId = "kobra_" + printer.Id;
         var device = new JsonObject
@@ -177,7 +194,7 @@ public static class HaDiscovery
         };
         if (firmware != null) device["sw_version"] = firmware;
 
-        foreach (var e in Entities())
+        foreach (var e in Entities(currency))
         {
             var c = (JsonObject)e.Config.DeepClone();
             c["name"] = e.Name;
@@ -192,6 +209,7 @@ public static class HaDiscovery
             c["availability_mode"] = "all";
 
             if (e.Component == "image") c["image_topic"] = PreviewTopic(s, printer.Id);
+            else if (e.Statistics) c["state_topic"] = StatisticsTopic(s, printer.Id);
             else if (e.Component != "button") c["state_topic"] = StateTopic(s, printer.Id);
             // HA ignores json_attributes_template without a topic to apply it to.
             if (c.ContainsKey("json_attributes_template")) c["json_attributes_topic"] = StateTopic(s, printer.Id);
@@ -208,7 +226,7 @@ public static class HaDiscovery
     public static IEnumerable<string> ConfigTopics(HomeAssistantSettings s, string printerId) =>
         Entities().Select(e => $"{s.DiscoveryPrefix}/{e.Component}/kobra_{printerId}/{e.Key}/config");
 
-    public enum CommandKind { None, Pause, Resume, Stop, PlateCleared, LightOn, LightOff, SpeedSilent, SpeedStandard, SpeedSport, DryStart, DryStop }
+    public enum CommandKind { None, Pause, Resume, Stop, PlateCleared, LightOn, LightOff, SpeedSilent, SpeedStandard, SpeedSport, DryStart, DryStop, NozzleReplaced }
 
     /// <summary>Parses a command message; the printer id must be a known profile.</summary>
     public static (string PrinterId, CommandKind Kind) ParseCommand(HomeAssistantSettings s, string topic, string payload)
@@ -233,6 +251,7 @@ public static class HaDiscovery
             },
             "ace_dry_start" => CommandKind.DryStart,
             "ace_dry_stop" => CommandKind.DryStop,
+            "nozzle_replaced" => CommandKind.NozzleReplaced,
             _ => CommandKind.None,
         };
         return (parts[0], kind);
@@ -284,6 +303,7 @@ public class HomeAssistantMqttService(
     PrinterState printerState,
     PrintQueueService queue,
     MqttMonitorService printerMqtt,
+    PrintStatisticsService statistics,
     ILogger<HomeAssistantMqttService> logger) : BackgroundService
 {
     private CancellationTokenSource? _restart;
@@ -373,6 +393,7 @@ public class HomeAssistantMqttService(
         string? lastConfigKey = null, lastState = null, lastAvailability = null, lastPrinterId = null, lastPreviewFile = null;
         var nextPreviewTry = DateTimeOffset.MinValue;
         var published = new HashSet<string>();
+        var lastStatistics = new Dictionary<string, string>();
         try
         {
             while (!ct.IsCancellationRequested)
@@ -381,24 +402,37 @@ public class HomeAssistantMqttService(
 
                 // Discovery: every printer profile is a device; re-sent when profiles, names or firmware change.
                 var firmware = printerState.PrinterVersion;
-                var configKey = string.Join('|', appSettings.Printers.Select(p => p.Id + ":" + p.Name)) + "|" + firmware;
+                var currency = appSettings.FilamentPrices.Currency;
+                var configKey = string.Join('|', appSettings.Printers.Select(p => p.Id + ":" + p.Name)) + "|" + firmware + "|" + currency;
                 if (configKey != lastConfigKey)
                 {
                     foreach (var removed in published.Except(appSettings.Printers.Select(p => p.Id)).ToList())
                     {
                         foreach (var topic in HaDiscovery.ConfigTopics(s, removed)) await PublishAsync(client, topic, "", true, ct);
+                        await PublishAsync(client, HaDiscovery.StatisticsTopic(s, removed), "", true, ct);
+                        lastStatistics.Remove(removed);
                         published.Remove(removed);
                     }
                     foreach (var p in appSettings.Printers)
                     {
                         var fw = p.Id == appSettings.ActivePrinterId ? firmware : null;
-                        foreach (var (topic, payload) in HaDiscovery.Configs(s, p, fw)) await PublishAsync(client, topic, payload, true, ct);
+                        foreach (var (topic, payload) in HaDiscovery.Configs(s, p, fw, currency)) await PublishAsync(client, topic, payload, true, ct);
                         published.Add(p.Id);
                         if (p.Id != appSettings.ActivePrinterId) await PublishAsync(client, HaDiscovery.AvailabilityTopic(s, p.Id), HaDiscovery.Offline, true, ct);
                     }
                     lastConfigKey = configKey;
                     lastState = null; // HA needs a state after (re)discovery
                     lastAvailability = null;
+                    lastStatistics.Clear();
+                }
+
+                // Statistics of every printer, also the inactive ones: they don't need a connection.
+                foreach (var p in appSettings.Printers)
+                {
+                    var stats = JsonSerializer.Serialize(statistics.View(p.Id), JsonOptions);
+                    if (lastStatistics.GetValueOrDefault(p.Id) == stats) continue;
+                    await PublishAsync(client, HaDiscovery.StatisticsTopic(s, p.Id), stats, true, ct);
+                    lastStatistics[p.Id] = stats;
                 }
 
                 var active = appSettings.ActivePrinter;
@@ -500,6 +534,12 @@ public class HomeAssistantMqttService(
     {
         var (printerId, kind) = HaDiscovery.ParseCommand(s, topic, payload);
         if (kind == HaDiscovery.CommandKind.None) return;
+        // Bookkeeping, not a printer command: fine for a printer that isn't connected.
+        if (kind == HaDiscovery.CommandKind.NozzleReplaced)
+        {
+            if (appSettings.Printers.Any(p => p.Id == printerId)) statistics.NozzleReplaced(printerId);
+            return;
+        }
         // Commands only go to the printer that is actually connected right now.
         if (printerId != appSettings.ActivePrinterId)
         {
