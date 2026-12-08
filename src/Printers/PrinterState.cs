@@ -255,10 +255,12 @@ public class PrinterState
                 && color[1].ValueKind == JsonValueKind.Number && color[2].ValueKind == JsonValueKind.Number
                 && color[0].TryGetByte(out var red) && color[1].TryGetByte(out var green) && color[2].TryGetByte(out var blue))
                 colorHex = $"#{red:X2}{green:X2}{blue:X2}";
-            // A spool without an Anycubic RFID tag reports an empty "sku" and consumables_percent 0 (#83,
-            // captured on a Kobra S1 Max with ACE Pro): the printer doesn't know, it isn't empty.
+            // A spool the printer has no amount for reports consumables_percent 0 with an empty "sku" (#83):
+            // that means unknown, not empty. The S1 Max with ACE 2 Pro leaves "sku" empty for RFID spools too
+            // and still reports their percentage (88 in a live capture), so only a 0 is distrusted.
             var untracked = ReadString(slot, "sku") is "";
-            var remaining = !untracked && ReadInt(slot, "consumables_percent") is int percent and >= 0 and <= 100 ? percent
+            var remaining = ReadInt(slot, "consumables_percent") is int percent and >= 0 and <= 100
+                && (percent > 0 || !untracked) ? percent
                 : ReadInt(slot, "weight") is int weight and >= 0 and <= 100 ? weight : (int?)null;
             result.Add(new FilamentSlot(index, ReadString(slot, "type") ?? "", colorHex, ReadInt(slot, "status"), remaining));
         }
