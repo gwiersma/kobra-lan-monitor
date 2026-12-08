@@ -118,6 +118,8 @@ The check analyses a 640 × 480 greyscale image to retain detail from thin objec
 
 The camera can align a shifted build plate before comparing it with the empty reference. Alignment needs matching features across the plate and the whole detection zone in view. Keep the empty reference and detection zone at a repeatable plate position if the camera cannot match the plate at its full travel.
 
+The printer lowers the plate after a print, by an amount that depends on the print. Each picture of the empty plate therefore records the plate height, and a check only compares with a picture taken at the same height (within 2 mm). If there is none yet, the check says the plate is at another height instead of reporting an object; confirm the plate is clear once and the app remembers that height too. **The plate is empty now: new reference** forgets the pictures at other heights.
+
 ### Managing jobs
 
 - **Add:** **Add G-code to queue** takes `.gcode` and `.gcode.3mf` files (one job per plate).

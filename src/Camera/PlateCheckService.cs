@@ -18,6 +18,11 @@ public record PlateCheckResult(string Status, double? ChangedPercent, DateTimeOf
 /// Frames come from the same camera as the live stream (the printer's own, or a network camera)
 /// through ffmpeg: one JPEG to show, and the same frame as a small greyscale image to compare.
 /// Files per printer under data/plate/&lt;printer id&gt;/.
+///
+/// The printer lowers the plate after a print, by an amount that depends on the print, and the
+/// camera sees a plate at another height differently. So each reference also records the plate
+/// height (Z) and is kept per height under heights/; a check compares only with a picture taken at
+/// the same height. Without one, the check says so instead of reporting an object.
 /// </summary>
 public sealed class PlateCheckService(
     AppSettings appSettings,
@@ -29,6 +34,8 @@ public sealed class PlateCheckService(
     public const string ObjectOnBuildPlate = "object_on_build_plate";
     public const string PlateNotConfirmed = "plate_not_confirmed";
     private static readonly TimeSpan SettleDelay = TimeSpan.FromSeconds(15);
+    internal const double HeightTolerance = 2.0;
+    private const int MaxHeights = 30;
     private readonly SemaphoreSlim _capture = new(1, 1);
     private readonly Dictionary<string, PlateCheckResult> _results = new();
     private readonly Lock _lock = new();
@@ -37,6 +44,11 @@ public sealed class PlateCheckService(
         Path.Combine(AppSettings.DataDirectory, "plate", string.Concat(printerId.Where(char.IsLetterOrDigit)));
 
     public static string ImagePath(string printerId, string name) => Path.Combine(Folder(printerId), name + ".jpg");
+
+    private static string HeightsFolder(string printerId) => Path.Combine(Folder(printerId), "heights");
+
+    private static string HeightPath(string printerId, double z) =>
+        Path.Combine(HeightsFolder(printerId), FormattableString.Invariant($"z{Math.Round(z * 10):0}.gray"));
 
     public PlateCheckSettings Settings(PrinterProfile printer) => (printer.PlateCheck ?? new()).Normalized();
 
@@ -90,12 +102,28 @@ public sealed class PlateCheckService(
         catch (Exception ex) { logger.LogWarning(ex, "Plate check: could not take a reference frame"); }
     }
 
-    public async Task<bool> CaptureReferenceAsync(PrinterProfile printer, CancellationToken ct)
+    /// <summary>Takes a new picture of the empty plate. <paramref name="replaceAll"/> forgets the
+    /// pictures at other heights too (the user retook the reference, so the old ones may be wrong).</summary>
+    public async Task<bool> CaptureReferenceAsync(PrinterProfile printer, CancellationToken ct, bool replaceAll = false)
     {
-        var frame = await CaptureAsync(printer, "reference", ct);
+        var frame = await CaptureAsync(printer, "reference", ct, replaceAll);
         if (frame == null) return false;
-        logger.LogInformation("Plate check: new reference frame for {Printer}", printer.Name);
+        logger.LogInformation("Plate check: new reference frame for {Printer} at Z {Z}", printer.Name,
+            frame.Value.Z?.ToString("0.#") ?? "unknown");
         return true;
+    }
+
+    internal enum ReferenceKind { Main, Height, OtherHeight }
+
+    /// <summary>Which picture of the empty plate to compare with: one taken at the current height,
+    /// else the main reference when either height is unknown (older references have none).</summary>
+    internal static (ReferenceKind Kind, double? Z) ChooseReference(double? currentZ, double? mainZ, IEnumerable<double> heights)
+    {
+        if (currentZ is not { } z) return (ReferenceKind.Main, null);
+        var nearest = heights.Where(h => Math.Abs(h - z) <= HeightTolerance).OrderBy(h => Math.Abs(h - z)).ToList();
+        if (nearest.Count > 0) return (ReferenceKind.Height, nearest[0]);
+        if (mainZ is not { } main || Math.Abs(main - z) <= HeightTolerance) return (ReferenceKind.Main, mainZ);
+        return (ReferenceKind.OtherHeight, mainZ);
     }
 
     /// <summary>Takes a frame now and compares it with the reference.</summary>
@@ -108,6 +136,9 @@ public sealed class PlateCheckService(
                 "No picture of the empty plate yet. It is taken the next time you confirm the plate is clear.");
         else if (await CaptureAsync(printer, "current", ct) is not { } capture)
             result = new(PlateCheckResult.Unknown, null, checkedAt, "The camera gave no picture.");
+        else if (capture.OtherHeight)
+            result = new(PlateCheckResult.Unknown, null, checkedAt, FormattableString.Invariant(
+                $"The plate is at another height (Z {capture.Z:0.#} mm) than in the picture of the empty plate (Z {capture.ReferenceZ:0.#} mm). Confirm the plate is clear once at this height; later checks at this height then use that picture."));
         else
         {
             var comparison = PlateComparison.Compare(capture.Reference ?? [], capture.Frame, Settings(printer));
@@ -172,15 +203,33 @@ public sealed class PlateCheckService(
         }
     }
 
-    /// <summary>Grabs one frame as name.jpg (to show) and name.gray (to compare). Null on failure.</summary>
-    private async Task<(byte[] Frame, byte[]? Reference)?> CaptureAsync(PrinterProfile printer, string name, CancellationToken ct)
+    /// <summary>Grabs one frame as name.jpg (to show) and name.gray (to compare), with the plate
+    /// height. For "current" also the reference to compare with, unless the only one is at another
+    /// height. For "reference" it saves the frame for its height too. Null on failure.</summary>
+    private async Task<(byte[] Frame, byte[]? Reference, double? Z, double? ReferenceZ, bool OtherHeight)?> CaptureAsync(
+        PrinterProfile printer, string name, CancellationToken ct, bool replaceAll = false)
     {
         await _capture.WaitAsync(ct);
         try
         {
             var folder = Folder(printer.Id);
             Directory.CreateDirectory(folder);
-            var reference = name == "current" ? await ReadReferenceAsync(folder, ct) : null;
+            var z = await QueryPlateHeightAsync(ct);
+            byte[]? reference = null;
+            double? referenceZ = null;
+            var otherHeight = false;
+            if (name == "current")
+            {
+                var (kind, chosenZ) = ChooseReference(z, ReadReferenceHeight(folder), StoredHeights(printer.Id));
+                referenceZ = chosenZ;
+                otherHeight = kind == ReferenceKind.OtherHeight;
+                reference = kind switch
+                {
+                    ReferenceKind.Main => await ReadReferenceAsync(folder, ct),
+                    ReferenceKind.Height => await File.ReadAllBytesAsync(HeightPath(printer.Id, chosenZ!.Value), ct),
+                    _ => null,
+                };
+            }
             var legacy = reference?.Length == PlateComparison.Width * PlateComparison.Height;
             var (width, height) = legacy
                 ? (PlateComparison.Width, PlateComparison.Height)
@@ -212,7 +261,8 @@ public sealed class PlateCheckService(
 
                 File.Move(jpg, Path.Combine(folder, name + ".jpg"), overwrite: true);
                 File.Move(gray, Path.Combine(folder, name + ".gray"), overwrite: true);
-                return (frame, reference);
+                if (name == "reference") SaveReferenceHeight(printer.Id, frame, z, replaceAll);
+                return (frame, reference, z, referenceZ, otherHeight);
             }
             finally
             {
@@ -227,6 +277,67 @@ public sealed class PlateCheckService(
         {
             _capture.Release();
         }
+    }
+
+    // The plate height from the printer's axis report, or null when it does not answer.
+    private async Task<double?> QueryPlateHeightAsync(CancellationToken ct)
+    {
+        try
+        {
+            var reply = await mqtt.SendGenericQueryAsync("axis", "query", null, ct);
+            if (reply is { ValueKind: JsonValueKind.Object } message &&
+                message.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object &&
+                data.TryGetProperty("coordinates", out var coordinates) && coordinates.ValueKind == JsonValueKind.Object &&
+                coordinates.TryGetProperty("z", out var z) && z.ValueKind == JsonValueKind.Number &&
+                z.TryGetDouble(out var value) && double.IsFinite(value))
+                return value;
+            logger.LogInformation("Plate check: the printer did not report the plate height");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Plate check: could not query the plate height");
+        }
+        return null;
+    }
+
+    private record ReferenceInfo(double? Z);
+
+    private static double? ReadReferenceHeight(string folder)
+    {
+        var path = Path.Combine(folder, "reference.json");
+        try { return File.Exists(path) ? JsonSerializer.Deserialize<ReferenceInfo>(File.ReadAllText(path))?.Z : null; }
+        catch (JsonException) { return null; }
+    }
+
+    private static List<double> StoredHeights(string printerId)
+    {
+        var folder = HeightsFolder(printerId);
+        if (!Directory.Exists(folder)) return [];
+        return Directory.EnumerateFiles(folder, "z*.gray")
+            .Select(path => Path.GetFileNameWithoutExtension(path)[1..])
+            .Select(tenths => int.TryParse(tenths, System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var value) ? value / 10.0 : (double?)null)
+            .OfType<double>()
+            .ToList();
+    }
+
+    // Keeps the new reference for its height, replacing pictures at about the same height and
+    // the oldest ones beyond the limit.
+    private void SaveReferenceHeight(string printerId, byte[] frame, double? z, bool replaceAll)
+    {
+        var folder = Folder(printerId);
+        var heights = HeightsFolder(printerId);
+        if (replaceAll && Directory.Exists(heights)) Directory.Delete(heights, recursive: true);
+        File.WriteAllText(Path.Combine(folder, "reference.json"), JsonSerializer.Serialize(new ReferenceInfo(z)));
+        if (z is not { } height) return;
+
+        Directory.CreateDirectory(heights);
+        foreach (var stored in StoredHeights(printerId).Where(h => Math.Abs(h - height) <= HeightTolerance))
+            File.Delete(HeightPath(printerId, stored));
+        File.WriteAllBytes(HeightPath(printerId, height), frame);
+        foreach (var old in new DirectoryInfo(heights).GetFiles("z*.gray")
+                     .OrderByDescending(file => file.LastWriteTimeUtc).Skip(MaxHeights))
+            old.Delete();
     }
 
     // Older versions saved the display JPEG at full detail alongside the small analysis frame.
