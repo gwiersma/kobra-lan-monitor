@@ -192,12 +192,12 @@ This should list one lane per ACE slot. The app only answers what OrcaSlicer nee
 
 The [Kobra LAN Monitor printer agent](integrations/orcaslicer/kobra_lan_monitor.py) is an experimental desktop plugin for **Auto Bed Leveling** and **Flow Dynamics Calibration**. It requires OrcaSlicer 2.5.3 or later and Kobra LAN Monitor 1.2.0 or later. The monitor advertises support as `kobra_start_options` in its `/server/info` response.
 
-1. Download the [agent file](integrations/orcaslicer/kobra_lan_monitor.py). In OrcaSlicer's **Plugins** menu, choose **Install local plugin** and select that file. Enable the plugin and allow its requested access to temporary sliced projects and background threads.
+1. Download the [agent file](https://github.com/gwiersma/kobra-lan-monitor/releases/download/v1.2.1/kobra_lan_monitor.py). In OrcaSlicer's **Plugins** menu, choose **Install local plugin** and select that file. Enable the plugin and allow its requested access to temporary sliced projects and background threads.
 2. Under **Preferences → Developer → Experimental Features**, enable **Use printer agents instead of print hosts**.
 3. In the printer preset, set **Basic information → Advanced → Printer Agent** to **Kobra LAN Monitor**. Set the print host to the monitor's URL and enter the monitor's **slicer API key**.
 4. Choose bed leveling and flow calibration in OrcaSlicer's **Print** dialog. The agent then asks when to dry the filament. Choose **Add to queue** to save those options with the job, even while the printer is busy. The job waits for an idle printer and a clear plate. **Send** uploads a job on hold. **Auto** uses the monitor's printer default.
 
-The device marked **(queue)** in OrcaSlicer represents the upload queue. Check the monitor dashboard for the physical printer's status. The agent offers **During printing** when the monitor advertises `kobra_dry_during` in `/server/info`.
+The device marked **(queue)** in OrcaSlicer represents the upload queue. Check the monitor dashboard for the physical printer's status. **During printing** requires Kobra LAN Monitor 1.2.1 or later, which advertises `kobra_dry_during` in `/server/info`.
 
 The agent reads the same ACE slots as the Moonraker integration. It sends only the selected plate of a sliced 3MF and keeps the original G-code. For the agent interface and permissions, see the [OrcaSlicer Printer Agent documentation](https://github.com/orcaslicer/orcaslicer/wiki/printer_agent).
 
