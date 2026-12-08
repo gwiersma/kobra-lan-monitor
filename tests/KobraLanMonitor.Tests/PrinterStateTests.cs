@@ -1,0 +1,46 @@
+using System.Text.Json;
+using KobraLanMonitor;
+using Xunit;
+
+namespace KobraLanMonitor.Tests;
+
+public class PrinterStateTests
+{
+    private const string InfoReport = """
+        {"type":"info","action":"report","state":"done","code":200,"data":{
+          "state":"PRINTER",
+          "project":{"state":"PROJECT","progress":0,"curr_layer":0,"total_layers":461,
+                     "remain_time":61,"print_time":0,"filename":"vlinderstandaard_y15.gcode"}}}
+        """;
+
+    private const string TemperatureReport = """
+        {"type":"tempature","action":"query","data":{"target_hotbed_temp":TARGET,"target_nozzle_temp":TARGET}}
+        """;
+
+    private static PrinterState Info(string printerState, string projectState, int target = 0)
+    {
+        using var temperatures = JsonDocument.Parse(TemperatureReport.Replace("TARGET", target.ToString()));
+        using var report = JsonDocument.Parse(InfoReport.Replace("PRINTER", printerState).Replace("PROJECT", projectState));
+        var state = new PrinterState();
+        state.ApplyMessage("tempature", temperatures.RootElement);
+        state.ApplyMessage("info", report.RootElement);
+        return state;
+    }
+
+    [Fact]
+    public void A_free_printer_is_not_preheating_a_stopped_project()
+    {
+        // Live 08/12/2026: a print stopped while preheating kept its project state.
+        Assert.Equal("free", Info("free", "preheating").State);
+    }
+
+    [Fact]
+    public void Other_project_states_are_kept()
+    {
+        Assert.Equal("printing", Info("busy", "printing").State);
+        Assert.Equal("printing", Info("free", "printing").State);
+        Assert.Equal("finished", Info("free", "finished").State);
+        // A real preheat heats: stay busy even if the printer says free.
+        Assert.Equal("preheating", Info("free", "preheating", target: 60).State);
+    }
+}
