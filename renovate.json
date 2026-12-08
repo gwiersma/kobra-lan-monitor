@@ -7,6 +7,7 @@
     "docker:pinDigests",
     "helpers:pinGitHubActionDigests"
   ],
+  "baseBranches": ["develop"],
   "timezone": "Europe/Amsterdam",
   "schedule": ["before 6am on monday"],
   "labels": ["dependencies"],

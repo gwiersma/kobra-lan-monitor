@@ -500,6 +500,7 @@ Image tags:
 - `latest`: the newest release.
 - `1.2.3` / `1.2`: a specific release.
 - `edge`: the current `master` branch.
+- `develop` / `sha-<commit>`: the `develop` branch, ahead of the next release (linux/amd64 only, no slicer image: use it with the slicer of the last release).
 
 Notes:
 - Settings and the print queue live in the `kobra-data` volume (`/app/data`). They survive `docker compose down`/`up` and upgrades. `docker compose down -v` deletes them.
