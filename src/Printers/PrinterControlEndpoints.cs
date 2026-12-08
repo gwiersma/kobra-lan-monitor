@@ -39,6 +39,50 @@ internal static class PrinterControlEndpoints
                 : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         });
 
+        var motion = new SemaphoreSlim(1);
+        app.MapPost("/api/print/move", async (AxisMoveRequest req, MqttMonitorService mqtt, PrinterState state) =>
+        {
+            var axis = req.Axis switch
+            {
+                "x" => 1,
+                "y" => 2,
+                "z" => 3,
+                "xy" when req.DistanceMm is null => 4,
+                _ => 0,
+            };
+            if (string.IsNullOrEmpty(req.PrinterId) || axis == 0 ||
+                req.DistanceMm is not (null or -10 or -5 or -1 or 1 or 5 or 10))
+                return Results.BadRequest(new { error = "Choose a printer, a valid axis and a supported step size." });
+
+            if (req.PrinterId != appSettings.ActivePrinterId)
+                return Results.Conflict(new { error = "The active printer changed. Refresh the dashboard." });
+            if (!state.CanMove)
+                return Results.Conflict(new { error = "Movement requires a connected, idle printer." });
+            if (!motion.Wait(0))
+                return Results.Conflict(new { error = "Wait for the current movement to finish." });
+
+            try
+            {
+                var moveType = req.DistanceMm switch { null => 2, < 0 => 0, _ => 1 };
+                var reply = await mqtt.SendAxisMoveAsync(req.PrinterId, axis, moveType, Math.Abs(req.DistanceMm ?? 0));
+                if (reply == null)
+                    return Results.Json(new { error = "No movement confirmation. Check the printer before trying again." },
+                        statusCode: StatusCodes.Status503ServiceUnavailable);
+                if (!reply.Value.TryGetProperty("state", out var result) ||
+                    result.ValueKind != JsonValueKind.String ||
+                    !(result.ValueEquals("done") || result.ValueEquals("success")))
+                    return Results.Conflict(new { error = req.DistanceMm == null
+                        ? "The printer declined homing."
+                        : "The printer declined the move. Check homing and the travel limits." });
+
+                return Results.Ok(new { ok = true });
+            }
+            finally
+            {
+                motion.Release();
+            }
+        });
+
         app.MapGet("/api/files", async (string target, string? path, MqttMonitorService mqtt, CancellationToken ct) =>
         {
             var action = target switch
