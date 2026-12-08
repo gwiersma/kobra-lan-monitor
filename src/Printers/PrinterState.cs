@@ -148,6 +148,16 @@ public class PrinterState
                         if (project.TryGetProperty("filename", out var fn) && fn.ValueKind == JsonValueKind.String)
                             Filename = fn.GetString();
                     }
+
+                    // After a print is stopped during preheating, the printer can keep reporting that
+                    // project as "preheating" while it says "free" itself (seen live 08/12/2026). With
+                    // no heater on it is not preheating: the printer's own state wins. A real preheat
+                    // has a target temperature, so it stays busy.
+                    if (string.Equals(State, "preheating", StringComparison.OrdinalIgnoreCase) &&
+                        data.TryGetProperty("state", out var printerState) && printerState.ValueKind == JsonValueKind.String &&
+                        PrinterStates.PlainIdle.Contains(printerState.GetString()!) &&
+                        NozzleTargetTemp == 0 && BedTargetTemp == 0)
+                        State = printerState.GetString();
                     break;
 
                 case "tempature":
