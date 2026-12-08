@@ -1,8 +1,13 @@
 name: Container image
 
+# Branches: work goes to develop through pull requests; master only receives releases.
+# - pull requests: tests only.
+# - develop: tests, then the app image for amd64 as :develop (to try changes before a release).
+#   The slicer image is not built there; develop deployments use the slicer of the last release.
+# - master and v* tags: both images for amd64 and arm64.
 on:
   push:
-    branches: [master]
+    branches: [master, develop]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -33,7 +38,7 @@ jobs:
         run: python3 -m unittest discover -s tests/python -v
 
   image:
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && github.event_name != 'pull_request'
     needs: test
     runs-on: ubuntu-latest
     permissions:
@@ -46,14 +51,13 @@ jobs:
       - uses: docker/setup-buildx-action@v3
 
       - name: Log in to GHCR
-        if: github.event_name != 'pull_request'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Tags: v1.2.3 -> 1.2.3, 1.2, latest; master -> edge; PRs build only (no push).
+      # Tags: v1.2.3 -> 1.2.3, 1.2, latest; master -> edge; develop -> develop and sha-<commit>.
       - id: meta
         uses: docker/metadata-action@v5
         with:
@@ -63,7 +67,8 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
             type=edge,branch=master
-            type=ref,event=pr
+            type=raw,value=develop,enable=${{ github.ref == 'refs/heads/develop' }}
+            type=sha,enable=${{ github.ref == 'refs/heads/develop' }}
           labels: |
             org.opencontainers.image.title=Kobra LAN Monitor
             org.opencontainers.image.description=Self-hosted dashboard and print queue for Anycubic Kobra 3 printers over the local LAN protocol
@@ -72,8 +77,8 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: .
-          platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name != 'pull_request' }}
+          platforms: ${{ github.ref == 'refs/heads/develop' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
+          push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           pull: true
@@ -83,6 +88,7 @@ jobs:
 
   slicer:
     # Headless OrcaSlicer, for amd64 and arm64 (arm64 is built under QEMU).
+    if: github.event_name != 'pull_request' && github.ref != 'refs/heads/develop'
     needs: test
     runs-on: ubuntu-latest
     concurrency:
@@ -97,7 +103,6 @@ jobs:
       - uses: docker/setup-buildx-action@v3
 
       - name: Log in to GHCR
-        if: github.event_name != 'pull_request'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -128,7 +133,7 @@ jobs:
             printf 'build-args<<EOF\n%s\nEOF\n' "$build_args"
           } >> "$GITHUB_OUTPUT"
 
-      # Same tags as the app image: v1.2.3 -> 1.2.3, 1.2, latest; master -> edge; PRs build only.
+      # Same tags as the app image: v1.2.3 -> 1.2.3, 1.2, latest; master -> edge.
       - id: meta
         if: github.event_name != 'schedule' || steps.package.outputs.version != ''
         uses: docker/metadata-action@v5
@@ -139,7 +144,6 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
             type=raw,value=edge,enable=${{ github.ref == 'refs/heads/master' }}
-            type=ref,event=pr
 
       - uses: docker/build-push-action@v6
         if: github.event_name != 'schedule' || steps.package.outputs.version != ''
@@ -147,7 +151,7 @@ jobs:
           context: .
           file: docker/slicer/Dockerfile
           platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name != 'pull_request' }}
+          push: true
           tags: ${{ steps.meta.outputs.tags }}
           build-args: ${{ steps.package.outputs.build-args }}
           # Keep the Dockerfile's version label, which says which OrcaSlicer is bundled.

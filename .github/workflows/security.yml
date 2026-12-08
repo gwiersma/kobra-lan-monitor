@@ -1,8 +1,9 @@
 name: Security scan
 
 # Vulnerability scanning with Trivy, plus remediation:
-# - pull requests and master: scan the repo (dependencies, Dockerfiles, Helm chart, secrets) and
-#   both images as built from this commit. Fixable HIGH/CRITICAL vulnerabilities fail the check.
+# - pull requests and develop: scan the repo (dependencies, Dockerfiles, Helm chart, secrets).
+# - master (releases): the repo and both images as built from this commit.
+#   Fixable HIGH/CRITICAL vulnerabilities fail the check.
 # - daily: scan the published images. Fixable findings in :edge trigger a clean rebuild (fresh base
 #   image and OS packages, no layer cache); findings in the released :latest open or update an
 #   issue, because a release image only changes with a new release.
@@ -10,7 +11,7 @@ name: Security scan
 
 on:
   push:
-    branches: [master]
+    branches: [master, develop]
   pull_request:
   schedule:
     - cron: "17 5 * * *"
@@ -65,7 +66,7 @@ jobs:
           skip-setup-trivy: true
 
   images:
-    if: github.event_name != 'schedule'
+    if: github.event_name != 'schedule' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
       contents: read

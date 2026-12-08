@@ -5,6 +5,7 @@ on:
     branches: [master]
     tags: ["v*"]
   pull_request:
+    paths: ["charts/**", ".github/workflows/chart.yml"]
   workflow_dispatch:
 
 permissions:
