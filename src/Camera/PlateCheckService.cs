@@ -266,7 +266,7 @@ public sealed class PlateCheckService(
     {
         var psi = new ProcessStartInfo
         {
-            FileName = config["FfmpegPath"] ?? Path.Combine(AppContext.BaseDirectory, "ffmpeg.exe"),
+            FileName = config["FfmpegPath"] ?? "ffmpeg",
             UseShellExecute = false,
             RedirectStandardError = true,
             RedirectStandardOutput = true,

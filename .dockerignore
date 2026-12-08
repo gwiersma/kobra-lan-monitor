@@ -4,10 +4,6 @@ obj/
 .git/
 data/
 publish*/
-installer_output/
-ffmpeg.exe
-*.iss
-*.vbs
 docker-compose.yml
 Dockerfile
 tests/
