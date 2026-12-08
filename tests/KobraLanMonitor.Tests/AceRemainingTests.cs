@@ -76,4 +76,17 @@ public class AceRemainingTests
         Assert.Equal(27, state.AceBoxes.Single().Temperature);
         Assert.Equal(21, state.AceBoxes.Single().Humidity);
     }
+
+    [Fact]
+    public void Rfid_spools_report_a_percentage_even_with_an_empty_sku()
+    {
+        // Live capture from a Kobra S1 Max with ACE 2 Pro: every "sku" is empty, slot 4 reports 88%.
+        using var report = JsonDocument.Parse(File.ReadAllText(
+            Path.Combine(AppContext.BaseDirectory, "Fixtures", "ace-pro-s1max-rfid-88.json")));
+        var state = new PrinterState();
+        state.ApplyMessage("multiColorBox", report.RootElement);
+
+        var slots = state.AceBoxes.Single().Slots!;
+        Assert.Equal([null, null, null, 88], slots.Select(s => s.RemainingPercent));
+    }
 }
