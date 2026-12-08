@@ -21,7 +21,7 @@ public class PrinterStateTests
     {
         using var temperatures = JsonDocument.Parse(TemperatureReport.Replace("TARGET", target.ToString()));
         using var report = JsonDocument.Parse(InfoReport.Replace("PRINTER", printerState).Replace("PROJECT", projectState));
-        var state = new PrinterState();
+        var state = new PrinterState { ConnectionStatus = "connected" };
         state.ApplyMessage("tempature", temperatures.RootElement);
         state.ApplyMessage("info", report.RootElement);
         return state;
@@ -31,7 +31,9 @@ public class PrinterStateTests
     public void A_free_printer_is_not_preheating_a_stopped_project()
     {
         // Live 08/12/2026: a print stopped while preheating kept its project state.
-        Assert.Equal("free", Info("free", "preheating").State);
+        var state = Info("free", "preheating");
+        Assert.Equal("free", state.State);
+        Assert.True(state.Snapshot().CanMove);
     }
 
     [Fact]
@@ -41,6 +43,8 @@ public class PrinterStateTests
         Assert.Equal("printing", Info("free", "printing").State);
         Assert.Equal("finished", Info("free", "finished").State);
         // A real preheat heats: stay busy even if the printer says free.
-        Assert.Equal("preheating", Info("free", "preheating", target: 60).State);
+        var preheating = Info("free", "preheating", target: 60);
+        Assert.Equal("preheating", preheating.State);
+        Assert.False(preheating.Snapshot().CanMove);
     }
 }

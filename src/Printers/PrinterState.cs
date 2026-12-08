@@ -141,20 +141,12 @@ public class PrinterState
                         PrinterVersion = pv.GetString();
 
                     var printerStatus = ReadString(data, "state");
-                    if (data.TryGetProperty("project", out var project))
-                    {
-                        var idleProject = project.ValueKind == JsonValueKind.Null ||
-                            (project.ValueKind == JsonValueKind.Object && PrinterStates.IsIdle(ReadString(project, "state")));
-                        _idleForMotionAt = idleProject && (printerStatus == null || PrinterStates.IsIdle(printerStatus))
-                            ? LastUpdated : null;
-                    }
-                    else if (printerStatus != null)
-                        _idleForMotionAt = PrinterStates.PlainIdle.Contains(printerStatus) ? LastUpdated : null;
-
+                    data.TryGetProperty("project", out var project);
+                    string? projectStatus = null;
                     if (project.ValueKind == JsonValueKind.Object)
                     {
-                        if (project.TryGetProperty("state", out var s) && s.ValueKind == JsonValueKind.String)
-                            State = s.GetString();
+                        projectStatus = ReadString(project, "state");
+                        if (projectStatus != null) State = projectStatus;
                         if (project.TryGetProperty("progress", out var p) && p.TryGetInt32(out var progress))
                             Progress = progress;
                         if (project.TryGetProperty("curr_layer", out var cl) && cl.TryGetInt32(out var currLayer))
@@ -182,10 +174,18 @@ public class PrinterState
                     // no heater on it is not preheating: the printer's own state wins. A real preheat
                     // has a target temperature, so it stays busy.
                     if (string.Equals(State, "preheating", StringComparison.OrdinalIgnoreCase) &&
-                        data.TryGetProperty("state", out var printerState) && printerState.ValueKind == JsonValueKind.String &&
-                        PrinterStates.PlainIdle.Contains(printerState.GetString()!) &&
+                        printerStatus != null && PrinterStates.PlainIdle.Contains(printerStatus) &&
                         NozzleTargetTemp == 0 && BedTargetTemp == 0)
-                        State = printerState.GetString();
+                        State = projectStatus = printerStatus;
+
+                    if (project.ValueKind != JsonValueKind.Undefined)
+                    {
+                        var idleProject = project.ValueKind == JsonValueKind.Null || PrinterStates.IsIdle(projectStatus);
+                        _idleForMotionAt = idleProject && (printerStatus == null || PrinterStates.IsIdle(printerStatus))
+                            ? LastUpdated : null;
+                    }
+                    else if (printerStatus != null)
+                        _idleForMotionAt = PrinterStates.PlainIdle.Contains(printerStatus) ? LastUpdated : null;
                     break;
 
                 case "tempature":
