@@ -36,7 +36,7 @@ public static class CameraStreamHandler
             return;
         }
 
-        var ffmpegPath = config["FfmpegPath"] ?? Path.Combine(AppContext.BaseDirectory, "ffmpeg.exe");
+        var ffmpegPath = config["FfmpegPath"] ?? "ffmpeg";
         var ct = ctx.RequestAborted;
         var useNetworkCamera = printer.EffectiveCameraSource == "network" && printer.HasNetworkCamera;
 

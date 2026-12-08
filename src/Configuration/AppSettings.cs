@@ -81,16 +81,8 @@ public class AppSettings
     public string? LastFirmwareCheckJson { get; set; }
     public DateTimeOffset? LastFirmwareCheckAt { get; set; }
 
-    // %LOCALAPPDATA%\KobraLanMonitor\settings.json -- deliberately NOT next to the exe.
-    // Once the installer requires admin (for the Windows Firewall rule) and installs into
-    // Program Files, a normal non-elevated process can't write there afterward. LocalAppData
-    // is always writable by the current user regardless of where the exe itself lives, which
-    // is the standard Windows convention for exactly this split (exe location vs per-user
-    // mutable data) -- this also happens to resolve the Inno Setup "per-user area used with
-    // admin privileges" warning at its root, rather than working around it in the installer.
-    // KOBRA_LAN_MONITOR_DATA_DIR lets a second, isolated instance (e.g. for testing against the
-    // K3M emulator) run with its own settings file instead of the shared per-user one -- without
-    // it, this is unchanged from the normal %LOCALAPPDATA%\KobraLanMonitor\settings.json path.
+    // In Docker and Kubernetes KOBRA_LAN_MONITOR_DATA_DIR points at the mounted volume (/app/data).
+    // Without it (local development) settings go to the per-user data folder, outside the build output.
     public static readonly string DataDirectory =
         Environment.GetEnvironmentVariable("KOBRA_LAN_MONITOR_DATA_DIR")
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KobraLanMonitor");

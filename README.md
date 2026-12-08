@@ -4,7 +4,7 @@ A self-hosted web app for Anycubic Kobra printers (Kobra 3 / S1 generation) with
 
 ## Features
 
-Monitor print progress, temperatures and camera feeds, browse printer files and time-lapses, and control prints from your phone or desktop. Queue jobs from OrcaSlicer with per-job bed leveling, resonance compensation, flow calibration and ACE drying. Upload G-code from OctoPrint-compatible slicers, or slice STL, STEP and 3MF files with the built-in OrcaSlicer. Preview toolpaths in 3D and inspect individual layers before printing. Draw a camera detection zone so the queue can flag small objects on the build plate and tell you why a job is waiting. See remaining filament and humidity on the ACE card, use drying presets for ACE Pro and ACE 2 Pro, and map or sync filament slots. Integrate with Home Assistant through MQTT discovery or automate through the REST API. Run on Docker (amd64 or arm64), Kubernetes with Helm, or Windows, and use local login or OpenID Connect.
+Monitor print progress, temperatures and camera feeds, browse printer files and time-lapses, and control prints from your phone or desktop. Queue jobs from OrcaSlicer with per-job bed leveling, resonance compensation, flow calibration and ACE drying. Upload G-code from OctoPrint-compatible slicers, or slice STL, STEP and 3MF files with the built-in OrcaSlicer. Preview toolpaths in 3D and inspect individual layers before printing. Draw a camera detection zone so the queue can flag small objects on the build plate and tell you why a job is waiting. See remaining filament and humidity on the ACE card, use drying presets for ACE Pro and ACE 2 Pro, and map or sync filament slots. Integrate with Home Assistant through MQTT discovery or automate through the REST API. Run on Docker (amd64 or arm64) or Kubernetes with Helm, and use local login or OpenID Connect.
 
 ![Kobra LAN Monitor dashboard, live mid-print](docs/dashboard-screenshot.png)
 
@@ -32,7 +32,7 @@ docker run -d --name kobra-lan-monitor -p 8899:8899 -v kobra-data:/app/data ghcr
 2. Fill in the setup form: your printer's IP address, and a username and password for this app (not your Anycubic account).
 3. The dashboard connects and shows the printer. That's it.
 
-For the built-in slicer, Kubernetes, single sign-on and Windows, see [Installation](#installation).
+For the built-in slicer, Kubernetes and single sign-on, see [Installation](#installation). The monitor runs only as a container (Docker or Kubernetes); there is no Windows installer.
 
 **How the connection works.** Every session does its own live handshake with your printer's IP to get printer-specific credentials, then connects over mutual-TLS MQTT, the same way the official apps do. Nothing in this repo embeds Anycubic's shared secrets.
 
@@ -581,26 +581,18 @@ Check it with `kubectl -n kobra get pods -o wide`. In deployment mode the slicer
 
 **Uninstall:** `helm uninstall kobra -n kobra`. The PVC with your settings is kept on purpose. Delete it with `kubectl -n kobra delete pvc -l app.kubernetes.io/instance=kobra`.
 
-### Windows
+### Development
 
-The original project publishes a one-click Windows installer (bundled runtime and ffmpeg) on its [releases page](https://github.com/A-to-PC/kobra-lan-monitor/releases/latest). It doesn't include this fork's additions such as the queue, the slicer integration or the ACE features; for those, use Docker or build from source.
+The ASP.NET Core entry point is `Program.cs`. Application code is grouped by feature under `src/`, the dashboard assets are under `wwwroot/`, and the headless slicer lives under `docker/slicer/`. Deploy with the Docker image or the Helm chart; running from source is for development.
 
-### Build from source (any OS)
-
-The ASP.NET Core entry point is `Program.cs`. Application code is grouped by feature under `src/`, the dashboard assets are under `wwwroot/`, and the headless slicer lives under `docker/slicer/`.
-
-Requirements: the .NET 10 SDK and ffmpeg (on Windows put `ffmpeg.exe` next to `KobraLanMonitor.csproj`; elsewhere set `FfmpegPath`, for example `--FfmpegPath=/usr/bin/ffmpeg`).
+Requirements: the .NET 10 SDK and ffmpeg on the `PATH` (or set `FfmpegPath`).
 
 ```sh
-git clone https://github.com/gwiersma/kobra-lan-monitor.git
-cd kobra-lan-monitor
-dotnet publish -c Release -o publish
-cd publish && dotnet KobraLanMonitor.dll
+dotnet run -- --HttpPort=8899
+dotnet test tests/KobraLanMonitor.Tests
 ```
 
-Open `http://localhost:8899` and complete the setup form. Add `--HttpPort=XXXX` for another port.
-
-- Settings live in `%LOCALAPPDATA%\KobraLanMonitor` on Windows (in Docker: `/app/data`), outside the program folder, so rebuilding never touches them.
+- Settings go to `KOBRA_LAN_MONITOR_DATA_DIR` (in the container: `/app/data`). Without it, they go to the per-user data folder (`~/.local/share/KobraLanMonitor` on Linux).
 - **A second, isolated instance** (for example against a test printer): set `KOBRA_LAN_MONITOR_DATA_DIR` to its own folder and give it another `--HttpPort`.
 
 ### Cameras
