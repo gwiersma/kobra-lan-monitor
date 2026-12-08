@@ -14,6 +14,7 @@ record CameraSourceRequest(string Source); // "network" or "onboard"
 record CameraRotationRequest(int RotationDeg); // 0, 90, 180 or 270 clockwise
 record DeleteFileRequest(string Target, string? Path, string FileName);
 record StartPrintRequest(string FileName, string? Path);
+record AxisMoveRequest(string PrinterId, string Axis, int? DistanceMm);
 record MoveJobRequest(string Direction);
 record SetCopiesRequest(int Copies);
 record LightRequest(bool On, int? Brightness, int? LightType);

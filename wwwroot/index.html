@@ -285,6 +285,12 @@
     background: var(--bg); color: var(--text);
   }
   .control-row input[type="range"] { flex: 1; }
+  .motion-controls { border: 0; border-top: 1px solid var(--border); margin: 12px 0 0; padding: 8px 0 0; min-width: 0; }
+  .motion-controls legend { padding: 0 8px 0 0; font-size: 0.9rem; font-weight: 600; }
+  .motion-controls .control-row { flex-wrap: wrap; }
+  .motion-controls button, .motion-controls select { min-height: 44px; }
+  .motion-controls button { min-width: 52px; }
+  .motion-controls :disabled { opacity: 0.6; cursor: default; }
   #materialCard[hidden] { display: none; }
   .ace-unit + .ace-unit { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 12px; }
   .ace-unit-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
@@ -630,6 +636,37 @@
           <button class="speed-btn" onclick="applySpeed(3)">Sport</button>
         </div>
         <div class="control-status" id="controlStatus"></div>
+        <fieldset class="motion-controls" id="motionControls" aria-describedby="motionStatus" disabled>
+          <legend>Movement</legend>
+          <div class="control-row">
+            <button type="button" class="apply-btn" data-axis="xy">Home X/Y</button>
+            <button type="button" class="apply-btn" data-axis="z">Home Z</button>
+          </div>
+          <div class="control-row">
+            <label class="control-label" for="motionStep">Step size</label>
+            <select class="printer-select" id="motionStep">
+              <option value="1">1 mm</option>
+              <option value="5">5 mm</option>
+              <option value="10">10 mm</option>
+            </select>
+          </div>
+          <div class="control-row">
+            <span class="control-label">X axis</span>
+            <button type="button" class="apply-btn" data-axis="x" data-direction="-1" aria-label="Move X negative">X−</button>
+            <button type="button" class="apply-btn" data-axis="x" data-direction="1" aria-label="Move X positive">X+</button>
+          </div>
+          <div class="control-row">
+            <span class="control-label">Y axis</span>
+            <button type="button" class="apply-btn" data-axis="y" data-direction="-1" aria-label="Move Y negative">Y−</button>
+            <button type="button" class="apply-btn" data-axis="y" data-direction="1" aria-label="Move Y positive">Y+</button>
+          </div>
+          <div class="control-row">
+            <span class="control-label">Z axis</span>
+            <button type="button" class="apply-btn" data-axis="z" data-direction="-1" aria-label="Lower Z">Z−</button>
+            <button type="button" class="apply-btn" data-axis="z" data-direction="1" aria-label="Raise Z">Z+</button>
+          </div>
+        </fieldset>
+        <div class="control-status" id="motionStatus" role="status">Movement requires a connected, idle printer.</div>
       </div>
 
       <div class="card">
@@ -742,10 +779,55 @@
     }
 
     let lastConnectionStatus = null;
+    let motionAvailable = false;
+    let motionPending = false;
+    let motionMessage = '';
+    let switchingPrinter = false;
+    const motionControls = document.getElementById('motionControls');
+
+    function renderMotionControls() {
+      const available = motionAvailable && !switchingPrinter && !!document.getElementById('printerSelect').value;
+      motionControls.disabled = !available || motionPending;
+      const message = motionMessage || (available ? '' : 'Movement requires a connected, idle printer.');
+      const status = document.getElementById('motionStatus');
+      if (status.textContent !== message) status.textContent = message;
+    }
+
+    motionControls.addEventListener('click', async event => {
+      const button = event.target.closest('button[data-axis]');
+      if (!button || motionControls.disabled) return;
+
+      const printerId = document.getElementById('printerSelect').value;
+      const { axis, direction } = button.dataset;
+      const distanceMm = direction ? Number(direction) * Number(document.getElementById('motionStep').value) : null;
+      motionPending = true;
+      motionMessage = distanceMm == null ? 'Homing…' : 'Moving…';
+      renderMotionControls();
+      try {
+        const response = await fetch('/api/print/move', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ printerId, axis, distanceMm }),
+        });
+        const result = await response.json().catch(() => null);
+        motionMessage = response.ok && result?.ok
+          ? (distanceMm == null ? 'Homing complete.' : 'Move complete.')
+          : result?.error || 'No movement confirmation. Check the printer before trying again.';
+      } catch {
+        motionMessage = 'Connection lost. Check the printer before trying again.';
+      } finally {
+        motionPending = false;
+        if (switchingPrinter || printerId !== document.getElementById('printerSelect').value) motionMessage = '';
+        renderMotionControls();
+      }
+    });
+
     async function poll() {
       try {
         const res = await fetch('/api/status', { cache: 'no-store' });
         const s = await res.json();
+        motionAvailable = s.canMove === true;
+        renderMotionControls();
 
         const dot = document.getElementById('connDot');
         const connText = document.getElementById('connText');
@@ -799,6 +881,8 @@
         lastConnectionStatus = s.connectionStatus;
       } catch (err) {
         document.getElementById('connText').textContent = 'Page cannot reach backend';
+        motionAvailable = false;
+        renderMotionControls();
         renderAceUnits([]);
       }
     }
@@ -1280,6 +1364,7 @@
       select.innerHTML = printers.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
       const activePrinter = printers.find(p => p.active);
       if (activePrinter) select.value = activePrinter.id;
+      renderMotionControls();
     }
 
     function renderPrinterList(printers) {
@@ -1383,14 +1468,21 @@
     }
 
     async function switchPrinter(id) {
+      switchingPrinter = true;
+      motionAvailable = false;
+      motionMessage = '';
+      renderMotionControls();
       try {
         const response = await fetch(`/api/printers/${id}/activate`, { method: 'POST' });
         if (response.ok) renderAceUnits([]);
         await loadPrinters();
-        poll();
         loadFiles();
       } catch (err) {
         // poll()'s own error handling will surface a "cannot reach backend" state if this failed badly.
+      } finally {
+        switchingPrinter = false;
+        motionAvailable = false;
+        poll();
       }
     }
 
