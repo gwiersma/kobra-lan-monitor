@@ -111,13 +111,14 @@ internal static class PrinterEndpoints
             return Results.Ok(new { ok = true, rotationDeg = req.RotationDeg });
         });
 
-        app.MapDelete("/api/printers/{id}", (string id, PrinterState state, MqttMonitorService mqtt) =>
+        app.MapDelete("/api/printers/{id}", (string id, PrinterState state, MqttMonitorService mqtt, PrintStatisticsService statistics) =>
         {
             if (appSettings.Printers.Count <= 1)
                 return Results.BadRequest(new { error = "Can't remove your only printer -- add another first." });
 
             var removed = appSettings.Printers.RemoveAll(p => p.Id == id) > 0;
             if (!removed) return Results.NotFound(new { error = "No such printer." });
+            statistics.Forget(id);
 
             if (appSettings.ActivePrinterId == id)
             {

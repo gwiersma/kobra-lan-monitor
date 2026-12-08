@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maintenance - Kobra LAN Monitor</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<script>
+  // Same theme key and before-first-paint trick as the other tabs.
+  (function () {
+    try {
+      var stored = localStorage.getItem('theme');
+      if (stored === 'light' || stored === 'dark') document.documentElement.setAttribute('data-theme', stored);
+    } catch (e) {}
+  })();
+</script>
+<link rel="stylesheet" href="/queue.css">
+<style>
+  .card h2 { font-size: 1rem; margin: 0 0 10px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+  .tile { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--bg); }
+  .tile .label { color: var(--muted); font-size: 0.8rem; }
+  .tile .value { font-size: 1.3rem; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .tile .hint { color: var(--muted); font-size: 0.75rem; margin-top: 2px; }
+  .note { color: var(--muted); font-size: 0.85rem; margin: 10px 0 0; }
+  .note:empty { display: none; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+  .row button { flex: 0 1 auto; }
+  .status { font-size: 0.85rem; color: var(--muted); }
+  .spools { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .spool { display: flex; align-items: center; gap: 10px; border: 1px solid var(--border); border-radius: 10px; padding: 10px; background: var(--bg); }
+  .spool .dot { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border); flex: none; }
+  .spool .meter { height: 6px; border-radius: 3px; background: var(--border); margin-top: 4px; overflow: hidden; }
+  .spool .meter span { display: block; height: 100%; background: var(--accent); }
+  .spool .meta { flex: 1; min-width: 0; font-size: 0.85rem; }
+  .form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+  .form label { display: grid; gap: 4px; font-size: 0.85rem; color: var(--muted); }
+  .form input, .form textarea {
+    color: var(--text); background: var(--bg); border: 1px solid var(--border);
+    border-radius: 6px; padding: 8px; width: 100%; font-size: 1rem;
+  }
+  .form textarea { min-height: 110px; font-family: ui-monospace, Consolas, monospace; }
+  .form .wide { grid-column: 1 / -1; }
+  details summary { cursor: pointer; font-weight: 600; }
+  details[open] summary { margin-bottom: 10px; }
+</style>
+</head>
+<body>
+<nav class="tab-bar">
+  <button class="theme-toggle" id="themeToggle" onclick="cycleTheme()" title="Theme"></button>
+  <div class="tab-links">
+    <a href="/">Home</a>
+    <a href="/queue.html">Queue</a>
+    <a href="/maintenance.html" class="active">Maintenance</a>
+    <a href="/advanced.html">Advanced</a>
+  </div>
+  <div style="width:40px"></div>
+</nav>
+
+<main>
+  <h1>Maintenance</h1>
+  <p class="sub" id="printerLine">Loading…</p>
+
+  <div class="card">
+    <h2>Print statistics</h2>
+    <div class="tiles">
+      <div class="tile"><div class="label">Prints</div><div class="value" id="prints">–</div><div class="hint" id="printsHint"></div></div>
+      <div class="tile"><div class="label">Print time</div><div class="value" id="printTime">–</div></div>
+      <div class="tile"><div class="label">Filament used</div><div class="value" id="filament">–</div><div class="hint" id="filamentHint"></div></div>
+      <div class="tile"><div class="label">Filament cost</div><div class="value" id="cost">–</div><div class="hint" id="costHint"></div></div>
+    </div>
+    <p class="note" id="statsNote"></p>
+  </div>
+
+  <div class="card">
+    <h2>Nozzle</h2>
+    <div class="tiles">
+      <div class="tile"><div class="label">Filament through this nozzle</div><div class="value" id="nozzle">–</div></div>
+      <div class="tile"><div class="label">Abrasive (CF/GF)</div><div class="value" id="abrasive">–</div><div class="hint" id="abrasiveHint"></div></div>
+      <div class="tile"><div class="label">Replaced</div><div class="value" id="replaced">–</div></div>
+    </div>
+    <div class="row">
+      <button class="secondary" id="nozzleBtn" onclick="nozzleReplaced()">Nozzle replaced</button>
+      <span class="status" id="nozzleStatus"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>ACE spools</h2>
+    <div class="spools" id="spools"><span class="status">Loading…</span></div>
+    <p class="note">The percentage is what the printer reports for spools with an Anycubic RFID tag. Other spools show no amount.</p>
+  </div>
+
+  <div class="card">
+    <h2>Filament prices</h2>
+    <div class="form">
+      <label>Currency <input id="currency" maxlength="3" placeholder="EUR"></label>
+      <label>Price per kg (other types) <input id="defaultPrice" type="number" min="0" step="0.01" placeholder="none"></label>
+      <label class="wide">Per material, one per line: type and price per kg
+        <textarea id="typePrices" placeholder="PLA 20&#10;PETG 22.50&#10;PLA-CF 45"></textarea></label>
+    </div>
+    <div class="row">
+      <button class="primary" onclick="savePrices()">Save prices</button>
+      <span class="status" id="priceStatus"></span>
+    </div>
+    <p class="note">New prices apply to prints that end from now on. Earlier costs stay as they were.</p>
+  </div>
+
+  <div class="card">
+    <details>
+      <summary>Starting values</summary>
+      <p class="sub">Carry over totals from before, for example the last Anycubic cloud values. Empty fields stay as they are.</p>
+      <div class="form">
+        <label>Prints <input id="setPrints" type="number" min="0" step="1"></label>
+        <label>Failed prints <input id="setFailed" type="number" min="0" step="1"></label>
+        <label>Print time (h) <input id="setHours" type="number" min="0" step="0.1"></label>
+        <label>Filament used (g) <input id="setGrams" type="number" min="0" step="1"></label>
+        <label>Filament cost <input id="setCost" type="number" min="0" step="0.01"></label>
+        <label>Through nozzle (g) <input id="setNozzle" type="number" min="0" step="1"></label>
+        <label>Abrasive through nozzle (g) <input id="setAbrasive" type="number" min="0" step="1"></label>
+      </div>
+      <div class="row">
+        <button class="primary" onclick="saveTotals()">Save starting values</button>
+        <span class="status" id="totalsStatus"></span>
+      </div>
+    </details>
+  </div>
+</main>
+
+<script>
+const THEME_ICONS = { auto: '\u{1F5A5}️', light: '☀️', dark: '\u{1F319}' };
+function currentTheme() {
+  try { const s = localStorage.getItem('theme'); return (s === 'light' || s === 'dark') ? s : 'auto'; }
+  catch (e) { return 'auto'; }
+}
+function renderThemeToggle() { document.getElementById('themeToggle').textContent = THEME_ICONS[currentTheme()]; }
+function cycleTheme() {
+  const next = { auto: 'light', light: 'dark', dark: 'auto' }[currentTheme()];
+  try { next === 'auto' ? localStorage.removeItem('theme') : localStorage.setItem('theme', next); } catch (e) {}
+  if (next === 'auto') document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.setAttribute('data-theme', next);
+  renderThemeToggle();
+}
+renderThemeToggle();
+
+const $ = id => document.getElementById(id);
+const number = (value, digits = 0) => Number(value).toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits });
+function weight(grams) { return grams >= 1000 ? `${number(grams / 1000, 2)} kg` : `${number(grams)} g`; }
+function money(amount, currency) {
+  try { return amount.toLocaleString(undefined, { style: 'currency', currency }); }
+  catch (e) { return `${number(amount, 2)} ${currency}`; }
+}
+function hours(seconds) {
+  const h = Math.floor(seconds / 3600), m = Math.round((seconds % 3600) / 60);
+  return h > 0 ? `${number(h)} h ${m} min` : `${m} min`;
+}
+
+let prices = null;
+
+async function loadStats() {
+  const res = await fetch('/api/statistics', { cache: 'no-store' }).catch(() => null);
+  if (!res?.ok) { $('statsNote').textContent = 'Could not load the statistics.'; return; }
+  const s = await res.json();
+  $('prints').textContent = number(s.prints);
+  $('printsHint').textContent = s.printsFailed ? `${number(s.printsFailed)} failed or cancelled` : '';
+  $('printTime').textContent = hours(s.printSeconds);
+  $('filament').textContent = weight(s.filamentGrams);
+  $('filamentHint').textContent = s.printsWithoutFilamentData
+    ? `${number(s.printsWithoutFilamentData)} print(s) without filament data` : '';
+  $('cost').textContent = money(s.filamentCost, s.currency);
+  $('costHint').textContent = prices && prices.defaultPerKg == null && Object.keys(prices.perKg || {}).length === 0
+    ? 'Set prices below' : '';
+  $('nozzle').textContent = weight(s.nozzleGrams);
+  $('abrasive').textContent = weight(s.nozzleAbrasiveGrams);
+  $('abrasiveHint').textContent = s.nozzleGrams > 0 ? `${number(100 * s.nozzleAbrasiveGrams / s.nozzleGrams)}% of it` : '';
+  $('replaced').textContent = s.nozzleReplacedAt ? new Date(s.nozzleReplacedAt).toLocaleDateString() : 'Not recorded';
+  $('statsNote').textContent = (s.printInProgress ? 'A print is running; it counts when it ends. ' : '')
+    + 'Counts every print the monitor sees end, also ones started from the printer screen. Filament amounts come from queue jobs; a failed or cancelled print counts its share up to where it stopped.';
+}
+
+async function loadPrinter() {
+  const list = await fetch('/api/printers', { cache: 'no-store' }).then(r => r.ok ? r.json() : []).catch(() => []);
+  const active = list.find(p => p.active);
+  $('printerLine').textContent = active ? `${active.name} · statistics, nozzle and spools` : 'No printer set up yet.';
+}
+
+async function loadSpools() {
+  const status = await fetch('/api/status', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+  const boxes = status?.aceBoxes ?? [];
+  const container = $('spools');
+  if (boxes.length === 0) { container.innerHTML = '<span class="status">No ACE connected.</span>'; return; }
+  container.replaceChildren(...boxes.flatMap(box => (box.slots ?? []).map(slot => {
+    const element = document.createElement('div');
+    element.className = 'spool';
+    element.innerHTML = '<div class="dot"></div><div class="meta"><div class="name"></div><div class="amount status"></div><div class="meter" hidden><span></span></div></div>';
+    element.querySelector('.dot').style.background = slot.colorHex;
+    element.querySelector('.name').textContent = `${boxes.length > 1 ? `ACE ${box.id + 1} · ` : ''}Slot ${slot.index + 1} · ${slot.type || 'empty'}`;
+    if (slot.remainingPercent != null) {
+      element.querySelector('.amount').textContent = `${slot.remainingPercent}% left`;
+      element.querySelector('.meter').hidden = false;
+      element.querySelector('.meter span').style.width = `${slot.remainingPercent}%`;
+    } else element.querySelector('.amount').textContent = slot.type ? 'Amount unknown' : '';
+    return element;
+  })));
+}
+
+async function loadPrices() {
+  const res = await fetch('/api/settings/filament-prices', { cache: 'no-store' }).catch(() => null);
+  if (!res?.ok) return;
+  prices = await res.json();
+  $('currency').value = prices.currency;
+  $('defaultPrice').value = prices.defaultPerKg ?? '';
+  $('typePrices').value = Object.entries(prices.perKg || {}).map(([type, price]) => `${type} ${price}`).join('\n');
+}
+
+async function savePrices() {
+  const perKg = {};
+  for (const line of $('typePrices').value.split('\n')) {
+    const match = line.trim().match(/^(.+?)[\s=:]+([0-9]+(?:[.,][0-9]+)?)$/);
+    if (match) perKg[match[1].trim()] = parseFloat(match[2].replace(',', '.'));
+    else if (line.trim()) { $('priceStatus').textContent = `Not understood: "${line.trim()}"`; return; }
+  }
+  const defaultValue = $('defaultPrice').value.trim();
+  const body = { currency: $('currency').value.trim() || 'EUR', defaultPerKg: defaultValue === '' ? null : parseFloat(defaultValue), perKg };
+  const res = await fetch('/api/settings/filament-prices', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const out = await res.json().catch(() => ({}));
+  $('priceStatus').textContent = res.ok ? 'Saved.' : (out.error || 'Could not save.');
+  if (res.ok) { await loadPrices(); loadStats(); }
+}
+
+let nozzleArmed = null;
+async function nozzleReplaced() {
+  // Two clicks instead of a confirm dialog: the first arms the button for a few seconds.
+  if (!nozzleArmed) {
+    $('nozzleBtn').textContent = 'Click again to reset the nozzle counters';
+    nozzleArmed = setTimeout(() => { nozzleArmed = null; $('nozzleBtn').textContent = 'Nozzle replaced'; }, 5000);
+    return;
+  }
+  clearTimeout(nozzleArmed);
+  nozzleArmed = null;
+  $('nozzleBtn').textContent = 'Nozzle replaced';
+  const res = await fetch('/api/statistics/nozzle-replaced', { method: 'POST' });
+  $('nozzleStatus').textContent = res.ok ? 'Nozzle counters reset.' : 'Could not reset.';
+  loadStats();
+}
+
+async function saveTotals() {
+  const read = id => { const v = $(id).value.trim(); return v === '' ? null : parseFloat(v); };
+  const body = {
+    prints: read('setPrints'), printsFailed: read('setFailed'), printHours: read('setHours'), filamentGrams: read('setGrams'),
+    filamentCost: read('setCost'), nozzleGrams: read('setNozzle'), nozzleAbrasiveGrams: read('setAbrasive'),
+  };
+  if (Object.values(body).every(v => v == null)) { $('totalsStatus').textContent = 'Fill in at least one value.'; return; }
+  const res = await fetch('/api/statistics', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const out = await res.json().catch(() => ({}));
+  $('totalsStatus').textContent = res.ok ? 'Saved.' : (out.error || 'Could not save.');
+  if (res.ok) {
+    for (const id of ['setPrints', 'setFailed', 'setHours', 'setGrams', 'setCost', 'setNozzle', 'setAbrasive']) $(id).value = '';
+    loadStats();
+  }
+}
+
+loadPrinter();
+loadPrices().then(loadStats);
+loadSpools();
+setInterval(loadStats, 10000);
+setInterval(loadSpools, 10000);
+</script>
+<script src="/auth.js"></script>
+</body>
+</html>

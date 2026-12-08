@@ -72,6 +72,9 @@ public class AppSettings
     // "generic". The printer can't tell, so this decides between "Anycubic PETG" and "Generic PETG".
     public string OrcaFilamentBrand { get; set; } = Moonraker.Anycubic;
 
+    // Filament prices for the cost total in the print statistics (#115).
+    public FilamentPrices FilamentPrices { get; set; } = new();
+
     // SHA-256 of the API token for /api/v1 (home automation). Null = API disabled.
     public string? ApiTokenHash { get; set; }
 
