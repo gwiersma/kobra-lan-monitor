@@ -71,6 +71,35 @@ public class FakePrinterTests
     }
 
     [Fact]
+    public async Task Axis_movement_requires_idle_and_waits_for_the_matching_completion()
+    {
+        await using var run = await Run.StartAsync(Ace);
+        run.Printer.State = "paused";
+        while (run.State.State != "paused") await Task.Delay(50, run.Timeout);
+        Assert.False(run.State.Snapshot().CanMove);
+        Assert.Null(await run.Mqtt.SendAxisMoveAsync(run.Profile.Id, 3, 0, 5));
+
+        run.Printer.State = "free";
+        while (!run.State.Snapshot().CanMove) await Task.Delay(50, run.Timeout);
+        Assert.Null(await run.Mqtt.SendAxisMoveAsync("another-printer", 3, 0, 5));
+        Assert.DoesNotContain(run.Printer.Commands, command => command.Topic.EndsWith("/axis"));
+
+        var move = run.Mqtt.SendAxisMoveAsync(run.Profile.Id, 3, 0, 5);
+        var command = await run.Printer.WaitForCommandAsync("/axis", null, run.Timeout);
+        Assert.Equal("move", command.GetProperty("action").GetString());
+        Assert.Equal("""{"axis":3,"move_type":0,"distance":5}""", command.GetProperty("data").GetRawText());
+        var msgid = command.GetProperty("msgid").GetString();
+        await run.Printer.ReportAsync("axis", new { type = "axis", action = "move", state = "moving", msgid });
+        while (run.State.Snapshot().Raw.GetValueOrDefault("axis").ValueKind == JsonValueKind.Undefined)
+            await Task.Delay(50, run.Timeout);
+        Assert.False(move.IsCompleted);
+
+        await run.Printer.ReportAsync("axis", new { type = "axis", action = "move", state = "done", msgid });
+        var reply = await move.WaitAsync(run.Timeout);
+        Assert.Equal("done", reply?.GetProperty("state").GetString());
+    }
+
+    [Fact]
     public async Task Single_colour_job_starts_without_a_mapping()
     {
         await using var run = await Run.StartAsync(Ace);

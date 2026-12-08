@@ -55,6 +55,22 @@ public class PrinterState
     public Dictionary<string, JsonElement> Raw => RawByTopic;
 
     private readonly Lock _lock = new();
+    private DateTimeOffset? _idleForMotionAt;
+
+    internal bool CanMove
+    {
+        get
+        {
+            lock (_lock)
+                return ConnectionStatus == "connected" &&
+                    DateTimeOffset.UtcNow - _idleForMotionAt < TimeSpan.FromSeconds(30);
+        }
+    }
+
+    internal void InvalidateMotionStatus()
+    {
+        lock (_lock) _idleForMotionAt = null;
+    }
 
     /// <summary>
     /// Clears everything back to defaults when switching to a different saved printer -- without
@@ -66,6 +82,7 @@ public class PrinterState
         lock (_lock)
         {
             ConnectionStatus = "connecting";
+            _idleForMotionAt = null;
             Error = null;
             State = null;
             Progress = null;
@@ -123,7 +140,18 @@ public class PrinterState
                     if (data.TryGetProperty("version", out var pv) && pv.ValueKind == JsonValueKind.String)
                         PrinterVersion = pv.GetString();
 
-                    if (data.TryGetProperty("project", out var project) && project.ValueKind == JsonValueKind.Object)
+                    var printerStatus = ReadString(data, "state");
+                    if (data.TryGetProperty("project", out var project))
+                    {
+                        var idleProject = project.ValueKind == JsonValueKind.Null ||
+                            (project.ValueKind == JsonValueKind.Object && PrinterStates.IsIdle(ReadString(project, "state")));
+                        _idleForMotionAt = idleProject && (printerStatus == null || PrinterStates.IsIdle(printerStatus))
+                            ? LastUpdated : null;
+                    }
+                    else if (printerStatus != null)
+                        _idleForMotionAt = PrinterStates.PlainIdle.Contains(printerStatus) ? LastUpdated : null;
+
+                    if (project.ValueKind == JsonValueKind.Object)
                     {
                         if (project.TryGetProperty("state", out var s) && s.ValueKind == JsonValueKind.String)
                             State = s.GetString();
@@ -295,7 +323,8 @@ public class PrinterState
                 primaryAce?.DryingOn, primaryAce?.DryingTargetTemp, primaryAce?.DryingDurationMinutes,
                 PrinterVersion, primaryAce?.Version,
                 LatestOtaData, LatestOtaAt,
-                LastUpdated, RawByTopic.ToDictionary(kv => kv.Key, kv => kv.Value), _aceBoxes);
+                LastUpdated, RawByTopic.ToDictionary(kv => kv.Key, kv => kv.Value), _aceBoxes)
+                { CanMove = CanMove };
         }
     }
 }
@@ -331,7 +360,10 @@ public record PrinterStateSnapshot(
     DateTimeOffset? LatestOtaAt,
     DateTimeOffset? LastUpdated,
     Dictionary<string, JsonElement> Raw,
-    IReadOnlyList<AceBox> AceBoxes);
+    IReadOnlyList<AceBox> AceBoxes)
+{
+    public bool CanMove { get; init; }
+}
 
 // Status 5 means loaded and ready (community captures: Rinkhals, Kobralink, kobracontrol).
 /// <param name="RemainingPercent">Filament left on the spool, 0–100, when the ACE reports it (#58): from

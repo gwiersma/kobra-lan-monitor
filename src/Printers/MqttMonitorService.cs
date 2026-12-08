@@ -17,6 +17,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
     // print-control commands (e.g. the emergency stop button) through the same connection.
     private volatile IMqttClient? _currentClient;
     private volatile string? _queryTopicBase;
+    private volatile string? _connectedPrinterId;
     private volatile string? _printCommandTopic;
     private volatile string? _fileCommandTopic;
     private volatile string? _webFileCommandTopic;
@@ -359,11 +360,24 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
     /// with per-feature confidence (wire-confirmed/live-verified/guess) tracked in the UI itself
     /// rather than here. Reusable for any other real type/action pair found later.
     /// </summary>
-    public async Task<JsonElement?> SendGenericQueryAsync(string type, string action, object? data, CancellationToken ct)
+    public Task<JsonElement?> SendGenericQueryAsync(string type, string action, object? data, CancellationToken ct)
+        => SendRequestAsync(type, action, data, ct);
+
+    internal Task<JsonElement?> SendAxisMoveAsync(string printerId, int axis, int moveType, int distance)
+        => SendRequestAsync("axis", "move", new { axis, move_type = moveType, distance },
+            CancellationToken.None, printerId);
+
+    private async Task<JsonElement?> SendRequestAsync(string type, string action, object? data,
+        CancellationToken ct, string? motionPrinterId = null)
     {
         var client = _currentClient;
         var topicBase = _queryTopicBase;
-        if (client is not { IsConnected: true } || topicBase == null) return null;
+        var connectedPrinterId = _connectedPrinterId;
+        if (client is not { IsConnected: true } || topicBase == null || client != _currentClient) return null;
+        if (motionPrinterId != null && (motionPrinterId != connectedPrinterId ||
+            motionPrinterId != appSettings.ActivePrinterId ||
+            _switchRequested?.IsCancellationRequested != false || !state.CanMove))
+            return null;
 
         var msgid = Guid.NewGuid().ToString();
         var payload = new { type, action, timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), msgid, data };
@@ -371,7 +385,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
         _pendingFileRequests[msgid] = tcs;
         // Only registered as the type-fallback if nothing else is already waiting on this type --
         // deliberately not a queue, so a flood of the same query type can't pile up stale waiters.
-        _pendingByType.TryAdd(type, tcs);
+        if (motionPrinterId == null) _pendingByType.TryAdd(type, tcs);
 
         try
         {
@@ -382,7 +396,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
             await client.PublishAsync(message, ct);
 
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeoutCts.CancelAfter(TimeSpan.FromSeconds(10));
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(motionPrinterId == null ? 10 : 60));
             try
             {
                 return await tcs.Task.WaitAsync(timeoutCts.Token);
@@ -442,8 +456,8 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            var activeHost = appSettings.ActivePrinter?.Host;
-            if (string.IsNullOrEmpty(activeHost))
+            var activePrinter = appSettings.ActivePrinter;
+            if (activePrinter == null || string.IsNullOrEmpty(activePrinter.Host))
             {
                 try
                 {
@@ -463,7 +477,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
 
             try
             {
-                await RunOnceAsync(activeHost, linkedCts.Token);
+                await RunOnceAsync(activePrinter.Id, activePrinter.Host, linkedCts.Token);
             }
             catch (OperationCanceledException)
             {
@@ -511,10 +525,11 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
         }
     }
 
-    private async Task RunOnceAsync(string printerHost, CancellationToken ct)
+    private async Task RunOnceAsync(string printerId, string printerHost, CancellationToken ct)
     {
         logger.LogInformation("Discovering LAN credentials for {Host}", printerHost);
         state.ConnectionStatus = "connecting";
+        state.InvalidateMotionStatus();
         var creds = await LanCredentialDiscovery.DiscoverAsync(printerHost, ct);
         ct.ThrowIfCancellationRequested();
         state.SlicerPrinterModel = new(printerHost, creds.ModelId, creds.ModelName);
@@ -547,12 +562,20 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
                 if (string.IsNullOrEmpty(payloadText)) return Task.CompletedTask;
 
                 using var doc = JsonDocument.Parse(payloadText);
+                var report = doc.RootElement;
+                var axisMove = report.TryGetProperty("type", out var kind) && kind.ValueKind == JsonValueKind.String
+                    && kind.ValueEquals("axis") && report.TryGetProperty("action", out var action)
+                    && action.ValueKind == JsonValueKind.String && action.ValueEquals("move");
+                var moveFinished = axisMove && report.TryGetProperty("state", out var result)
+                    && result.ValueKind == JsonValueKind.String
+                    && (result.ValueEquals("done") || result.ValueEquals("success") || result.ValueEquals("failed"));
 
                 // Some messages on this msgid are bare acks like {"msgid":"..."} with no "type" -- those
                 // aren't the real response, so don't consume the pending request for them; wait for the
                 // one that actually carries a "type" field.
                 var consumedByMsgid = false;
-                if (doc.RootElement.TryGetProperty("msgid", out var msgidEl) && msgidEl.ValueKind == JsonValueKind.String
+                if ((!axisMove || moveFinished) &&
+                    doc.RootElement.TryGetProperty("msgid", out var msgidEl) && msgidEl.ValueKind == JsonValueKind.String
                     && msgidEl.GetString() is { } msgid && doc.RootElement.TryGetProperty("type", out _)
                     && _pendingFileRequests.TryRemove(msgid, out var pending))
                 {
@@ -566,7 +589,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
 
                 // Fallback for types (confirmed for "axis" 14/09/2026) whose reply never carries the
                 // requester's own msgid -- see _pendingByType's own comment for the full story.
-                if (!consumedByMsgid && _pendingByType.TryRemove(reportType, out var typePending))
+                if (!axisMove && !consumedByMsgid && _pendingByType.TryRemove(reportType, out var typePending))
                 {
                     typePending.TrySetResult(doc.RootElement.Clone());
                 }
@@ -575,7 +598,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
                 // The raw payload, for when a report is parsed wrong (#83): enable with
                 // Logging__LogLevel__KobraLanMonitor.MqttMonitorService=Debug.
                 logger.LogDebug("MQTT payload {Type}: {Payload}", reportType, payloadText);
-                state.ApplyMessage(reportType, doc.RootElement);
+                if (!ct.IsCancellationRequested) state.ApplyMessage(reportType, doc.RootElement);
             }
             catch (Exception ex)
             {
@@ -614,7 +637,6 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
             logger.LogInformation("Subscribed to {Topic}: {Result}", item.TopicFilter.Topic, item.ResultCode);
         }
 
-        _currentClient = client;
         _queryTopicBase = queryTopicBase;
         _printCommandTopic = $"{queryTopicBase}/print";
         _fileCommandTopic = $"{slicerTopicBase}/file";
@@ -622,6 +644,8 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
         _lightCommandTopic = $"{queryTopicBase}/light";
         _multiColorBoxCommandTopic = $"{queryTopicBase}/multiColorBox";
         _videoCommandTopic = $"{queryTopicBase}/video";
+        _connectedPrinterId = printerId;
+        _currentClient = client;
         _lastMessageTicks = Environment.TickCount;
 
         while (!ct.IsCancellationRequested && client.IsConnected)

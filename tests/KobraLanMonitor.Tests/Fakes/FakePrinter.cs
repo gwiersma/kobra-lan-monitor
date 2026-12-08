@@ -114,6 +114,11 @@ public sealed class FakePrinter : IAsyncDisposable
             _ => null,
         };
         if (report == null) return;
+        await ReportAsync(type, report);
+    }
+
+    public async Task ReportAsync(string type, object report)
+    {
         var message = new MqttApplicationMessageBuilder()
             .WithTopic($"anycubic/anycubicCloud/v1/printer/public/{ModelId}/{DeviceId}/{type}/report")
             .WithPayload(JsonSerializer.Serialize(report))
