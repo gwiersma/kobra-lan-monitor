@@ -156,7 +156,7 @@ public static class HaDiscovery
     public const int AceSlots = 4;
 
     /// <summary>Drying settings when no loaded material has a preset: the same as the web UI's defaults.</summary>
-    public const int DefaultDryingTemp = 50, DefaultDryingMinutes = 480;
+    public const int DefaultDryingTemp = DryingPresets.DefaultTemp, DefaultDryingMinutes = DryingPresets.DefaultMinutes;
 
     /// <summary>Keys of entities whose state only means something while the printer is connected.</summary>
     private static readonly HashSet<string> NeedsPrinter = ["state", "progress", "layer", "total_layers", "remaining", "elapsed", "file",
@@ -261,10 +261,7 @@ public static class HaDiscovery
             .FirstOrDefault();
 
     /// <summary>Temperature and time for drying this unit: its suggested preset, or the defaults.</summary>
-    public static (int TargetTemp, int Minutes) DryingSettings(AceBox box) =>
-        DryingPresets.All.FirstOrDefault(p => p.Id == box.SuggestedDryingPreset) is { } preset
-            ? (preset.TemperatureFor(box.MaxDryingTemp), preset.Hours * 60)
-            : (DefaultDryingTemp, DefaultDryingMinutes);
+    public static (int TargetTemp, int Minutes) DryingSettings(AceBox box) => DryingPresets.Settings(box);
 
     private static string Slug(string name)
     {

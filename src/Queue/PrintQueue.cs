@@ -42,6 +42,10 @@ public class QueueJob
     /// <summary>Print-start options for this job (#57); unset ones come from the printer's defaults.</summary>
     public PrintStartOptions? StartOptions { get; set; }
 
+    /// <summary>ACE units that still need to start drying when this copy reaches printing.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int[]? PendingDryingBoxes { get; set; }
+
     [JsonIgnore]
     public bool IsPending => Status is QueueJobStatus.Queued or QueueJobStatus.Held;
 
@@ -285,6 +289,7 @@ public class PrintQueue
     public void MarkFailed(QueueJob job, string error, DateTimeOffset now)
     {
         job.Status = QueueJobStatus.Failed;
+        job.PendingDryingBoxes = null;
         job.Error = error;
         job.FinishedAt = now;
         // Something went wrong: stop here until the user has looked at it.
@@ -293,6 +298,7 @@ public class PrintQueue
 
     private void MarkCopyCompleted(QueueJob job, DateTimeOffset now)
     {
+        job.PendingDryingBoxes = null;
         job.CopiesDone++;
         if (job.CopiesDone < job.Copies)
         {

@@ -8,6 +8,7 @@ namespace KobraLanMonitor;
 public static class DryingPresets
 {
     public const int MinTemp = 35, AceProMaxTemp = 55, Ace2ProMaxTemp = 65;
+    public const int DefaultTemp = 50, DefaultMinutes = 480;
 
     public sealed record Preset(string Id, string Name, int TargetTemp, int Hours, string[] Aliases, int? Ace2TargetTemp = null)
     {
@@ -47,4 +48,9 @@ public static class DryingPresets
         types.Select(Match).OfType<Preset>()
             .OrderBy(p => p.TemperatureFor(maxTemp)).ThenByDescending(p => p.Hours)
             .FirstOrDefault();
+
+    public static (int TargetTemp, int Minutes) Settings(AceBox box) =>
+        Suggest(box.Slots?.Select(s => (string?)s.Type) ?? [], box.MaxDryingTemp) is { } preset
+            ? (preset.TemperatureFor(box.MaxDryingTemp), preset.Hours * 60)
+            : (DefaultTemp, DefaultMinutes);
 }

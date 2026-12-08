@@ -1,13 +1,13 @@
 // What the printer does before a queued print starts (#57): auto-leveling, resonance compensation,
-// flow calibration and drying in the ACE. Each is "printer default", on or off per job; the printer's
+// flow calibration and drying in the ACE. Unset choices follow the printer's
 // defaults are saved from the same dialog. Nothing is sent for options that are never set.
 window.startOptions = (() => {
   const OPTIONS = [
     ['autoLeveling', 'Auto-leveling', 'leveling'],
     ['vibrationCompensation', 'Resonance compensation', 'resonance comp.'],
     ['flowCalibration', 'Flow calibration', 'flow cal.'],
-    ['dryFirst', 'Dry filament in the ACE first', 'dry first'],
   ];
+  const DRYING = { off: 'Off', before: 'Before printing', during: 'During printing' };
   const field = id => document.getElementById(id);
   const dialog = field('startOptions');
   let jobId = null;
@@ -19,8 +19,30 @@ window.startOptions = (() => {
   // Short text for the queue list and the slice preview: what is switched on or off, or ''.
   function describe(job, printerDefaults) {
     const values = merged(job, printerDefaults);
-    return OPTIONS.filter(([key]) => values[key] != null)
-      .map(([key, , short]) => (values[key] ? short : `no ${short}`)).join(', ');
+    const choices = OPTIONS.filter(([key]) => values[key] != null)
+      .map(([key, , short]) => values[key] ? short : `no ${short}`);
+    const drying = dryingChoice(job?.startOptions) || dryingChoice(printerDefaults);
+    if (drying) choices.push({ off: 'no drying', before: 'dry first', during: 'dry while printing' }[drying]);
+    return choices.join(', ');
+  }
+
+  function dryingChoice(options) {
+    if (options?.dryDuring === true) return 'during';
+    if (options?.dryFirst === true) return 'before';
+    return options?.dryFirst === false || options?.dryDuring === false ? 'off' : '';
+  }
+
+  function dryingRow(options, fallback) {
+    const row = document.createElement('label');
+    row.className = 'start-option';
+    const text = document.createElement('span');
+    text.textContent = 'Filament drying';
+    const select = document.createElement('select');
+    select.dataset.key = 'drying';
+    select.append(new Option(fallback, ''), ...Object.entries(DRYING).map(([value, name]) => new Option(name, value)));
+    select.value = dryingChoice(options);
+    row.append(text, select);
+    return row;
   }
 
   const stateText = value => value == null ? 'not sent' : value ? 'on' : 'off';
@@ -38,7 +60,7 @@ window.startOptions = (() => {
       select.value = value == null ? '' : String(value);
       row.append(text, select);
       return row;
-    }));
+    }), dryingRow(job.startOptions, `Printer default (${DRYING[dryingChoice(defaults)] ?? 'not sent'})`));
     field('startDefaultsRows').replaceChildren(...OPTIONS.map(([key, label]) => {
       const row = document.createElement('label');
       row.className = 'start-option';
@@ -50,11 +72,20 @@ window.startOptions = (() => {
       select.value = defaults?.[key] == null ? '' : String(defaults[key]);
       row.append(text, select);
       return row;
-    }));
+    }), dryingRow(defaults, 'Not sent'));
   }
 
-  const read = container => Object.fromEntries([...field(container).querySelectorAll('select')]
-    .map(select => [select.dataset.key, select.value === '' ? null : select.value === 'true']));
+  function read(container) {
+    const rows = field(container);
+    const value = rows.querySelector('[data-key="drying"]').value;
+    const options = Object.fromEntries([...rows.querySelectorAll('select:not([data-key="drying"])')]
+      .map(select => [select.dataset.key, select.value === '' ? null : select.value === 'true']));
+    return {
+      ...options,
+      dryFirst: value === 'before' ? true : value === 'off' ? false : null,
+      dryDuring: value === 'during' ? true : null,
+    };
+  }
 
   function message(text, failed = false) {
     field('startOptionsMessage').textContent = text;

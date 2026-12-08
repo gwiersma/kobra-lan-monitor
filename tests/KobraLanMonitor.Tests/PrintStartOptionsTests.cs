@@ -46,4 +46,19 @@ public class PrintStartOptionsTests
         var copy = JsonSerializer.Deserialize<QueueJob>(JsonSerializer.Serialize(job))!;
         Assert.Equal(job.StartOptions, copy.StartOptions);
     }
+
+    [Fact]
+    public void Drying_choices_override_the_printer_default_as_a_group()
+    {
+        var defaults = new PrintStartOptions(DryFirst: true);
+        var during = new PrintStartOptions(DryDuring: true).Over(defaults);
+        Assert.True(during.DryDuring);
+        Assert.Null(during.DryFirst);
+        Assert.Equal(0, during.ToTaskSettings()!["dry_mode"]);
+
+        var before = new PrintStartOptions(DryFirst: true).Over(during);
+        Assert.Null(before.DryDuring);
+        Assert.Equal(2, before.ToTaskSettings()!["dry_mode"]);
+        Assert.Equal(0, new PrintStartOptions(DryFirst: false).Over(during).ToTaskSettings()!["dry_mode"]);
+    }
 }

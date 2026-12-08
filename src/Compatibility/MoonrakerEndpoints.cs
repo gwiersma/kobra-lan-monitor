@@ -132,7 +132,7 @@ internal static class MoonrakerEndpoints
             {
                 klippy_connected = true,
                 klippy_state = "ready",
-                components = new[] { "database", "file_manager", StartOptionsField },
+                components = new[] { "database", "file_manager", StartOptionsField, "kobra_dry_during" },
                 failed_components = Array.Empty<string>(),
                 warnings = Array.Empty<string>(),
                 moonraker_version = "v0.9.3-kobra-lan-monitor",

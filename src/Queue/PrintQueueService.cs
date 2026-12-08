@@ -486,13 +486,26 @@ public class PrintQueueService(
         }
 
         QueueJob? toStart;
+        QueueJob? toDry = null;
         lock (_lock)
         {
             toStart = Queue.Observe(printer.Id, obs, DateTimeOffset.UtcNow, out var changed);
+            if (obs.Connected && string.Equals(obs.State, "printing", StringComparison.OrdinalIgnoreCase))
+                toDry = Queue.Jobs.FirstOrDefault(job => job.PrinterId == printer.Id
+                    && job.Status == QueueJobStatus.Printing && job.PendingDryingBoxes != null);
             if (changed) _store.Save(Queue);
         }
 
         if (toStart != null) await StartJobAsync(toStart, ct);
+        else if (toDry?.PendingDryingBoxes is { } boxIds && appSettings.ActivePrinter?.Id == toDry.PrinterId)
+        {
+            await StartDryingDuringPrintAsync(toDry, boxIds, ct);
+            lock (_lock)
+            {
+                toDry.PendingDryingBoxes = null;
+                _store.Save(Queue);
+            }
+        }
     }
 
     private async Task StartJobAsync(QueueJob job, CancellationToken ct)
@@ -501,9 +514,13 @@ public class PrintQueueService(
         var path = _store.PathFor(job.Id);
         string? error = null;
         // Checked before uploading: the printer refuses a mapping to an empty or missing slot (#25).
-        var (amsSettings, mappingError) = AceMapping.ForPrintStart(job.Metadata, job.SlotMapping, printerState.AceBoxes);
+        var boxes = printerState.AceBoxes;
+        var mapping = job.SlotMapping ?? (AceMapping.IsMultiColour(job.Metadata) ? AceMapping.Suggest(job.Metadata, boxes) : null);
+        var (amsSettings, mappingError) = AceMapping.ForPrintStart(job.Metadata, mapping, boxes);
+        var defaults = appSettings.Printers.FirstOrDefault(p => p.Id == job.PrinterId)?.StartOptions;
+        var options = (job.StartOptions ?? new PrintStartOptions()).Over(defaults);
 
-        foreach (var warning in mappingError == null ? AceMapping.Warnings(job.Metadata, job.SlotMapping, printerState.AceBoxes) : [])
+        foreach (var warning in mappingError == null ? AceMapping.Warnings(job.Metadata, mapping, boxes) : [])
             logger.LogWarning("Queue: starting {FileName} anyway: {Warning}", job.FileName, warning);
 
         if (mappingError != null) error = mappingError;
@@ -518,19 +535,39 @@ public class PrintQueueService(
             await using var _ = stream;
             var upload = await PrinterFileUploader.UploadAsync(uploadUrl, job.FileName, stream, length, logger, ct);
             if (!upload.Ok) error = $"Upload failed: {upload.Error}";
-            else if (!await mqtt.SendPrintStartAsync(job.FileName, "/", ct, amsSettings,
-                         PrintStartOptions.ForPrintStart(job.StartOptions, appSettings.Printers.FirstOrDefault(p => p.Id == job.PrinterId)?.StartOptions)))
+            else if (!await mqtt.SendPrintStartAsync(job.FileName, "/", ct, amsSettings, options.ToTaskSettings()))
                 error = "No live connection to send the start command";
         }
 
         lock (_lock)
         {
-            if (error == null) Queue.MarkStartSent(job, DateTimeOffset.UtcNow);
+            if (error == null)
+            {
+                if (options.DryDuring == true)
+                    job.PendingDryingBoxes = mapping is { Count: > 0 }
+                        ? mapping.Select(slot => slot.Box).Distinct().ToArray()
+                        : boxes.Take(1).Select(box => box.Id).ToArray();
+                Queue.MarkStartSent(job, DateTimeOffset.UtcNow);
+            }
             else Queue.MarkFailed(job, error, DateTimeOffset.UtcNow);
             _store.Save(Queue);
         }
 
         if (error == null) logger.LogInformation("Queue: started {FileName}", job.FileName);
         else logger.LogWarning("Queue: could not start {FileName}: {Error}", job.FileName, error);
+    }
+
+    private async Task StartDryingDuringPrintAsync(QueueJob job, int[] boxIds, CancellationToken ct)
+    {
+        var boxes = printerState.AceBoxes.Where(box => boxIds.Contains(box.Id) && box.DryingOn.HasValue).ToArray();
+        if (boxes.Length == 0)
+            logger.LogWarning("Queue: no ACE dryer was detected for {FileName}", job.FileName);
+
+        foreach (var box in boxes.Where(box => box.DryingOn == false))
+        {
+            var (temp, minutes) = DryingPresets.Settings(box);
+            if (!await mqtt.SendDryingControlAsync(box.Id, true, temp, minutes, ct))
+                logger.LogWarning("Queue: could not start drying on ACE {BoxId} for {FileName}", box.Id, job.FileName);
+        }
     }
 }

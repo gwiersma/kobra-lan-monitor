@@ -15,17 +15,21 @@ public record PrintStartOptions(
     bool? AutoLeveling = null,
     bool? VibrationCompensation = null,
     bool? FlowCalibration = null,
-    bool? DryFirst = null)
+    bool? DryFirst = null,
+    bool? DryDuring = null)
 {
     [JsonIgnore]
     public bool IsEmpty => this == new PrintStartOptions();
 
     /// <summary>These options, with the unset ones taken from <paramref name="defaults"/>.</summary>
-    public PrintStartOptions Over(PrintStartOptions? defaults) => new(
-        AutoLeveling ?? defaults?.AutoLeveling,
-        VibrationCompensation ?? defaults?.VibrationCompensation,
-        FlowCalibration ?? defaults?.FlowCalibration,
-        DryFirst ?? defaults?.DryFirst);
+    public PrintStartOptions Over(PrintStartOptions? defaults)
+    {
+        // Drying is a single choice. An explicit job choice overrides either printer default.
+        var drying = DryFirst.HasValue || DryDuring.HasValue ? this : defaults;
+        return new(AutoLeveling ?? defaults?.AutoLeveling,
+            VibrationCompensation ?? defaults?.VibrationCompensation,
+            FlowCalibration ?? defaults?.FlowCalibration, drying?.DryFirst, drying?.DryDuring);
+    }
 
     /// <summary>The task_settings object, holding only the options that are set; null when none is.</summary>
     public Dictionary<string, int>? ToTaskSettings()
@@ -34,7 +38,8 @@ public record PrintStartOptions(
         if (AutoLeveling is { } leveling) settings["auto_leveling"] = leveling ? 1 : 0;
         if (VibrationCompensation is { } vibration) settings["vibration_compensation"] = vibration ? 1 : 0;
         if (FlowCalibration is { } flow) settings["flow_calibration"] = flow ? 1 : 0;
-        if (DryFirst is { } dry) settings["dry_mode"] = dry ? 2 : 0;
+        if (DryDuring == true) settings["dry_mode"] = 0; // the queue starts a dryer cycle once the print is running
+        else if (DryFirst.HasValue || DryDuring.HasValue) settings["dry_mode"] = DryFirst == true ? 2 : 0;
         return settings.Count == 0 ? null : settings;
     }
 

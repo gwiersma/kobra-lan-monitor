@@ -122,7 +122,7 @@ The check analyses a 640 × 480 greyscale image to retain detail from thin objec
 - **On hold:** jobs from a slicer's plain *Upload* or the built-in slicer wait on hold. **Release** puts them in line.
 - **Order:** move waiting jobs up or down with the arrows.
 - **Copies:** print a job several times with − / +. Every copy needs its own **Plate is clear**.
-- **Start options:** auto-leveling, resonance compensation, flow calibration and *dry filament in the ACE first*. Set defaults per printer, or per job; they're sent with the start command.
+- **Start options:** auto-leveling, resonance compensation, flow calibration, and ACE drying before or during printing. Set defaults per printer or override them per job. During-print drying starts once the printer reports that the job is printing, using the ACE's material preset.
 - **Pause:** **Pause queue** stops new jobs from starting; a running print continues. **Clear queue** removes every waiting and held job of the active printer after a confirmation.
 - **When something goes wrong:** if a print fails or is cancelled, or the upload or start fails, the job is marked failed and **the queue pauses**. Nothing else starts until you press **Resume queue**. **Retry** puts the failed job back at the front and keeps the copies that already printed.
 - **History:** failed jobs are shown by default; **Show completed prints** adds the successful ones with their time and duration. **Print again** queues one again. Deleting a job from history also deletes its stored G-code.
@@ -192,10 +192,12 @@ This should list one lane per ACE slot. The app only answers what OrcaSlicer nee
 
 The [Kobra LAN Monitor printer agent](integrations/orcaslicer/kobra_lan_monitor.py) is an experimental desktop plugin for **Auto Bed Leveling** and **Flow Dynamics Calibration**. It requires OrcaSlicer 2.5.3 or later and Kobra LAN Monitor 1.2.0 or later. The monitor advertises support as `kobra_start_options` in its `/server/info` response.
 
-1. Download `kobra_lan_monitor.py` from the [release assets](https://github.com/gwiersma/kobra-lan-monitor/releases/tag/v1.2.0). In OrcaSlicer's **Plugins** menu, choose **Install local plugin** and select that file. Enable the plugin and allow its requested access to temporary sliced projects and background threads.
+1. Download the [agent file](integrations/orcaslicer/kobra_lan_monitor.py). In OrcaSlicer's **Plugins** menu, choose **Install local plugin** and select that file. Enable the plugin and allow its requested access to temporary sliced projects and background threads.
 2. Under **Preferences → Developer → Experimental Features**, enable **Use printer agents instead of print hosts**.
 3. In the printer preset, set **Basic information → Advanced → Printer Agent** to **Kobra LAN Monitor**. Set the print host to the monitor's URL and enter the monitor's **slicer API key**.
-4. Choose bed leveling and flow calibration when you click **Print**. The job enters the queue with those options and follows the monitor's usual build plate rules. **Auto** uses the monitor's printer default. **Send** uploads a job on hold. Set resonance compensation and pre-print ACE drying in the monitor's **Options** dialog.
+4. Choose bed leveling and flow calibration in OrcaSlicer's **Print** dialog. The agent then asks when to dry the filament. Choose **Add to queue** to save those options with the job, even while the printer is busy. The job waits for an idle printer and a clear plate. **Send** uploads a job on hold. **Auto** uses the monitor's printer default.
+
+The device marked **(queue)** in OrcaSlicer represents the upload queue. Check the monitor dashboard for the physical printer's status. The agent offers **During printing** when the monitor advertises `kobra_dry_during` in `/server/info`.
 
 The agent reads the same ACE slots as the Moonraker integration. It sends only the selected plate of a sliced 3MF and keeps the original G-code. For the agent interface and permissions, see the [OrcaSlicer Printer Agent documentation](https://github.com/orcaslicer/orcaslicer/wiki/printer_agent).
 

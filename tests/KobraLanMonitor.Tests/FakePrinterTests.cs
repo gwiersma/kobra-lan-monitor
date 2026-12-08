@@ -94,6 +94,42 @@ public class FakePrinterTests
     }
 
     [Fact]
+    public async Task A_job_queued_while_busy_keeps_its_options_and_dries_only_during_its_own_print()
+    {
+        object[] units = [new { id = 0, model_id = 40002, slots = new[] { new { index = 0, type = "PETG", status = 5 } },
+            drying_status = new { status = 0 } }];
+        await using var run = await Run.StartAsync(units, new PrintStartOptions(DryFirst: true));
+        run.Printer.State = "printing";
+        while (run.State.State != "printing") await Task.Delay(50, run.Timeout);
+
+        var options = new PrintStartOptions(AutoLeveling: false, FlowCalibration: true, DryDuring: true);
+        using var content = new MemoryStream(Encoding.UTF8.GetBytes(OneColour));
+        var job = await run.Queue.AddForPrinterAsync(run.Profile, "later.gcode", content, run.Timeout, startOptions: options);
+        Assert.Equal(QueueJobStatus.Queued, job.Status);
+        Assert.Equal(options, job.StartOptions);
+        Assert.False(run.Queue.ConfirmPlateClear());
+        Assert.Empty(run.Printer.Uploads);
+        Assert.DoesNotContain(run.Printer.Commands, command => IsDry(command.Payload));
+
+        run.Printer.State = "finished";
+        while (run.State.State != "finished") await Task.Delay(50, run.Timeout);
+        Assert.True(run.Queue.ConfirmPlateClear());
+        var start = await run.Printer.WaitForCommandAsync("/print", IsStart, run.Timeout);
+        Assert.Equal("""{"auto_leveling":0,"flow_calibration":1,"dry_mode":0}""",
+            start.GetProperty("data").GetProperty("task_settings").GetRawText());
+        await run.WaitForStatusAsync(job.Id, QueueJobStatus.Starting);
+
+        run.Printer.State = "preheating";
+        await run.WaitForStatusAsync(job.Id, QueueJobStatus.Printing);
+        Assert.DoesNotContain(run.Printer.Commands, command => IsDry(command.Payload));
+        run.Printer.State = "printing";
+        var dry = await run.Printer.WaitForCommandAsync("/multiColorBox", IsDry, run.Timeout);
+        var box = dry.GetProperty("data").GetProperty("multi_color_box")[0];
+        Assert.Equal(0, box.GetProperty("id").GetInt32());
+        Assert.Equal(60, box.GetProperty("drying_status").GetProperty("target_temp").GetInt32());
+    }
+
+    [Fact]
     public async Task Start_to_an_empty_slot_is_refused_before_uploading()
     {
         await using var run = await Run.StartAsync(Ace);
@@ -107,6 +143,9 @@ public class FakePrinterTests
 
     private static bool IsStart(JsonElement payload) =>
         payload.TryGetProperty("action", out var action) && action.GetString() == "start";
+
+    private static bool IsDry(JsonElement payload) =>
+        payload.TryGetProperty("action", out var action) && action.GetString() == "setDry";
 
     private sealed class Run : IAsyncDisposable
     {

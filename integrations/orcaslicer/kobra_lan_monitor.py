@@ -4,7 +4,7 @@
 # name = "Kobra LAN Monitor"
 # description = "Send prints and calibration choices to Kobra LAN Monitor and sync ACE slots."
 # author = "Kobra LAN Monitor contributors"
-# version = "0.1.0"
+# version = "0.2.0"
 # ///
 
 import json
@@ -28,6 +28,7 @@ pa = orca.printer_agent
 AGENT_ID = "kobra_lan_monitor"
 AGENT_NAME = "Kobra LAN Monitor"
 OPTIONS_FIELD = "kobra_start_options"
+DRY_DURING_FEATURE = "kobra_dry_during"
 STATUS_PATH = "/printer/objects/query?print_stats&virtual_sdcard&extruder&heater_bed"
 LANES_PATH = "/server/database/item?namespace=lane_data"
 OK, FAILED, UNSUPPORTED = 0, -1, -7010
@@ -125,6 +126,48 @@ def start_options(params):
     return settings
 
 
+def choose_drying(info, busy, queued):
+    support = DRY_DURING_FEATURE in info.get("components", [])
+    during = ('<option value="during">During printing</option>' if support else
+              '<option value="during" disabled>During printing (requires an updated monitor)</option>')
+    action = "Add to queue" if queued else "Upload on hold"
+    printer_status = ("The printer is busy. This job will wait for the printer and a clear build plate."
+                      if busy else "The monitor starts the job when the printer and build plate are ready.")
+    if not queued:
+        printer_status = "This job stays on hold until you release it in Kobra LAN Monitor."
+    result = orca.host.ui.show_dialog(
+        title="Kobra LAN Monitor · Print options", width=450, height=285,
+        html=f"""<form id="job-options">
+  <p>{printer_status}</p>
+  <label for="drying">Filament drying</label>
+  <select id="drying">
+    <option value="default">Printer default</option>
+    <option value="off">Off</option>
+    <option value="before">Before printing</option>
+    {during}
+  </select>
+  <p><button type="submit">{action}</button> <button type="button" id="cancel">Cancel</button></p>
+</form>
+<script>
+document.getElementById('job-options').addEventListener('submit', event => {{
+  event.preventDefault();
+  window.orca.submit({{drying: document.getElementById('drying').value}});
+}});
+document.getElementById('cancel').addEventListener('click', () => window.orca.close());
+</script>""",
+    )
+    if result is None:
+        raise UploadCancelled()
+    drying = result.get("drying")
+    if drying == "default":
+        return {}
+    if drying in ("off", "before"):
+        return {"dryFirst": drying == "before"}
+    if drying == "during" and support:
+        return {"dryDuring": True}
+    raise ValueError("Invalid filament drying option.")
+
+
 @contextmanager
 def plate_gcode(params):
     path = Path(params.filename)
@@ -178,15 +221,13 @@ def ams_status(lanes):
 
 
 def status_message(status, lanes):
-    stats = status.get("print_stats", {})
-    state = {"printing": "RUNNING", "paused": "PAUSE", "complete": "FINISH",
-             "error": "FAILED", "cancelled": "FAILED"}.get(stats.get("state"), "IDLE")
+    # This Orca device represents the upload queue. Reporting the physical printer as RUNNING
+    # would disable Orca's Print dialog before the agent could submit the job.
     settings = {
         "command": "push_status", "msg": 0, "support_mqtt_alive": True,
         "sdcard": True, "home_flag": STORAGE_READY | FLOW_SUPPORTED,
         "support_send_to_sd": True, "support_bed_leveling": 1, "support_flow_calibration": True,
-        "gcode_state": state, "subtask_name": stats.get("filename", ""),
-        "mc_percent": round(status.get("virtual_sdcard", {}).get("progress", 0) * 100),
+        "gcode_state": "IDLE", "subtask_name": "", "mc_percent": 0,
         "nozzle_temper": status.get("extruder", {}).get("temperature", 0),
         "bed_temper": status.get("heater_bed", {}).get("temperature", 0),
         "ams": ams_status(lanes),
@@ -211,7 +252,7 @@ class KobraAgent(pa.PrinterAgentBase):
         return AGENT_NAME
 
     def get_agent_info(self):
-        return pa.AgentInfo(AGENT_ID, AGENT_NAME, "0.1.0", "Queue prints with calibration choices")
+        return pa.AgentInfo(AGENT_ID, AGENT_NAME, "0.2.0", "Queue prints with calibration and drying choices")
 
     def _store(self, key, callback):
         self.callbacks[key] = callback
@@ -232,7 +273,7 @@ class KobraAgent(pa.PrinterAgentBase):
 
     def _announce(self, dev_id, address, model, name=AGENT_NAME):
         self._emit("ssdp", json.dumps({
-            "dev_id": dev_id, "dev_ip": address, "dev_name": name, "dev_type": model,
+            "dev_id": dev_id, "dev_ip": address, "dev_name": f"{name} (queue)", "dev_type": model,
             "dev_signal": "0", "connect_type": "lan", "bind_state": "free",
             "sec_link": "secure", "ssdp_version": "v1",
         }))
@@ -342,9 +383,14 @@ class KobraAgent(pa.PrinterAgentBase):
             def cancelled():
                 return stop.is_set() or (cancel_fn and cancel_fn())
 
-            client.info()
+            info = client.info()
             if params.project_name == "verify_job":
                 return OK
+            if cancelled():
+                return FAILED
+            printer_state = client.request(STATUS_PATH)["status"].get("print_stats", {}).get("state")
+            options = start_options(params) if queued else {}
+            options.update(choose_drying(info, printer_state in ("printing", "paused"), queued))
             if cancelled():
                 return FAILED
             if update_fn:
@@ -352,7 +398,6 @@ class KobraAgent(pa.PrinterAgentBase):
             with plate_gcode(params) as (name, stream, size):
                 if size == 0:
                     raise ValueError("OrcaSlicer produced an empty G-code file.")
-                options = start_options(params) if queued else {}
                 client.upload(name, stream, size, queued, options, update_fn, cancelled)
         except UploadCancelled:
             return FAILED
@@ -374,7 +419,8 @@ class KobraAgent(pa.PrinterAgentBase):
     def start_local_print_with_record(self, params, update_fn, cancel_fn, wait_fn):
         return self.start_local_print(params, update_fn, cancel_fn)
 
-    def start_print(self, params, update_fn, cancel_fn, wait_fn): return UNSUPPORTED
+    def start_print(self, params, update_fn, cancel_fn, wait_fn):
+        return self.start_local_print(params, update_fn, cancel_fn)
     def start_sdcard_print(self, params, update_fn, cancel_fn): return UNSUPPORTED
 
     def bind_detect(self, dev_ip, sec_link, detect):
