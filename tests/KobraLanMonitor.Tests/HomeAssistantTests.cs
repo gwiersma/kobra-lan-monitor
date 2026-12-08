@@ -78,7 +78,8 @@ public class HaDiscoveryTests
             new QueueView("abc123", "Kobra", false, null, false, false, false, false, []));
         var json = JsonSerializer.Serialize(status, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         var root = JsonDocument.Parse(json).RootElement;
-        foreach (var c in Configs().Values.Where(c => c.TryGetProperty("value_template", out _)))
+        foreach (var c in Configs().Values.Where(c => c.TryGetProperty("value_template", out _)
+                     && c.GetProperty("state_topic").GetString() == "kobra_lan_monitor/abc123/state"))
         {
             var template = c.GetProperty("value_template").GetString()!;
             foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(template, @"value_json\.([A-Za-z]+)(?:\.([A-Za-z]+))?"))
@@ -87,6 +88,39 @@ public class HaDiscoveryTests
                 if (m.Groups[2].Success) Assert.True(v.TryGetProperty(m.Groups[2].Value, out _), template);
             }
         }
+    }
+
+    [Fact]
+    public void Statistics_sensors_read_their_own_topic_and_render_against_the_view()
+    {
+        var c = HaDiscovery.Configs(S, Printer, "2.4.0", "USD").ToDictionary(x => x.Topic, x => JsonDocument.Parse(x.Payload).RootElement);
+        var view = new StatisticsView("abc123", 3, 1, 0, 7200, 250, 5.5, "USD", 250, 40, null, false);
+        var root = JsonDocument.Parse(JsonSerializer.Serialize(view, new JsonSerializerOptions(JsonSerializerDefaults.Web))).RootElement;
+        foreach (var key in new[] { "print_count", "print_count_failed", "print_time_total", "filament_used_total",
+                     "filament_cost_total", "nozzle_filament_total", "nozzle_abrasive_filament" })
+        {
+            var config = c[$"homeassistant/sensor/kobra_abc123/{key}/config"];
+            Assert.Equal("kobra_lan_monitor/abc123/statistics", config.GetProperty("state_topic").GetString());
+            // Only the app's availability: the totals stay readable while the printer is off.
+            Assert.Single(config.GetProperty("availability").EnumerateArray());
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(
+                         config.GetProperty("value_template").GetString()!, @"value_json\.([A-Za-z]+)"))
+                Assert.True(root.TryGetProperty(m.Groups[1].Value, out _), key);
+        }
+        var cost = c["homeassistant/sensor/kobra_abc123/filament_cost_total/config"];
+        Assert.Equal("USD", cost.GetProperty("unit_of_measurement").GetString());
+        Assert.Equal("monetary", cost.GetProperty("device_class").GetString());
+        Assert.Equal("total_increasing", c["homeassistant/sensor/kobra_abc123/print_count/config"].GetProperty("state_class").GetString());
+
+        Assert.Equal("kobra_lan_monitor/abc123/cmd/nozzle_replaced",
+            c["homeassistant/button/kobra_abc123/nozzle_replaced/config"].GetProperty("command_topic").GetString());
+        Assert.Equal(("abc123", HaDiscovery.CommandKind.NozzleReplaced),
+            HaDiscovery.ParseCommand(S, "kobra_lan_monitor/abc123/cmd/nozzle_replaced", "PRESS"));
+
+        var remaining = c["homeassistant/sensor/kobra_abc123/ace_slot_3_remaining/config"];
+        Assert.Equal("%", remaining.GetProperty("unit_of_measurement").GetString());
+        Assert.Contains("remainingPercent", remaining.GetProperty("value_template").GetString());
+        Assert.Equal(2, remaining.GetProperty("availability").GetArrayLength());
     }
 
     /// <summary>A printer with the ACE Pro from a real Kobra S1 Max capture.</summary>
