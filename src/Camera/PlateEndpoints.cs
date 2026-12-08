@@ -39,7 +39,7 @@ internal static class PlateEndpoints
         {
             if (appSettings.ActivePrinter is not { } printer) return Results.Conflict(new { error = "no active printer" });
             if (PrinterStates.IsBusy(state.State)) return Results.Conflict(new { error = "Not while the printer is busy." });
-            return await plate.CaptureReferenceAsync(printer, ct)
+            return await plate.CaptureReferenceAsync(printer, ct, replaceAll: true)
                 ? Results.Ok(new { ok = true })
                 : Results.Json(new { error = "The camera gave no picture." }, statusCode: StatusCodes.Status502BadGateway);
         });

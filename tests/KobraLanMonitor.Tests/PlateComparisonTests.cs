@@ -255,6 +255,31 @@ public class PlateComparisonTests
     }
 
     [Fact]
+    public void A_check_uses_the_reference_taken_at_the_same_plate_height()
+    {
+        Assert.Equal((PlateCheckService.ReferenceKind.Height, 250.4),
+            PlateCheckService.ChooseReference(250.36, 12, [12, 250.4, 180]));
+        Assert.Equal((PlateCheckService.ReferenceKind.Height, 12.0),
+            PlateCheckService.ChooseReference(13.5, 250, [12, 250]));
+    }
+
+    [Fact]
+    public void A_reference_at_another_height_is_not_compared()
+    {
+        // The plate sank after a print: the empty plate looks different there.
+        Assert.Equal((PlateCheckService.ReferenceKind.OtherHeight, 12.0),
+            PlateCheckService.ChooseReference(250.36, 12, [12]));
+    }
+
+    [Fact]
+    public void Without_a_known_height_the_main_reference_is_used()
+    {
+        Assert.Equal(PlateCheckService.ReferenceKind.Main, PlateCheckService.ChooseReference(null, 12, [12]).Kind);
+        // A reference from an older version has no height.
+        Assert.Equal(PlateCheckService.ReferenceKind.Main, PlateCheckService.ChooseReference(250, null, []).Kind);
+    }
+
+    [Fact]
     public void Frames_of_the_wrong_size_cannot_be_compared()
     {
         var result = PlateComparison.Compare(EmptyPlate(), new byte[100], Defaults);
