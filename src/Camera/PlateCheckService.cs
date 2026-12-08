@@ -26,11 +26,12 @@ public sealed class PlateCheckService(
     IConfiguration config,
     ILogger<PlateCheckService> logger) : BackgroundService
 {
+    public const string ObjectOnBuildPlate = "object_on_build_plate";
+    public const string PlateNotConfirmed = "plate_not_confirmed";
     private static readonly TimeSpan SettleDelay = TimeSpan.FromSeconds(15);
     private readonly SemaphoreSlim _capture = new(1, 1);
     private readonly Dictionary<string, PlateCheckResult> _results = new();
     private readonly Lock _lock = new();
-    private string? _waitingSince; // printer id whose current wait for the plate was already checked
 
     public static string Folder(string printerId) =>
         Path.Combine(AppSettings.DataDirectory, "plate", string.Concat(printerId.Where(char.IsLetterOrDigit)));
@@ -58,6 +59,22 @@ public sealed class PlateCheckService(
         }
     }
 
+    public string? QueueBlockReason(PrinterProfile printer, QueueView view)
+    {
+        if (view.PrinterId != printer.Id || view.PlateClear || !view.PrinterIdle ||
+            view.Jobs.Any(job => job.IsActive)) return null;
+
+        var result = Settings(printer).Enabled ? LastResult(printer.Id) : null;
+        var referenceAt = result == null ? null : ReferenceAt(printer.Id);
+        return BuildPlateBlockReason(result, view.PlateWaitStarted, referenceAt);
+    }
+
+    internal static string BuildPlateBlockReason(PlateCheckResult? result, DateTimeOffset? waitingSince,
+        DateTimeOffset? referenceAt) =>
+        result is { Status: PlateCheckResult.Object } && waitingSince.HasValue && referenceAt.HasValue &&
+        result.CheckedAt >= waitingSince.Value && result.CheckedAt >= referenceAt.Value
+            ? ObjectOnBuildPlate : PlateNotConfirmed;
+
     public override Task StartAsync(CancellationToken cancellationToken)
     {
         queue.PlateConfirmed += printerId => _ = Task.Run(() => OnPlateConfirmedAsync(printerId));
@@ -84,20 +101,21 @@ public sealed class PlateCheckService(
     /// <summary>Takes a frame now and compares it with the reference.</summary>
     public async Task<PlateCheckResult> CheckAsync(PrinterProfile printer, CancellationToken ct)
     {
+        var checkedAt = DateTimeOffset.UtcNow;
         PlateCheckResult result;
         if (!HasReference(printer.Id))
-            result = new(PlateCheckResult.Unknown, null, DateTimeOffset.UtcNow,
+            result = new(PlateCheckResult.Unknown, null, checkedAt,
                 "No picture of the empty plate yet. It is taken the next time you confirm the plate is clear.");
         else if (await CaptureAsync(printer, "current", ct) is not { } capture)
-            result = new(PlateCheckResult.Unknown, null, DateTimeOffset.UtcNow, "The camera gave no picture.");
+            result = new(PlateCheckResult.Unknown, null, checkedAt, "The camera gave no picture.");
         else
         {
             var comparison = PlateComparison.Compare(capture.Reference ?? [], capture.Frame, Settings(printer));
             result = comparison.Verdict switch
             {
-                PlateVerdict.Empty => new(PlateCheckResult.Empty, comparison.ChangedPercent, DateTimeOffset.UtcNow),
-                PlateVerdict.ObjectSeen => new(PlateCheckResult.Object, comparison.ChangedPercent, DateTimeOffset.UtcNow),
-                _ => new(PlateCheckResult.Unknown, null, DateTimeOffset.UtcNow, "The picture could not be compared."),
+                PlateVerdict.Empty => new(PlateCheckResult.Empty, comparison.ChangedPercent, checkedAt),
+                PlateVerdict.ObjectSeen => new(PlateCheckResult.Object, comparison.ChangedPercent, checkedAt),
+                _ => new(PlateCheckResult.Unknown, null, checkedAt, "The picture could not be compared."),
             };
         }
 
@@ -116,6 +134,8 @@ public sealed class PlateCheckService(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+        (string PrinterId, DateTimeOffset? Started)? currentWait = null;
+        var checkedThisWait = false;
         DateTimeOffset? waitingFrom = null;
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
@@ -127,16 +147,24 @@ public sealed class PlateCheckService(
                 if (!waiting || printer == null)
                 {
                     waitingFrom = null;
-                    _waitingSince = null;
+                    currentWait = null;
                     continue;
                 }
-                waitingFrom ??= DateTimeOffset.UtcNow;
+                var wait = (printer.Id, view.PlateWaitStarted);
+                if (currentWait != wait)
+                {
+                    currentWait = wait;
+                    waitingFrom = DateTimeOffset.UtcNow;
+                    checkedThisWait = false;
+                }
                 var settings = Settings(printer);
-                if (!settings.Enabled || _waitingSince == printer.Id || DateTimeOffset.UtcNow - waitingFrom < SettleDelay) continue;
+                if (!settings.Enabled || checkedThisWait || DateTimeOffset.UtcNow - waitingFrom < SettleDelay) continue;
 
-                _waitingSince = printer.Id;
+                checkedThisWait = true;
                 var result = await CheckAsync(printer, stoppingToken);
-                if (settings.AutoConfirm && result.Status == PlateCheckResult.Empty && queue.ConfirmPlateClear())
+                var latest = queue.View();
+                if (settings.AutoConfirm && result.Status == PlateCheckResult.Empty && latest.PrinterIdle &&
+                    !latest.PlateClear && (latest.PrinterId, latest.PlateWaitStarted) == wait && queue.ConfirmPlateClear())
                     logger.LogInformation("Plate check: the camera sees an empty plate on {Printer}; confirmed automatically", printer.Name);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }

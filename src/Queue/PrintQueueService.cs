@@ -16,7 +16,9 @@ public record QueueView(
     IReadOnlyList<QueueJob> Jobs,
     PrintStartOptions? StartDefaults = null,
     // ACE warnings per waiting job (#58): wrong material, empty slot, too little filament left.
-    IReadOnlyDictionary<string, string[]>? AceWarnings = null);
+    IReadOnlyDictionary<string, string[]>? AceWarnings = null,
+    DateTimeOffset? PlateWaitStarted = null,
+    string? PlateBlockReason = null);
 
 /// <summary>
 /// Runs the print queue against the active printer: every few seconds (and right after the user
@@ -27,8 +29,10 @@ public class PrintQueueService(
     PrinterState printerState,
     AppSettings appSettings,
     MqttMonitorService mqtt,
-    ILogger<PrintQueueService> logger) : BackgroundService
+    ILogger<PrintQueueService> logger,
+    TimeProvider? clock = null) : BackgroundService
 {
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private readonly PrintQueueStore _store = new(AppSettings.DataDirectory);
     private readonly Lock _lock = new();
     private readonly SemaphoreSlim _wake = new(0);
@@ -79,7 +83,8 @@ public class PrintQueueService(
                 printer != null && Queue.IsPlateClear(printer.Id),
                 obs.State, obs.Connected, PrinterStates.IsKnown(obs.State),
                 obs.Connected && PrinterStates.IsIdle(obs.State),
-                printer != null && Queue.IsPaused(printer.Id), jobs, printer?.StartOptions, warnings);
+                printer != null && Queue.IsPaused(printer.Id), jobs, printer?.StartOptions, warnings,
+                printer == null ? null : Queue.PlateWaitStarted(printer.Id));
         }
     }
 
@@ -384,6 +389,7 @@ public class PrintQueueService(
     public bool SetSlotMapping(string jobId, List<SlotAssignment>? mapping) => Mutate(q =>
     {
         if (q.Find(jobId) is not { IsPending: true } job) return false;
+        if (!(job.SlotMapping ?? []).SequenceEqual(mapping ?? [])) job.PrePrintDrying = null;
         job.SlotMapping = mapping;
         return true;
     });
@@ -392,6 +398,11 @@ public class PrintQueueService(
     public bool SetStartOptions(string jobId, PrintStartOptions? options) => Mutate(q =>
     {
         if (q.Find(jobId) is not { IsPending: true } job) return false;
+        if (options is { HasValidDrying: false }) return false;
+        if (job.StartOptions?.DryFirst != options?.DryFirst ||
+            job.StartOptions?.DryingPreset != options?.DryingPreset ||
+            job.StartOptions?.DryingMinutes != options?.DryingMinutes)
+            job.PrePrintDrying = null;
         job.StartOptions = options is { IsEmpty: false } ? options : null;
         return true;
     });
@@ -486,10 +497,20 @@ public class PrintQueueService(
         }
 
         QueueJob? toStart;
+        QueueJob? toDryBefore = null;
+        PrintStartOptions? beforeOptions = null;
         QueueJob? toDry = null;
         lock (_lock)
         {
-            toStart = Queue.Observe(printer.Id, obs, DateTimeOffset.UtcNow, out var changed);
+            toStart = Queue.Observe(printer.Id, obs, DateTimeOffset.UtcNow, out var changed, job =>
+            {
+                var options = ResolveStartOptions(job);
+                if (options.DryFirst != true || !options.HasCustomDrying || job.PrePrintDrying?.Complete == true)
+                    return true;
+                toDryBefore = job;
+                beforeOptions = options;
+                return false;
+            });
             if (obs.Connected && string.Equals(obs.State, "printing", StringComparison.OrdinalIgnoreCase))
                 toDry = Queue.Jobs.FirstOrDefault(job => job.PrinterId == printer.Id
                     && job.Status == QueueJobStatus.Printing && job.PendingDryingBoxes != null);
@@ -497,6 +518,8 @@ public class PrintQueueService(
         }
 
         if (toStart != null) await StartJobAsync(toStart, ct);
+        else if (toDryBefore != null && beforeOptions != null)
+            await PrepareDryingBeforePrintAsync(toDryBefore, beforeOptions, ct);
         else if (toDry?.PendingDryingBoxes is { } boxIds && appSettings.ActivePrinter?.Id == toDry.PrinterId)
         {
             await StartDryingDuringPrintAsync(toDry, boxIds, ct);
@@ -517,8 +540,7 @@ public class PrintQueueService(
         var boxes = printerState.AceBoxes;
         var mapping = job.SlotMapping ?? (AceMapping.IsMultiColour(job.Metadata) ? AceMapping.Suggest(job.Metadata, boxes) : null);
         var (amsSettings, mappingError) = AceMapping.ForPrintStart(job.Metadata, mapping, boxes);
-        var defaults = appSettings.Printers.FirstOrDefault(p => p.Id == job.PrinterId)?.StartOptions;
-        var options = (job.StartOptions ?? new PrintStartOptions()).Over(defaults);
+        var options = ResolveStartOptions(job);
 
         foreach (var warning in mappingError == null ? AceMapping.Warnings(job.Metadata, mapping, boxes) : [])
             logger.LogWarning("Queue: starting {FileName} anyway: {Warning}", job.FileName, warning);
@@ -544,9 +566,7 @@ public class PrintQueueService(
             if (error == null)
             {
                 if (options.DryDuring == true)
-                    job.PendingDryingBoxes = mapping is { Count: > 0 }
-                        ? mapping.Select(slot => slot.Box).Distinct().ToArray()
-                        : boxes.Take(1).Select(box => box.Id).ToArray();
+                    job.PendingDryingBoxes = DryingBoxIds(mapping, boxes);
                 Queue.MarkStartSent(job, DateTimeOffset.UtcNow);
             }
             else Queue.MarkFailed(job, error, DateTimeOffset.UtcNow);
@@ -559,15 +579,125 @@ public class PrintQueueService(
 
     private async Task StartDryingDuringPrintAsync(QueueJob job, int[] boxIds, CancellationToken ct)
     {
+        var options = ResolveStartOptions(job);
         var boxes = printerState.AceBoxes.Where(box => boxIds.Contains(box.Id) && box.DryingOn.HasValue).ToArray();
         if (boxes.Length == 0)
             logger.LogWarning("Queue: no ACE dryer was detected for {FileName}", job.FileName);
 
         foreach (var box in boxes.Where(box => box.DryingOn == false))
         {
-            var (temp, minutes) = DryingPresets.Settings(box);
+            var (temp, minutes) = options.DryingSettings(box);
             if (!await mqtt.SendDryingControlAsync(box.Id, true, temp, minutes, ct))
                 logger.LogWarning("Queue: could not start drying on ACE {BoxId} for {FileName}", box.Id, job.FileName);
         }
+    }
+
+    private PrintStartOptions ResolveStartOptions(QueueJob job) =>
+        (job.StartOptions ?? new PrintStartOptions())
+            .Over(appSettings.Printers.FirstOrDefault(p => p.Id == job.PrinterId)?.StartOptions);
+
+    private static int[] DryingBoxIds(List<SlotAssignment>? mapping, IReadOnlyList<AceBox> boxes) =>
+        mapping is { Count: > 0 }
+            ? mapping.Select(slot => slot.Box).Distinct().ToArray()
+            : boxes.Take(1).Select(box => box.Id).ToArray();
+
+    private async Task PrepareDryingBeforePrintAsync(QueueJob job, PrintStartOptions options, CancellationToken ct)
+    {
+        var boxes = printerState.AceBoxes;
+        var now = _clock.GetUtcNow();
+        PrePrintDryingCycle cycle;
+        lock (_lock)
+        {
+            if (appSettings.ActivePrinter?.Id != job.PrinterId || Queue.NextQueued(job.PrinterId) != job ||
+                Queue.IsPaused(job.PrinterId) || !Queue.IsPlateClear(job.PrinterId) || options != ResolveStartOptions(job))
+                return;
+            if (job.PrePrintDrying is { } existing)
+            {
+                CheckDryingBeforePrint(job, existing, boxes, now);
+                return;
+            }
+            if (!File.Exists(_store.PathFor(job.Id)))
+            {
+                FailBeforeDrying(job, "Stored G-code file is missing.");
+                return;
+            }
+
+            var mapping = job.SlotMapping ?? (AceMapping.IsMultiColour(job.Metadata) ? AceMapping.Suggest(job.Metadata, boxes) : null);
+            var (_, mappingError) = AceMapping.ForPrintStart(job.Metadata, mapping, boxes);
+            var boxIds = DryingBoxIds(mapping, boxes);
+            var dryers = boxes.Where(box => boxIds.Contains(box.Id) && box.DryingOn.HasValue).ToArray();
+            if (mappingError != null || dryers.Length == 0 || dryers.Length != boxIds.Length)
+            {
+                FailBeforeDrying(job, mappingError ?? "No ACE dryer is available for this job.");
+                return;
+            }
+            if (dryers.Any(box => box.DryingOn == true)) return;
+
+            cycle = new(now, dryers.Select(box =>
+            {
+                var (temp, minutes) = options.DryingSettings(box);
+                return new PrePrintDryingBox(box.Id, temp, minutes);
+            }).ToArray());
+            job.PrePrintDrying = cycle;
+            _store.Save(Queue);
+        }
+
+        foreach (var dryer in cycle.Boxes)
+        {
+            lock (_lock)
+            {
+                if (appSettings.ActivePrinter?.Id != job.PrinterId || Queue.Find(job.Id) != job ||
+                    job.PrePrintDrying != cycle) return;
+            }
+            if (await mqtt.SendDryingControlAsync(dryer.Id, true, dryer.Temperature, dryer.Minutes, ct)) continue;
+            lock (_lock)
+            {
+                if (Queue.Find(job.Id) == job && job.PrePrintDrying == cycle)
+                    FailBeforeDrying(job, $"Could not start drying on ACE {dryer.Id + 1}.");
+            }
+            return;
+        }
+    }
+
+    private void CheckDryingBeforePrint(QueueJob job, PrePrintDryingCycle cycle, IReadOnlyList<AceBox> boxes, DateTimeOffset now)
+    {
+        var progress = new List<PrePrintDryingBox>();
+        var complete = true;
+        foreach (var dryer in cycle.Boxes)
+        {
+            var status = boxes.FirstOrDefault(box => box.Id == dryer.Id);
+            var expectedEnd = cycle.RequestedAt.AddMinutes(dryer.Minutes);
+            var started = dryer.Started || status is { DryingOn: true } &&
+                (status.DryingTargetTemp == null || status.DryingTargetTemp == dryer.Temperature) &&
+                (status.DryingDurationMinutes == null || status.DryingDurationMinutes == dryer.Minutes);
+            if (!started && now - cycle.RequestedAt >= PrintQueue.StartTimeout)
+            {
+                FailBeforeDrying(job, $"ACE {dryer.Id + 1} did not confirm the requested drying cycle.");
+                return;
+            }
+            if (started && status?.DryingOn == false && now < expectedEnd)
+            {
+                FailBeforeDrying(job, $"ACE {dryer.Id + 1} stopped before the drying time elapsed.");
+                return;
+            }
+            if (status?.DryingOn == null && now >= expectedEnd + PrintQueue.StartTimeout)
+            {
+                FailBeforeDrying(job, $"ACE {dryer.Id + 1} no longer reports drying status.");
+                return;
+            }
+            complete &= started && status?.DryingOn == false && now >= expectedEnd;
+            progress.Add(dryer with { Started = started });
+        }
+        if (!complete && cycle.Boxes.SequenceEqual(progress)) return;
+        job.PrePrintDrying = cycle with { Boxes = progress.ToArray(), Complete = complete };
+        _store.Save(Queue);
+        if (complete) _wake.Release();
+    }
+
+    private void FailBeforeDrying(QueueJob job, string error)
+    {
+        Queue.MarkFailed(job, error, _clock.GetUtcNow());
+        _store.Save(Queue);
+        logger.LogWarning("Queue: could not dry before {FileName}: {Error}", job.FileName, error);
     }
 }

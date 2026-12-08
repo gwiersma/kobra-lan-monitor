@@ -46,6 +46,9 @@ public class QueueJob
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int[]? PendingDryingBoxes { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PrePrintDryingCycle? PrePrintDrying { get; set; }
+
     [JsonIgnore]
     public bool IsPending => Status is QueueJobStatus.Queued or QueueJobStatus.Held;
 
@@ -55,6 +58,10 @@ public class QueueJob
     [JsonIgnore]
     public bool IsFinished => Status is QueueJobStatus.Completed or QueueJobStatus.Failed;
 }
+
+public record PrePrintDryingBox(int Id, int Temperature, int Minutes, bool Started = false);
+
+public record PrePrintDryingCycle(DateTimeOffset RequestedAt, PrePrintDryingBox[] Boxes, bool Complete = false);
 
 /// <summary>
 /// The printer's own state strings aren't documented. These sets are what's been seen in real
@@ -115,6 +122,8 @@ public class PrintQueue
     private readonly HashSet<string> _plateClear = new();
     private readonly HashSet<string> _paused;
     private readonly Dictionary<string, string?> _lastState = new();
+    private readonly Dictionary<string, DateTimeOffset> _plateWaitStarted = new();
+    private readonly DateTimeOffset _openedAt = DateTimeOffset.UtcNow;
 
     public PrintQueue(IEnumerable<QueueJob>? jobs = null, IEnumerable<string>? pausedPrinters = null)
     {
@@ -134,6 +143,8 @@ public class PrintQueue
     public QueueJob? Find(string jobId) => _jobs.FirstOrDefault(j => j.Id == jobId);
 
     public bool IsPlateClear(string printerId) => _plateClear.Contains(printerId);
+
+    public DateTimeOffset PlateWaitStarted(string printerId) => _plateWaitStarted.GetValueOrDefault(printerId, _openedAt);
 
     public IReadOnlyCollection<string> PausedPrinters => _paused;
 
@@ -244,7 +255,8 @@ public class PrintQueue
     /// state and returns the job that should be uploaded and started now, if any (already marked
     /// Uploading). Returns true in <paramref name="changed"/> when anything needs persisting.
     /// </summary>
-    public QueueJob? Observe(string printerId, PrinterObservation printer, DateTimeOffset now, out bool changed)
+    public QueueJob? Observe(string printerId, PrinterObservation printer, DateTimeOffset now, out bool changed,
+        Func<QueueJob, bool>? readyToUpload = null)
     {
         changed = false;
         var state = printer.State;
@@ -253,8 +265,11 @@ public class PrintQueue
 
         // Any print starting -- from the queue or from outside it (file browser, slicer) -- means
         // something is on the plate again.
-        if (PrinterStates.IsBusy(state) && !PrinterStates.IsBusy(previous))
-            _plateClear.Remove(printerId);
+        if (PrinterStates.IsBusy(state) != PrinterStates.IsBusy(previous))
+        {
+            if (PrinterStates.IsBusy(state)) _plateClear.Remove(printerId);
+            _plateWaitStarted[printerId] = now;
+        }
 
         var active = _jobs.FirstOrDefault(j => j.PrinterId == printerId && j.IsActive);
         if (active != null)
@@ -269,11 +284,12 @@ public class PrintQueue
         if (!_plateClear.Contains(printerId)) return null;
 
         var next = NextQueued(printerId);
-        if (next == null) return null;
+        if (next == null || readyToUpload?.Invoke(next) == false) return null;
 
         next.Status = QueueJobStatus.Uploading;
         next.Error = null;
         _plateClear.Remove(printerId); // consumed: the next print needs a fresh confirmation
+        _plateWaitStarted[printerId] = now;
         changed = true;
         return next;
     }
@@ -281,6 +297,7 @@ public class PrintQueue
     /// <summary>Called by the service after the upload + start command went out.</summary>
     public void MarkStartSent(QueueJob job, DateTimeOffset now)
     {
+        job.PrePrintDrying = null;
         job.Status = QueueJobStatus.Starting;
         job.StartedAt ??= now; // first copy's start, so the duration covers every copy
     }
@@ -288,6 +305,7 @@ public class PrintQueue
     /// <summary>Called by the service when the upload or start command failed.</summary>
     public void MarkFailed(QueueJob job, string error, DateTimeOffset now)
     {
+        job.PrePrintDrying = null;
         job.Status = QueueJobStatus.Failed;
         job.PendingDryingBoxes = null;
         job.Error = error;

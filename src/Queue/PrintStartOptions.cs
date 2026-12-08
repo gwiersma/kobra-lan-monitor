@@ -16,10 +16,28 @@ public record PrintStartOptions(
     bool? VibrationCompensation = null,
     bool? FlowCalibration = null,
     bool? DryFirst = null,
-    bool? DryDuring = null)
+    bool? DryDuring = null,
+    string? DryingPreset = null,
+    int? DryingMinutes = null)
 {
     [JsonIgnore]
     public bool IsEmpty => this == new PrintStartOptions();
+
+    [JsonIgnore]
+    public bool HasCustomDrying => DryingPreset != null || DryingMinutes.HasValue;
+
+    internal bool HasValidDrying => !HasCustomDrying ||
+        ((DryFirst == true || DryDuring == true) && !(DryFirst == true && DryDuring == true) &&
+         (DryingPreset == null || DryingPresets.Find(DryingPreset) != null) &&
+         DryingMinutes is null or (>= DryingPresets.MinMinutes and <= DryingPresets.MaxMinutes));
+
+    internal (int Temperature, int Minutes) DryingSettings(AceBox box)
+    {
+        var (temperature, minutes) = DryingPresets.Find(DryingPreset) is { } preset
+            ? (preset.TemperatureFor(box.MaxDryingTemp), preset.Hours * 60)
+            : DryingPresets.Settings(box);
+        return (temperature, DryingMinutes ?? minutes);
+    }
 
     /// <summary>These options, with the unset ones taken from <paramref name="defaults"/>.</summary>
     public PrintStartOptions Over(PrintStartOptions? defaults)
@@ -28,7 +46,8 @@ public record PrintStartOptions(
         var drying = DryFirst.HasValue || DryDuring.HasValue ? this : defaults;
         return new(AutoLeveling ?? defaults?.AutoLeveling,
             VibrationCompensation ?? defaults?.VibrationCompensation,
-            FlowCalibration ?? defaults?.FlowCalibration, drying?.DryFirst, drying?.DryDuring);
+            FlowCalibration ?? defaults?.FlowCalibration, drying?.DryFirst, drying?.DryDuring,
+            drying?.DryingPreset, drying?.DryingMinutes);
     }
 
     /// <summary>The task_settings object, holding only the options that are set; null when none is.</summary>
@@ -38,7 +57,7 @@ public record PrintStartOptions(
         if (AutoLeveling is { } leveling) settings["auto_leveling"] = leveling ? 1 : 0;
         if (VibrationCompensation is { } vibration) settings["vibration_compensation"] = vibration ? 1 : 0;
         if (FlowCalibration is { } flow) settings["flow_calibration"] = flow ? 1 : 0;
-        if (DryDuring == true) settings["dry_mode"] = 0; // the queue starts a dryer cycle once the print is running
+        if (DryDuring == true || (DryFirst == true && HasCustomDrying)) settings["dry_mode"] = 0; // the queue manages the cycle
         else if (DryFirst.HasValue || DryDuring.HasValue) settings["dry_mode"] = DryFirst == true ? 2 : 0;
         return settings.Count == 0 ? null : settings;
     }

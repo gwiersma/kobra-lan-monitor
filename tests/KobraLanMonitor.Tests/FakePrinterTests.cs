@@ -102,7 +102,8 @@ public class FakePrinterTests
         run.Printer.State = "printing";
         while (run.State.State != "printing") await Task.Delay(50, run.Timeout);
 
-        var options = new PrintStartOptions(AutoLeveling: false, FlowCalibration: true, DryDuring: true);
+        var options = new PrintStartOptions(AutoLeveling: false, FlowCalibration: true, DryDuring: true,
+            DryingPreset: "ASA", DryingMinutes: 90);
         using var content = new MemoryStream(Encoding.UTF8.GetBytes(OneColour));
         var job = await run.Queue.AddForPrinterAsync(run.Profile, "later.gcode", content, run.Timeout, startOptions: options);
         Assert.Equal(QueueJobStatus.Queued, job.Status);
@@ -126,7 +127,51 @@ public class FakePrinterTests
         var dry = await run.Printer.WaitForCommandAsync("/multiColorBox", IsDry, run.Timeout);
         var box = dry.GetProperty("data").GetProperty("multi_color_box")[0];
         Assert.Equal(0, box.GetProperty("id").GetInt32());
-        Assert.Equal(60, box.GetProperty("drying_status").GetProperty("target_temp").GetInt32());
+        var drying = box.GetProperty("drying_status");
+        Assert.Equal(65, drying.GetProperty("target_temp").GetInt32());
+        Assert.Equal(90, drying.GetProperty("duration").GetInt32());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Before_print_uses_the_requested_drying_cycle_and_blocks_an_early_stop(bool stoppedEarly)
+    {
+        static object[] Units(int status) => [new
+        {
+            id = 0,
+            model_id = 40001,
+            slots = new[] { new { index = 0, type = "PETG", status = 5 } },
+            drying_status = new { status, target_temp = 55, duration = 90 },
+        }];
+        var clock = new DryingClock();
+        await using var run = await Run.StartAsync(Units(0), clock: clock);
+        var options = new PrintStartOptions(DryFirst: true, DryingPreset: "ASA", DryingMinutes: 90);
+        var job = await run.AddAsync("dry-first.gcode", OneColour, startOptions: options);
+        var command = await run.Printer.WaitForCommandAsync("/multiColorBox", IsDry, run.Timeout);
+        var drying = command.GetProperty("data").GetProperty("multi_color_box")[0].GetProperty("drying_status");
+        Assert.Equal(55, drying.GetProperty("target_temp").GetInt32());
+        Assert.Equal(90, drying.GetProperty("duration").GetInt32());
+        Assert.Empty(run.Printer.Uploads);
+
+        run.Printer.AceBoxes = Units(1);
+        while (run.Queue.Find(job.Id)?.PrePrintDrying?.Boxes[0].Started != true)
+            await Task.Delay(50, run.Timeout);
+        Assert.Empty(run.Printer.Uploads);
+        if (!stoppedEarly) clock.Advance(90);
+        run.Printer.AceBoxes = Units(0);
+
+        if (stoppedEarly)
+        {
+            await run.WaitForStatusAsync(job.Id, QueueJobStatus.Failed);
+            Assert.Empty(run.Printer.Uploads);
+            Assert.Contains("stopped before the drying time", job.Error);
+        }
+        else
+        {
+            var start = await run.Printer.WaitForCommandAsync("/print", IsStart, run.Timeout);
+            Assert.Equal(0, start.GetProperty("data").GetProperty("task_settings").GetProperty("dry_mode").GetInt32());
+        }
     }
 
     [Fact]
@@ -157,7 +202,7 @@ public class FakePrinterTests
         public required PrintQueueService Queue { get; init; }
         public CancellationToken Timeout => _limit.Token;
 
-        public static async Task<Run> StartAsync(object[] ace, PrintStartOptions? startDefaults = null)
+        public static async Task<Run> StartAsync(object[] ace, PrintStartOptions? startDefaults = null, TimeProvider? clock = null)
         {
             var printer = await FakePrinter.StartAsync();
             printer.AceBoxes = ace;
@@ -168,7 +213,7 @@ public class FakePrinterTests
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["QueryIntervalSeconds"] = "1" }).Build();
             var state = new PrinterState();
             var mqtt = new MqttMonitorService(state, settings, configuration, NullLogger<MqttMonitorService>.Instance);
-            var queue = new PrintQueueService(state, settings, mqtt, NullLogger<PrintQueueService>.Instance);
+            var queue = new PrintQueueService(state, settings, mqtt, NullLogger<PrintQueueService>.Instance, clock);
             var run = new Run { Printer = printer, Profile = profile, State = state, Mqtt = mqtt, Queue = queue };
             await mqtt.StartAsync(CancellationToken.None);
             var deadline = DateTime.UtcNow.AddSeconds(30);
@@ -208,6 +253,13 @@ public class FakePrinterTests
             LanCredentialDiscovery.InfoPort = 18910;
             _limit.Dispose();
         }
+    }
+
+    private sealed class DryingClock : TimeProvider
+    {
+        private int _minutes;
+        public void Advance(int minutes) => Interlocked.Add(ref _minutes, minutes);
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow.AddMinutes(Volatile.Read(ref _minutes));
     }
 }
 

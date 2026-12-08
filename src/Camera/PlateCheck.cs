@@ -70,6 +70,19 @@ public static class PlateComparison
                     mask[y * width + x] = PlateZone.Contains(zone, (x + 0.5) / width, (y + 0.5) / height);
         }
 
+        var result = ComparePixels(reference, current, width, height, s.Sensitivity, x0, y0, x1, y1, mask);
+        if (result.Verdict == PlateVerdict.Unknown) return result;
+        var aligned = PlateAlignment.Align(reference, current, width, height, x0, y0, x1, y1, mask, out var clipped);
+        if (clipped) return new(PlateVerdict.Unknown, result.ChangedPercent);
+        if (aligned == null) return result;
+        var registered = ComparePixels(reference, aligned, width, height, s.Sensitivity, x0, y0, x1, y1, mask, registered: true);
+        return registered.Verdict == PlateVerdict.ObjectSeen || registered.ChangedPercent <= result.ChangedPercent
+            ? registered : result;
+    }
+
+    private static PlateComparisonResult ComparePixels(byte[] reference, byte[] current, int width, int height,
+        int sensitivity, int x0, int y0, int x1, int y1, bool[]? mask, bool registered = false)
+    {
         var a = Blur(reference, width, height, mask);
         var b = Blur(current, width, height, mask);
         double meanA = 0, meanB = 0;
@@ -91,17 +104,21 @@ public static class PlateComparison
             for (var x = x0; x < x1; x++)
             {
                 var index = y * width + x;
-                if ((mask == null || mask[index]) && Math.Abs(a[index] - b[index] * scale) > PixelThreshold) changed++;
+                if (mask != null && !mask[index]) continue;
+                var target = b[index] * scale;
+                if (Math.Abs(a[index] - target) <= PixelThreshold) continue;
+                if (registered && WithinEdgeRange(a, width, height, x, y, mask, target, PixelThreshold)) continue;
+                changed++;
             }
 
         var percent = 100.0 * changed / area;
-        var objectSeen = percent >= ThresholdPercent(s.Sensitivity)
-            || HasLocalChange(reference, current, width, scale, s.Sensitivity, x0, y0, x1, y1, mask);
+        var objectSeen = percent >= ThresholdPercent(sensitivity)
+            || HasLocalChange(reference, current, width, scale, sensitivity, x0, y0, x1, y1, mask, registered);
         return new(objectSeen ? PlateVerdict.ObjectSeen : PlateVerdict.Empty, Math.Round(percent, 2));
     }
 
     private static bool HasLocalChange(byte[] reference, byte[] current, int width, double scale, int sensitivity,
-        int x0, int y0, int x1, int y1, bool[]? mask)
+        int x0, int y0, int x1, int y1, bool[]? mask, bool registered)
     {
         var detailed = width == DetailWidth;
         var smallestPatchSensitivity = detailed ? 8 : 5;
@@ -116,8 +133,11 @@ public static class PlateComparison
             {
                 var index = y * width + x;
                 if (mask != null && !mask[index]) continue;
-                var difference = reference[index] - current[index] * scale;
-                if (Math.Abs(difference) > threshold) changes[index] = (sbyte)Math.Sign(difference);
+                var target = current[index] * scale;
+                var difference = reference[index] - target;
+                if (Math.Abs(difference) <= threshold) continue;
+                if (registered && WithinEdgeRange(reference, width, reference.Length / width, x, y, mask, target, threshold)) continue;
+                changes[index] = (sbyte)Math.Sign(difference);
             }
 
         // Require a group of pixels changing in the same direction.
@@ -137,6 +157,25 @@ public static class PlateComparison
                 if (brighter >= minimum || darker >= minimum) return true;
             }
         return false;
+    }
+
+    // Resampling can move a sharp edge by a pixel even when the plate is registered. Ignore
+    // edge residuals explained by adjacent reference values; a new shade on a flat area still counts.
+    private static bool WithinEdgeRange<T>(T[] reference, int width, int height, int x, int y, bool[]? mask,
+        double target, double threshold) where T : System.Numerics.INumber<T>
+    {
+        var minimum = double.PositiveInfinity;
+        var maximum = double.NegativeInfinity;
+        for (var ny = Math.Max(0, y - 1); ny <= Math.Min(height - 1, y + 1); ny++)
+            for (var nx = Math.Max(0, x - 1); nx <= Math.Min(width - 1, x + 1); nx++)
+            {
+                var index = ny * width + nx;
+                if (mask != null && !mask[index]) continue;
+                var shade = double.CreateChecked(reference[index]);
+                minimum = Math.Min(minimum, shade);
+                maximum = Math.Max(maximum, shade);
+            }
+        return maximum - minimum >= 18 && target >= minimum - threshold && target <= maximum + threshold;
     }
 
     // 3 x 3 box blur: takes the sensor noise out without losing a small part.

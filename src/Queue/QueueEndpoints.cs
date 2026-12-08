@@ -9,7 +9,13 @@ internal static class QueueEndpoints
 
         // --- Print queue (active printer) ---
 
-        app.MapGet("/api/queue", (PrintQueueService queue) => Results.Json(queue.View()));
+        app.MapGet("/api/queue", (PrintQueueService queue, PlateCheckService plate) =>
+        {
+            var view = queue.View();
+            return Results.Json(appSettings.ActivePrinter is { } printer
+                ? view with { PlateBlockReason = plate.QueueBlockReason(printer, view) }
+                : view);
+        });
 
         app.MapPost("/api/queue", async (HttpRequest req, PrintQueueService queue, AppSettings settings, CancellationToken ct) =>
         {
@@ -84,11 +90,15 @@ internal static class QueueEndpoints
         {
             if (queue.Find(id) is not { } job) return Results.NotFound();
             if (!job.IsPending) return Results.Conflict(new { error = "Only waiting or held jobs can change their start options." });
+            if (request is { HasValidDrying: false })
+                return Results.BadRequest(new { error = "Choose a drying preset and a duration from 1 to 24 hours." });
             return queue.SetStartOptions(id, request) ? Results.NoContent() : Results.Conflict(new { error = "The job changed. Try again." });
         });
 
         app.MapPut("/api/printer/start-options", (PrintStartOptions? request) =>
         {
+            if (request is { HasValidDrying: false })
+                return Results.BadRequest(new { error = "Choose a drying preset and a duration from 1 to 24 hours." });
             lock (appSettings)
             {
                 var index = appSettings.Printers.FindIndex(p => p.Id == appSettings.ActivePrinterId);

@@ -116,6 +116,8 @@ Under **Camera check…** you can:
 
 The check analyses a 640 × 480 greyscale image to retain detail from thin objects. It can recover that detail from an existing reference picture. The check uses the live-view camera and its rotation settings. The printer's own camera is switched off after the check unless someone is watching it.
 
+The camera can align a shifted build plate before comparing it with the empty reference. Alignment needs matching features across the plate and the whole detection zone in view. Keep the empty reference and detection zone at a repeatable plate position if the camera cannot match the plate at its full travel.
+
 ### Managing jobs
 
 - **Add:** **Add G-code to queue** takes `.gcode` and `.gcode.3mf` files (one job per plate).
@@ -171,7 +173,7 @@ curl -H "X-Api-Key: <key>" -F file=@model.gcode -F print=true http://<host>:8899
 
 ### OrcaSlicer: sync the ACE slots
 
-OrcaSlicer 2.5 and later can connect to a **Moonraker** printer and read its filament slots. The app answers as one, so OrcaSlicer fills its filament list from the ACE, the way Slicer Next does, and sends prints to the queue.
+OrcaSlicer 2.5 and later can read the ACE slots through the monitor's Moonraker-compatible API. Choose the built-in **Moonraker** agent with the steps below, or use the [**Kobra LAN Monitor** agent](#orcaslicer-send-calibration-choices-with-the-print) for ACE sync and per-job print options in the same preset.
 
 1. Turn on printer agents: **Preferences → Developer → Use printer agents instead of print hosts**, then restart OrcaSlicer. Without this the **Printer Agent** setting doesn't exist.
 2. Switch to **Advanced** mode, open the printer settings (**Basic information → Advanced**) and set **Printer Agent** to `Moonraker`. This is not the *Moonraker (Klipper)* host type in the connection dialog: that one only uploads and doesn't sync filaments.
@@ -192,14 +194,21 @@ This should list one lane per ACE slot. The app only answers what OrcaSlicer nee
 
 The [Kobra LAN Monitor printer agent](integrations/orcaslicer/kobra_lan_monitor.py) is an experimental desktop plugin for **Auto Bed Leveling** and **Flow Dynamics Calibration**. It requires OrcaSlicer 2.5.3 or later and Kobra LAN Monitor 1.2.0 or later. The monitor advertises support as `kobra_start_options` in its `/server/info` response.
 
-1. Download the [agent file](https://github.com/gwiersma/kobra-lan-monitor/releases/download/v1.2.1/kobra_lan_monitor.py). In OrcaSlicer's **Plugins** menu, choose **Install local plugin** and select that file. Enable the plugin and allow its requested access to temporary sliced projects and background threads.
+1. Download the [agent file](https://github.com/gwiersma/kobra-lan-monitor/releases/download/v1.3.0/kobra_lan_monitor.py). In OrcaSlicer's **Plugins** menu, choose **Install local plugin** and select that file. Enable the plugin and allow its requested access to temporary sliced projects and background threads.
 2. Under **Preferences → Developer → Experimental Features**, enable **Use printer agents instead of print hosts**.
 3. In the printer preset, set **Basic information → Advanced → Printer Agent** to **Kobra LAN Monitor**. Set the print host to the monitor's URL and enter the monitor's **slicer API key**.
-4. Choose bed leveling and flow calibration in OrcaSlicer's **Print** dialog. The agent then asks when to dry the filament. Choose **Add to queue** to save those options with the job, even while the printer is busy. The job waits for an idle printer and a clear plate. **Send** uploads a job on hold. **Auto** uses the monitor's printer default.
+4. Allow the plugin to access the monitor's URL. If you set or change the address after enabling the plugin, add the URL under **Plugins → Permissions → Network access**. In the **Device** tab, select the entry marked **(queue)** to connect it.
+5. Open OrcaSlicer's **Print** dialog and choose bed leveling and flow calibration. In **Kobra LAN Monitor · Print options**, choose **Before printing** or **During printing** to select a material preset and optionally change the drying time (1–24 hours). Leave the time blank to use the preset's time. Choose **Add to queue** to save those options with the job, even while the printer is busy. **Send** uploads a job on hold. **Auto** uses the monitor's printer default.
 
-The device marked **(queue)** in OrcaSlicer represents the upload queue. Check the monitor dashboard for the physical printer's status. **During printing** requires Kobra LAN Monitor 1.2.1 or later, which advertises `kobra_dry_during` in `/server/info`.
+The monitor starts the first queued job automatically when the printer is idle, the queue is running, and the build plate has been confirmed clear. Confirm it with **Plate is clear** on the monitor's **Queue** tab or enable automatic confirmation in the camera plate check. **During printing** requires Kobra LAN Monitor 1.2.1 or later, which advertises `kobra_dry_during` in `/server/info`.
 
-The agent reads the same ACE slots as the Moonraker integration. It sends only the selected plate of a sliced 3MF and keeps the original G-code. For the agent interface and permissions, see the [OrcaSlicer Printer Agent documentation](https://github.com/orcaslicer/orcaslicer/wiki/printer_agent).
+The material and time controls require Kobra LAN Monitor 1.3.0 and agent 0.2.4 or later. When you select a preset or override the time with **Before printing**, the monitor runs the ACE drying cycle before it sends the print to the printer.
+
+If the latest camera check for the current queue wait detects an object, the **Queue** tab shows why the job is waiting. The Orca agent also shows a notification if the object is already known when you add the job.
+
+If OrcaSlicer reports **Synchronizing device information timeout** or **Insert storage or free up space before printing**, open the active printer preset and confirm that **Printer Agent** is set to **Kobra LAN Monitor**. Installing the plugin only adds it to the list of agents. OrcaSlicer's built-in **Moonraker** agent still tries to synchronize over a WebSocket. If the same monitor address is already saved under another agent in OrcaSlicer, remove that device entry in OrcaSlicer, then select the saved preset again.
+
+In **Prepare**, use the filament **Sync** button to read the ACE slots, materials and colours through the **Kobra LAN Monitor** agent. The **Print** dialog also requests the slot information for filament mapping. The agent sends only the selected plate of a sliced 3MF and keeps the original G-code. For the agent interface and permissions, see the [OrcaSlicer Printer Agent documentation](https://github.com/orcaslicer/orcaslicer/wiki/printer_agent).
 
 ## Built-in slicer
 

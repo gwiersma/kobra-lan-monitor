@@ -190,6 +190,70 @@ public class PlateComparisonTests
         Assert.Equal(0, sameScene.ChangedPercent);
     }
 
+    [Theory]
+    [InlineData(1.0, 3, 10)]
+    [InlineData(0.94, 6, 12)]
+    public void The_empty_plate_can_shift_without_hiding_a_small_part(double zoom, int dx, int dy)
+    {
+        var empty = Fixture("empty");
+        var shifted = ShiftPlate(empty, W, H, zoom, dx, dy);
+        var zone = Defaults with { Left = 0.17, Top = 0.20, Right = 0.83, Bottom = 0.83 };
+        Assert.Equal(PlateVerdict.Empty, PlateComparison.Compare(empty, shifted, zone).Verdict);
+        Assert.Equal(PlateVerdict.ObjectSeen, PlateComparison.Compare(empty, WithObject(shifted, 74, 73, 3, 3), zone).Verdict);
+    }
+
+    [Fact]
+    public void A_shifted_detailed_frame_still_detects_a_thin_object()
+    {
+        const int width = PlateComparison.DetailWidth, height = PlateComparison.DetailHeight;
+        var fixture = Fixture("empty");
+        var empty = new byte[width * height];
+        for (var y = 0; y < height; y++)
+            for (var x = 0; x < width; x++)
+                empty[y * width + x] = fixture[y / 4 * W + x / 4];
+
+        var shifted = ShiftPlate(empty, width, height, 1, 12, 40);
+        var zone = Defaults with { Left = 0.17, Top = 0.20, Right = 0.83, Bottom = 0.83 };
+        Assert.Equal(PlateVerdict.Empty, PlateComparison.Compare(empty, shifted, zone).Verdict);
+        for (var y = 240; y < 242; y++)
+            shifted.AsSpan(y * width + 320, 7).Fill(230);
+        Assert.Equal(PlateVerdict.ObjectSeen, PlateComparison.Compare(empty, shifted, zone).Verdict);
+    }
+
+    [Fact]
+    public void A_shift_that_takes_the_detection_zone_out_of_view_cannot_confirm_the_plate()
+    {
+        var empty = Fixture("empty");
+        var shifted = ShiftPlate(empty, W, H, 1, 3, 15);
+        Assert.Equal(PlateVerdict.Unknown, PlateComparison.Compare(empty, shifted, Defaults).Verdict);
+    }
+
+    private static byte[] ShiftPlate(byte[] empty, int width, int height, double zoom, int dx, int dy)
+    {
+        var shifted = new byte[empty.Length];
+        for (var y = 0; y < height; y++)
+            for (var x = 0; x < width; x++)
+            {
+                var sx = Math.Clamp((int)Math.Round((x - dx) / zoom), 0, width - 1);
+                var sy = Math.Clamp((int)Math.Round((y - dy) / zoom), 0, height - 1);
+                shifted[y * width + x] = empty[sy * width + sx];
+            }
+        return shifted;
+    }
+
+    [Fact]
+    public void An_object_warning_requires_a_check_from_the_current_wait()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var seen = new PlateCheckResult(PlateCheckResult.Object, 2, now);
+        Assert.Equal(PlateCheckService.ObjectOnBuildPlate,
+            PlateCheckService.BuildPlateBlockReason(seen, now.AddSeconds(-1), now.AddSeconds(-10)));
+        Assert.Equal(PlateCheckService.PlateNotConfirmed,
+            PlateCheckService.BuildPlateBlockReason(seen, now.AddSeconds(1), now.AddSeconds(-10)));
+        Assert.Equal(PlateCheckService.PlateNotConfirmed,
+            PlateCheckService.BuildPlateBlockReason(seen, now.AddSeconds(-10), now.AddSeconds(1)));
+    }
+
     [Fact]
     public void Frames_of_the_wrong_size_cannot_be_compared()
     {

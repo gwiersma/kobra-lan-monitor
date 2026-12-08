@@ -139,6 +139,16 @@ internal static class MoonrakerEndpoints
                 api_version = new[] { 1, 5, 0 },
                 api_version_string = "1.5.0",
                 machine_name = appSettings.ActivePrinter?.Name ?? state.SlicerPrinterModel?.Name ?? "Kobra LAN Monitor",
+                kobra_drying = new
+                {
+                    minMinutes = DryingPresets.MinMinutes,
+                    maxMinutes = DryingPresets.MaxMinutes,
+                    presets = DryingPresets.All.Select(p => new
+                    {
+                        p.Id, p.Name, minutes = p.Hours * 60, aceProTemp = p.TargetTemp,
+                        ace2ProTemp = p.TemperatureFor(DryingPresets.Ace2ProMaxTemp),
+                    }),
+                },
             },
         }));
 
@@ -180,7 +190,8 @@ internal static class MoonrakerEndpoints
         app.MapGet("/server/files/directory", () =>
             Results.Json(new { result = new { dirs = Array.Empty<object>(), files = Array.Empty<object>(), disk_usage = new { total = 1L << 34, used = 0L, free = 1L << 34 }, root_info = new { name = "gcodes", permissions = "rw" } } }));
 
-        app.MapPost("/server/files/upload", async (HttpRequest req, PrintQueueService queue, ILoggerFactory lf, CancellationToken ct) =>
+        app.MapPost("/server/files/upload", async (HttpRequest req, PrintQueueService queue,
+            PlateCheckService plate, ILoggerFactory lf, CancellationToken ct) =>
         {
             if (appSettings.ActivePrinter == null) return Error(409, "No active printer.");
             if (!req.HasFormContentType) return Error(400, "Multipart form upload required.");
@@ -194,6 +205,8 @@ internal static class MoonrakerEndpoints
             {
                 try { startOptions = JsonSerializer.Deserialize<PrintStartOptions>(options.ToString(), StartOptionsJson); }
                 catch (JsonException) { return Error(400, "Invalid print start options."); }
+                if (startOptions is { HasValidDrying: false })
+                    return Error(400, "Choose a drying preset and a duration from 1 to 24 hours.");
             }
 
             // print=true puts it in line, otherwise on hold, like the OctoPrint upload. Orca sends
@@ -204,6 +217,9 @@ internal static class MoonrakerEndpoints
             try { job = await queue.AddAsync(file.FileName, stream, ct, hold: !print, startOptions: startOptions); }
             catch (InvalidDataException ex) { return Error(400, ex.Message); }
             if (job == null) return Error(409, "No active printer.");
+            var blockReason = print && appSettings.ActivePrinter is { } printer && printer.Id == job.PrinterId
+                ? plate.QueueBlockReason(printer, queue.View())
+                : null;
 
             lf.CreateLogger("SlicerUpload").LogInformation("Moonraker upload {FileName} (print={Print})", job.FileName, print);
             return Results.Json(new
@@ -213,6 +229,7 @@ internal static class MoonrakerEndpoints
                     item = new { path = job.FileName, root = "gcodes", size = job.SizeBytes, permissions = "rw" },
                     print_started = false,
                     print_queued = print,
+                    kobra_queue_block_reason = blockReason,
                     action = "create_file",
                 },
             }, statusCode: StatusCodes.Status201Created);

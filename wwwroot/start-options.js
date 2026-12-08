@@ -21,8 +21,12 @@ window.startOptions = (() => {
     const values = merged(job, printerDefaults);
     const choices = OPTIONS.filter(([key]) => values[key] != null)
       .map(([key, , short]) => values[key] ? short : `no ${short}`);
-    const drying = dryingChoice(job?.startOptions) || dryingChoice(printerDefaults);
-    if (drying) choices.push({ off: 'no drying', before: 'dry first', during: 'dry while printing' }[drying]);
+    const dryingOptions = dryingChoice(job?.startOptions) ? job.startOptions : printerDefaults;
+    const drying = dryingChoice(dryingOptions);
+    if (drying) {
+      choices.push([{ off: 'no drying', before: 'dry first', during: 'dry while printing' }[drying],
+        dryingOptions.dryingPreset, dryingOptions.dryingMinutes && `${dryingOptions.dryingMinutes / 60} h`].filter(Boolean).join(' '));
+    }
     return choices.join(', ');
   }
 
@@ -41,6 +45,9 @@ window.startOptions = (() => {
     select.dataset.key = 'drying';
     select.append(new Option(fallback, ''), ...Object.entries(DRYING).map(([value, name]) => new Option(name, value)));
     select.value = dryingChoice(options);
+    select.dataset.original = select.value;
+    select.dataset.preset = options?.dryingPreset ?? '';
+    select.dataset.minutes = options?.dryingMinutes ?? '';
     row.append(text, select);
     return row;
   }
@@ -77,13 +84,17 @@ window.startOptions = (() => {
 
   function read(container) {
     const rows = field(container);
-    const value = rows.querySelector('[data-key="drying"]').value;
+    const drying = rows.querySelector('[data-key="drying"]');
+    const value = drying.value;
+    const keepDryingSettings = (value === 'before' || value === 'during') && value === drying.dataset.original;
     const options = Object.fromEntries([...rows.querySelectorAll('select:not([data-key="drying"])')]
       .map(select => [select.dataset.key, select.value === '' ? null : select.value === 'true']));
     return {
       ...options,
       dryFirst: value === 'before' ? true : value === 'off' ? false : null,
       dryDuring: value === 'during' ? true : null,
+      dryingPreset: keepDryingSettings ? drying.dataset.preset || null : null,
+      dryingMinutes: keepDryingSettings && drying.dataset.minutes ? Number(drying.dataset.minutes) : null,
     };
   }
 

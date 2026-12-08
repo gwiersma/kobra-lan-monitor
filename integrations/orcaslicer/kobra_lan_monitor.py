@@ -4,7 +4,7 @@
 # name = "Kobra LAN Monitor"
 # description = "Send prints and calibration choices to Kobra LAN Monitor and sync ACE slots."
 # author = "Kobra LAN Monitor contributors"
-# version = "0.2.0"
+# version = "0.2.4"
 # ///
 
 import json
@@ -17,6 +17,7 @@ import time
 import uuid
 import zipfile
 from contextlib import contextmanager
+from html import escape
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -27,11 +28,17 @@ import orca
 pa = orca.printer_agent
 AGENT_ID = "kobra_lan_monitor"
 AGENT_NAME = "Kobra LAN Monitor"
+AGENT_VERSION = "0.2.4"
 OPTIONS_FIELD = "kobra_start_options"
 DRY_DURING_FEATURE = "kobra_dry_during"
+QUEUE_NOTICES = {
+    "object_on_build_plate": "Job queued: an object was detected on the build plate.",
+    "plate_not_confirmed": "Job queued: waiting for the build plate to be confirmed clear.",
+}
 STATUS_PATH = "/printer/objects/query?print_stats&virtual_sdcard&extruder&heater_bed"
 LANES_PATH = "/server/database/item?namespace=lane_data"
-OK, FAILED, UNSUPPORTED = 0, -1, -7010
+OK, FAILED, CANCELLED, UNSUPPORTED = 0, -1, -18, -7010
+CONNECT_FAILED = 1
 STORAGE_READY = 1 << 8
 FLOW_SUPPORTED = (1 << 15) | (1 << 16)
 
@@ -126,8 +133,30 @@ def start_options(params):
     return settings
 
 
-def choose_drying(info, busy, queued):
+def choose_drying(info, busy, queued, cancelled):
     support = DRY_DURING_FEATURE in info.get("components", [])
+    controls = info.get("kobra_drying") or {}
+    presets = {preset["id"]: preset for preset in controls.get("presets", [])}
+    minimum = controls.get("minMinutes", 60)
+    maximum = controls.get("maxMinutes", 1440)
+    preset_options = []
+    for preset in presets.values():
+        name, preset_id = escape(preset["name"]), escape(preset["id"])
+        ace, ace2, minutes = int(preset["aceProTemp"]), int(preset["ace2ProTemp"]), int(preset["minutes"])
+        temps = f"{ace} °C" if ace == ace2 else f"{ace} / {ace2} °C"
+        preset_options.append(f'<option value="{preset_id}" data-hours="{minutes / 60:g}">{name} · {temps}</option>')
+    preset_fields = ""
+    if presets:
+        preset_fields = f"""<fieldset id="drying-settings" hidden disabled>
+  <p><label for="preset">Material preset</label>
+  <select id="preset">
+    <option value="">Automatic from ACE materials</option>
+    {"".join(preset_options)}
+  </select></p>
+  <p><label for="hours">Drying time (hours)</label>
+  <input id="hours" type="number" min="{minimum / 60:g}" max="{maximum / 60:g}" step="0.5" placeholder="Automatic"></p>
+  <small>Temperatures shown for ACE Pro / ACE 2 Pro.</small>
+</fieldset>"""
     during = ('<option value="during">During printing</option>' if support else
               '<option value="during" disabled>During printing (requires an updated monitor)</option>')
     action = "Add to queue" if queued else "Upload on hold"
@@ -135,8 +164,20 @@ def choose_drying(info, busy, queued):
                       if busy else "The monitor starts the job when the printer and build plate are ready.")
     if not queued:
         printer_status = "This job stays on hold until you release it in Kobra LAN Monitor."
-    result = orca.host.ui.show_dialog(
-        title="Kobra LAN Monitor · Print options", width=450, height=285,
+    result = None
+    done = threading.Event()
+
+    def submit(payload):
+        nonlocal result
+        result = payload
+        done.set()
+
+    # OrcaSlicer opens the modal on its UI thread and returns a window handle immediately.
+    # The print worker can wait for the Submit or Cancel callback without blocking the UI.
+    ui = orca.host.ui
+    window = ui.create_window(
+        title="Kobra LAN Monitor · Print options", width=480, height=390 if presets else 285,
+        style=ui.WINDOW_MODAL, on_submit=submit, on_close=done.set,
         html=f"""<form id="job-options">
   <p>{printer_status}</p>
   <label for="drying">Filament drying</label>
@@ -146,26 +187,64 @@ def choose_drying(info, busy, queued):
     <option value="before">Before printing</option>
     {during}
   </select>
+  {preset_fields}
   <p><button type="submit">{action}</button> <button type="button" id="cancel">Cancel</button></p>
 </form>
 <script>
+const mode = document.getElementById('drying');
+const settings = document.getElementById('drying-settings');
+const preset = document.getElementById('preset');
+const hours = document.getElementById('hours');
+if (settings) {{
+  mode.addEventListener('change', () => {{
+    const enabled = mode.value === 'before' || mode.value === 'during';
+    settings.disabled = settings.hidden = !enabled;
+  }});
+  preset.addEventListener('change', () => {{
+    hours.placeholder = preset.selectedOptions[0].dataset.hours || 'Automatic';
+  }});
+}}
 document.getElementById('job-options').addEventListener('submit', event => {{
   event.preventDefault();
-  window.orca.submit({{drying: document.getElementById('drying').value}});
+  const choice = {{drying: mode.value}};
+  if (settings && !settings.disabled) {{
+    if (preset.value) choice.preset = preset.value;
+    if (hours.value) choice.minutes = Math.round(hours.valueAsNumber * 60);
+  }}
+  window.orca.submit(choice);
 }});
 document.getElementById('cancel').addEventListener('click', () => window.orca.close());
 </script>""",
     )
-    if result is None:
+    while not done.wait(0.1):
+        if not window.is_open():
+            raise UploadCancelled()
+        if cancelled():
+            window.close()
+            raise UploadCancelled()
+    if result is None or cancelled():
         raise UploadCancelled()
     drying = result.get("drying")
     if drying == "default":
         return {}
-    if drying in ("off", "before"):
-        return {"dryFirst": drying == "before"}
-    if drying == "during" and support:
-        return {"dryDuring": True}
-    raise ValueError("Invalid filament drying option.")
+    if drying == "off":
+        return {"dryFirst": False}
+    if drying == "before":
+        options = {"dryFirst": True}
+    elif drying == "during" and support:
+        options = {"dryDuring": True}
+    else:
+        raise ValueError("Invalid filament drying option.")
+    preset, minutes = result.get("preset"), result.get("minutes")
+    if preset is not None:
+        if preset not in presets:
+            raise ValueError("Choose a supported filament drying preset.")
+        options["dryingPreset"] = preset
+    if minutes is not None:
+        if not presets or type(minutes) is not int or not minimum <= minutes <= maximum:
+            raise ValueError("Choose a drying duration within the monitor's range.")
+        options["dryingMinutes"] = minutes
+    return options
 
 
 @contextmanager
@@ -237,7 +316,23 @@ def status_message(status, lanes):
 
 def preset_value(key):
     preset = orca.host.preset_bundle().current_printer_preset()
+    if preset is None:
+        return ""
     return str(preset.config_value(key) or "").strip('"')
+
+
+def preset_address():
+    host = preset_value("print_host")
+    parsed = urlsplit(host if "://" in host else "http://" + host)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username is not None:
+        return "", ""
+    port = preset_value("printhost_port")
+    if port:
+        hostname = parsed.hostname
+        if ":" in hostname:
+            hostname = f"[{hostname}]"
+        parsed = parsed._replace(netloc=f"{hostname}:{port}")
+    return parsed.netloc, parsed.geturl()
 
 
 class KobraAgent(pa.PrinterAgentBase):
@@ -252,7 +347,7 @@ class KobraAgent(pa.PrinterAgentBase):
         return AGENT_NAME
 
     def get_agent_info(self):
-        return pa.AgentInfo(AGENT_ID, AGENT_NAME, "0.2.0", "Queue prints with calibration and drying choices")
+        return pa.AgentInfo(AGENT_ID, AGENT_NAME, AGENT_VERSION, "Queue prints with calibration and drying choices")
 
     def _store(self, key, callback):
         self.callbacks[key] = callback
@@ -266,6 +361,7 @@ class KobraAgent(pa.PrinterAgentBase):
     def set_on_local_connect_fn(self, fn): return self._store("connect", fn)
     def set_on_local_message_fn(self, fn): return self._store("status", fn)
     def set_on_message_fn(self, fn): return self._store("message", fn)
+    def set_on_user_message_fn(self, fn): return self._store("user_message", fn)
     def set_on_printer_connected_fn(self, fn): return self._store("ready", fn)
     def set_on_subscribe_failure_fn(self, fn): return self._store("subscribe_failure", fn)
     def set_server_callback(self, fn): return self._store("server_error", fn)
@@ -279,11 +375,12 @@ class KobraAgent(pa.PrinterAgentBase):
         }))
 
     def start_discovery(self, start, sending):
-        host = preset_value("print_host") if start else ""
-        if host:
-            parsed = urlsplit(host if "://" in host else "http://" + host)
-            if parsed.hostname:
-                self._announce(parsed.hostname, parsed.netloc, preset_value("printer_model"))
+        if start:
+            dev_id, address = preset_address()
+            if address:
+                # Orca queues discovery on its UI thread. It can first register a new
+                # preset host or reuse its existing device and access code.
+                self._announce(dev_id, address, preset_value("printer_model"))
         return True
 
     def get_user_selected_machine(self): return self.selected
@@ -295,11 +392,16 @@ class KobraAgent(pa.PrinterAgentBase):
     def connect_printer(self, params):
         self.disconnect_printer()
         try:
-            # Keep the host URL from the connection selected by OrcaSlicer, including its port.
             host = params.host
             if not host:
                 raise ValueError("Set the Kobra LAN Monitor URL in the printer preset.")
-            if "://" in host:
+            preset_id, address = preset_address()
+            password = params.password
+            if params.dev_id and params.dev_id == preset_id:
+                # Orca supplies the parsed host separately from the scheme and drops the path.
+                base_url = address
+                password = preset_value("printhost_apikey") or password
+            elif "://" in host:
                 base_url = host
             else:
                 if ":" in host and not host.startswith("["):
@@ -307,7 +409,7 @@ class KobraAgent(pa.PrinterAgentBase):
                 port = f":{params.port}" if params.port else ""
                 scheme = "https" if params.use_ssl else "http"
                 base_url = f"{scheme}://{host}{port}"
-            client = Monitor(base_url, params.password, params.ca_file)
+            client = Monitor(base_url, password, params.ca_file)
             stop = threading.Event()
             connection = (stop, client, params.dev_id or params.host)
             self.connection = connection
@@ -315,7 +417,7 @@ class KobraAgent(pa.PrinterAgentBase):
             threading.Thread(target=self._poll, args=(*connection, model), daemon=True).start()
         except (ValueError, OSError, RuntimeError) as error:
             self.disconnect_printer()
-            self._emit("connect", FAILED, params.dev_id, str(error))
+            self._emit("connect", CONNECT_FAILED, params.dev_id, str(error))
             return FAILED
         return OK
 
@@ -343,10 +445,8 @@ class KobraAgent(pa.PrinterAgentBase):
                 self.snapshot = (dev_id, message, bool(lanes))
                 if info is not None:
                     connected = True
-                    self._announce(dev_id, urlsplit(client.base_url).netloc, model,
-                                   info.get("machine_name") or AGENT_NAME)
+                    self._announce(dev_id, client.base_url, model, info.get("machine_name") or AGENT_NAME)
                     self._emit("connect", OK, dev_id, "0")
-                    self._emit("ready", dev_id)
                 self._emit("status", dev_id, message)
                 last_error = None
             except (OSError, ValueError, KeyError) as error:
@@ -356,7 +456,7 @@ class KobraAgent(pa.PrinterAgentBase):
                 self.snapshot = None
                 if str(error) != last_error:
                     last_error = str(error)
-                    self._emit("connect", FAILED, dev_id, last_error)
+                    self._emit("connect", CONNECT_FAILED, dev_id, last_error)
             stop.wait(4)
 
     def get_filament_sync_mode(self): return pa.FilamentSyncMode.Pull
@@ -370,8 +470,32 @@ class KobraAgent(pa.PrinterAgentBase):
 
     def get_camera_stream_mode(self): return pa.CameraStreamMode.None_
     def get_camera_url(self): return ""
-    def send_message(self, dev_id, json_str, qos, flag): return UNSUPPORTED
-    def send_message_to_printer(self, dev_id, json_str, qos, flag): return UNSUPPORTED
+
+    def send_message(self, dev_id, json_str, qos, flag):
+        return self.send_message_to_printer(dev_id, json_str, qos, flag)
+
+    def send_message_to_printer(self, dev_id, json_str, qos, flag):
+        snapshot = self.snapshot
+        if snapshot is None or snapshot[0] != dev_id:
+            return UNSUPPORTED
+        try:
+            message = json.loads(json_str)
+        except ValueError:
+            return FAILED
+        if not isinstance(message, dict):
+            return UNSUPPORTED
+        info, pushing = message.get("info"), message.get("pushing")
+        if isinstance(info, dict) and info.get("command") == "get_version":
+            # Orca waits for a version and a full status before enabling the print dialog.
+            self._emit("status", dev_id, json.dumps({"info": {
+                "command": "get_version", "result": "success",
+                "module": [{"name": "ota", "sw_ver": AGENT_VERSION, "product_name": AGENT_NAME}],
+            }}))
+            return OK
+        if isinstance(pushing, dict) and pushing.get("command") == "pushall":
+            self._emit("status", dev_id, snapshot[1])
+            return OK
+        return UNSUPPORTED
 
     def _send(self, params, update_fn, cancel_fn, queued):
         try:
@@ -387,27 +511,34 @@ class KobraAgent(pa.PrinterAgentBase):
             if params.project_name == "verify_job":
                 return OK
             if cancelled():
-                return FAILED
+                return CANCELLED
             printer_state = client.request(STATUS_PATH)["status"].get("print_stats", {}).get("state")
             options = start_options(params) if queued else {}
-            options.update(choose_drying(info, printer_state in ("printing", "paused"), queued))
+            options.update(choose_drying(info, printer_state in ("printing", "paused"), queued, cancelled))
             if cancelled():
-                return FAILED
+                return CANCELLED
             if update_fn:
                 update_fn(0, 0, "Preparing G-code…")
             with plate_gcode(params) as (name, stream, size):
                 if size == 0:
                     raise ValueError("OrcaSlicer produced an empty G-code file.")
-                client.upload(name, stream, size, queued, options, update_fn, cancelled)
+                uploaded = client.upload(name, stream, size, queued, options, update_fn, cancelled)
         except UploadCancelled:
-            return FAILED
-        except (OSError, ValueError, KeyError, zipfile.BadZipFile) as error:
+            return CANCELLED
+        except (OSError, RuntimeError, ValueError, KeyError, zipfile.BadZipFile) as error:
             print(f"[{AGENT_ID}] {error}")
             if update_fn:
-                update_fn(1, 0, str(error))
+                update_fn(1, FAILED, str(error))
             return FAILED
         if update_fn:
             update_fn(6, 100, "Job queued" if queued else "Job uploaded on hold")
+        notice = QUEUE_NOTICES.get(uploaded.get("kobra_queue_block_reason")) if queued else None
+        if notice:
+            try:
+                ui = orca.host.ui
+                ui.push_notification(ui.NotificationLevel.WarningNotificationLevel, notice)
+            except (AttributeError, RuntimeError) as error:
+                print(f"[{AGENT_ID}] Job queued. Could not show notification: {error}")
         return OK
 
     def start_send_gcode_to_sdcard(self, params, update_fn, cancel_fn, wait_fn):
@@ -444,5 +575,15 @@ class KobraPlugin(orca.base):
         root = Path(tempfile.gettempdir())
         if hasattr(os, "getuid"):
             root /= f"orcaslicer_{os.getuid()}"
-        orca.request_permissions(fs_read=[str(root / "orcaslicer_model" / "*")], threading=True)
+        network_http = []
+        if preset_value("printer_agent") == AGENT_ID:
+            _, address = preset_address()
+            if address:
+                parsed = urlsplit(address)
+                hostname = parsed.hostname
+                if ":" in hostname:
+                    hostname = f"[{hostname}]"
+                network_http.append(f"{parsed.scheme}://{hostname}")
+        orca.request_permissions(fs_read=[str(root / "orcaslicer_model" / "*")],
+                                 network_http=network_http, threading=True)
         orca.register_capability(KobraAgent)

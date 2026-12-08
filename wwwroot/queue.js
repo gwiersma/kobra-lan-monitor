@@ -56,6 +56,11 @@ function render(view) {
   } else if (active || ['printing', 'paused'].includes(view.printerState)) {
     title.textContent = 'Printing';
     hint.textContent = 'Once this print is done, clear the plate and confirm here.';
+  } else if (waiting && view.plateBlockReason === 'object_on_build_plate') {
+    title.textContent = 'Object detected on the build plate';
+    hint.textContent = waiting === 1
+      ? 'Job queued: an object was detected on the build plate.'
+      : `${waiting} jobs queued: an object was detected on the build plate.`;
   } else {
     title.textContent = 'Is the build plate clear?';
     hint.textContent = waiting
@@ -90,6 +95,8 @@ function render(view) {
     const idx = pending.indexOf(j);
     if (j.status === 'Queued') pos++;
     const copyInfo = j.copies > 1 ? `copy ${Math.min(j.copiesDone + 1, j.copies)}/${j.copies}` : '';
+    const status = j.status === 'Queued' && j.prePrintDrying && !j.prePrintDrying.complete
+      ? 'Drying before print' : STATUS_LABELS[j.status] || j.status;
     const meta = [copyInfo, fmtSize(j.sizeBytes),
       j.startedAt && !isPending ? 'started ' + fmtTime(j.startedAt) : 'added ' + fmtTime(j.addedAt)].filter(Boolean).join(' · ');
     const id = esc(j.id);
@@ -107,7 +114,7 @@ function render(view) {
       ${jobThumb(j)}
       <div class="job-main">
         <div class="job-name">${esc(j.fileName)}</div>
-        <div class="job-meta"><span class="badge ${esc(j.status)}">${esc(STATUS_LABELS[j.status] || j.status)}</span>${esc(meta)}</div>
+        <div class="job-meta"><span class="badge ${esc(j.status)}">${esc(status)}</span>${esc(meta)}</div>
         ${jobFacts(j)}
       </div>
       <div class="job-controls">
