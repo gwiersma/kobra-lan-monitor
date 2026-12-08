@@ -154,7 +154,7 @@ internal static class MoonrakerEndpoints
 
         // Only the objects Orca asks for at connect; anything else (mmu, box) is left out of the status,
         // which tells Orca that system isn't there.
-        app.MapGet("/printer/objects/query", (HttpRequest req, PrinterState state) =>
+        app.MapGet("/printer/objects/query", (HttpRequest req, PrinterState state, PrintQueueService queue, PlateCheckService plate) =>
         {
             var status = new Dictionary<string, object>();
             var asked = req.Query.Keys;
@@ -174,6 +174,15 @@ internal static class MoonrakerEndpoints
                 status["heater_bed"] = new { temperature = state.BedTemp ?? 0, target = state.BedTargetTemp ?? 0 };
             if (asked.Contains("fan"))
                 status["fan"] = new { speed = (state.FanSpeedPct ?? 0) / 100.0 };
+            if (asked.Contains("kobra_queue") && appSettings.ActivePrinter is { } printer)
+            {
+                var view = queue.View(includeAceWarnings: false);
+                status["kobra_queue"] = new
+                {
+                    has_queued_jobs = view.Jobs.Any(job => job.Status == QueueJobStatus.Queued),
+                    plate_block_reason = plate.QueueBlockReason(printer, view),
+                };
+            }
             return Results.Json(new { result = new { eventtime = Environment.TickCount64 / 1000.0, status } });
         });
 
@@ -218,7 +227,7 @@ internal static class MoonrakerEndpoints
             catch (InvalidDataException ex) { return Error(400, ex.Message); }
             if (job == null) return Error(409, "No active printer.");
             var blockReason = print && appSettings.ActivePrinter is { } printer && printer.Id == job.PrinterId
-                ? plate.QueueBlockReason(printer, queue.View())
+                ? plate.QueueBlockReason(printer, queue.View(includeAceWarnings: false))
                 : null;
 
             lf.CreateLogger("SlicerUpload").LogInformation("Moonraker upload {FileName} (print={Print})", job.FileName, print);

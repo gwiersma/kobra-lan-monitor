@@ -106,7 +106,7 @@ class OrcaAgentTests(unittest.TestCase):
 
         self.module.orca.host.ui = SimpleNamespace(WINDOW_MODAL=1, create_window=create_window)
         info = {"components": [self.module.DRY_DURING_FEATURE]}
-        self.assertEqual(self.module.choose_drying(info, busy=True, queued=True, cancelled=lambda: False),
+        self.assertEqual(self.module.choose_print_options(info, busy=True, queued=True, cancelled=lambda: False),
                          {"dryDuring": True})
 
     def test_dismissing_modal_cancels_the_upload(self):
@@ -115,7 +115,7 @@ class OrcaAgentTests(unittest.TestCase):
 
         self.module.orca.host.ui = SimpleNamespace(WINDOW_MODAL=1, create_window=create_window)
         with self.assertRaises(self.module.UploadCancelled):
-            self.module.choose_drying({}, busy=False, queued=False, cancelled=lambda: False)
+            self.module.choose_print_options({}, busy=False, queued=False, cancelled=lambda: False)
 
     def test_modal_preserves_preset_and_time_for_both_drying_modes(self):
         info = {
@@ -134,8 +134,30 @@ class OrcaAgentTests(unittest.TestCase):
                     options["on_submit"]({"drying": mode, "preset": "PETG", "minutes": 90})
 
                 self.module.orca.host.ui = SimpleNamespace(WINDOW_MODAL=1, create_window=create_window)
-                self.assertEqual(self.module.choose_drying(info, busy=False, queued=True, cancelled=lambda: False),
+                self.assertEqual(self.module.choose_print_options(info, busy=False, queued=True, cancelled=lambda: False),
                                  {key: True, "dryingPreset": "PETG", "dryingMinutes": 90})
+
+    def test_modal_selects_per_job_resonance_independent_of_drying(self):
+        for choice, expected in (("default", {}), ("on", {"vibrationCompensation": True}),
+                                 ("off", {"vibrationCompensation": False})):
+            with self.subTest(choice=choice):
+                def create_window(**options):
+                    self.assertIn("Resonance compensation", options["html"])
+                    self.assertIn("An object was detected on the build plate", options["html"])
+                    options["on_submit"]({"drying": "default", "resonance": choice})
+
+                self.module.orca.host.ui = SimpleNamespace(WINDOW_MODAL=1, create_window=create_window)
+                self.assertEqual(self.module.choose_print_options(
+                    {}, busy=False, queued=True, cancelled=lambda: False,
+                    plate_block_reason=self.module.OBJECT_ON_PLATE), expected)
+
+    def test_native_bed_leveling_can_inherit_the_printer_default(self):
+        status = json.loads(self.module.status_message({}, {}))
+        self.assertEqual(status["print"]["support_bed_leveling"], 2)
+        params = SimpleNamespace(auto_bed_leveling=2, auto_flow_cali=2)
+        self.assertEqual(self.module.start_options(params), {})
+        params.auto_bed_leveling = 1
+        self.assertEqual(self.module.start_options(params), {"autoLeveling": True})
 
     def test_confirmed_object_notifies_after_a_successful_queue_upload(self):
         client = Mock()
@@ -143,16 +165,37 @@ class OrcaAgentTests(unittest.TestCase):
         client.request.return_value = {"status": {}}
         client.upload.return_value = {"kobra_queue_block_reason": "object_on_build_plate"}
         self.agent.connection = (self.module.threading.Event(), client, "monitor")
-        ui = SimpleNamespace(NotificationLevel=SimpleNamespace(WarningNotificationLevel=1), push_notification=Mock())
+        ui = SimpleNamespace(message=Mock())
         self.module.orca.host.ui = ui
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "plate.gcode"
             path.write_text("G1 X2\n")
             params = SimpleNamespace(filename=str(path), dev_id="monitor", project_name="Test", plate_index=1,
                                      auto_bed_leveling=2, auto_flow_cali=2, task_vibration_cali=False)
-            with patch.object(self.module, "choose_drying", return_value={}):
+            with patch.object(self.module, "choose_print_options", return_value={"vibrationCompensation": True}):
                 result = self.agent.start_local_print(params, None, None)
 
         self.assertEqual(result, self.module.OK)
         client.upload.assert_called_once()
-        ui.push_notification.assert_called_once_with(1, "Job queued: an object was detected on the build plate.")
+        self.assertEqual(client.upload.call_args.args[4], {"vibrationCompensation": True})
+        ui.message.assert_called_once_with(
+            "Job queued due to an object on the build plate. Please remove the object, "
+            "then select “Plate is clear” on the Queue tab in Kobra LAN Monitor.",
+            title="Build plate issue", icon="info")
+
+    def test_object_detected_after_upload_notifies_once_per_wait(self):
+        ui = SimpleNamespace(NotificationLevel=SimpleNamespace(ImportantNotificationLevel=1), push_notification=Mock())
+        self.module.orca.host.ui = ui
+        blocked = {"has_queued_jobs": True, "plate_block_reason": self.module.OBJECT_ON_PLATE}
+
+        self.agent._notify_waiting_jobs(dict(blocked, has_queued_jobs=False))
+        self.agent._notify_waiting_jobs({"has_queued_jobs": True, "plate_block_reason": "plate_not_confirmed"})
+        ui.push_notification.assert_not_called()
+        self.agent._notify_waiting_jobs(blocked)
+        self.agent._notify_waiting_jobs(blocked)
+        ui.push_notification.assert_called_once_with(
+            1, "Build plate issue: Job queued due to an object on the build plate. Please remove the object, "
+               "then select “Plate is clear” on the Queue tab in Kobra LAN Monitor.")
+        self.agent._notify_waiting_jobs({})
+        self.agent._notify_waiting_jobs(blocked)
+        self.assertEqual(ui.push_notification.call_count, 2)

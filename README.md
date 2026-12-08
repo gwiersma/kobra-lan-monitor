@@ -4,7 +4,7 @@ A self-hosted web app for Anycubic Kobra printers (Kobra 3 / S1 generation) with
 
 ## Features
 
-Monitor print progress, temperatures and camera feeds, browse printer files and time-lapses, and control prints from your phone or desktop. Queue jobs from OrcaSlicer over Moonraker or send bed leveling and flow calibration choices with the optional printer agent. Upload G-code from OctoPrint-compatible slicers, or slice STL, STEP and 3MF files with the built-in OrcaSlicer. Preview toolpaths in 3D and inspect individual layers before printing. Draw a detection zone on the empty build plate photo so the camera checks for small objects before the next job. See remaining filament and humidity on the ACE card, use drying presets for ACE Pro and ACE 2 Pro, and map or sync filament slots. Integrate with Home Assistant through MQTT discovery or automate through the REST API. Run on Docker (amd64 or arm64), Kubernetes with Helm, or Windows, and use local login or OpenID Connect.
+Monitor print progress, temperatures and camera feeds, browse printer files and time-lapses, and control prints from your phone or desktop. Queue jobs from OrcaSlicer with per-job bed leveling, resonance compensation, flow calibration and ACE drying. Upload G-code from OctoPrint-compatible slicers, or slice STL, STEP and 3MF files with the built-in OrcaSlicer. Preview toolpaths in 3D and inspect individual layers before printing. Draw a camera detection zone so the queue can flag small objects on the build plate and tell you why a job is waiting. See remaining filament and humidity on the ACE card, use drying presets for ACE Pro and ACE 2 Pro, and map or sync filament slots. Integrate with Home Assistant through MQTT discovery or automate through the REST API. Run on Docker (amd64 or arm64), Kubernetes with Helm, or Windows, and use local login or OpenID Connect.
 
 ![Kobra LAN Monitor dashboard, live mid-print](docs/dashboard-screenshot.png)
 
@@ -105,7 +105,7 @@ The camera helps with the plate rule; it doesn't replace it.
 1. When you confirm the plate is clear, the app takes a camera picture of the empty plate. That's the reference.
 2. After the next print, once the printer is idle, it takes another picture and compares the plate area with the reference.
 3. Next to **Plate is clear** you see the picture and the result: *The camera sees an empty plate*, *The camera still sees something on the plate*, or *could not check*. **Check again** takes a new picture.
-4. If the camera still sees something, **Plate is clear** asks a second time before it continues.
+4. If the camera sees an object while a job is waiting, the Queue tab shows **Build plate issue**. Remove the object, then select **Plate is clear**. The app asks for confirmation if the camera's latest picture still shows an object.
 
 Under **Camera check…** you can:
 - turn the check off;
@@ -124,7 +124,7 @@ The camera can align a shifted build plate before comparing it with the empty re
 - **On hold:** jobs from a slicer's plain *Upload* or the built-in slicer wait on hold. **Release** puts them in line.
 - **Order:** move waiting jobs up or down with the arrows.
 - **Copies:** print a job several times with − / +. Every copy needs its own **Plate is clear**.
-- **Start options:** auto-leveling, resonance compensation, flow calibration, and ACE drying before or during printing. Set defaults per printer or override them per job. During-print drying starts once the printer reports that the job is printing, using the ACE's material preset.
+- **Start options** cover auto-leveling, resonance compensation, flow calibration, and ACE drying before or during printing. A job's **On** or **Off** choice overrides the monitor's printer defaults. If a job inherits a setting whose default is **Not sent**, the monitor omits that option from the start command and the printer decides. During-print drying starts once the printer reports that the job is printing. It uses the chosen material preset and duration, or selects them from the loaded ACE materials and preset times.
 - **Pause:** **Pause queue** stops new jobs from starting; a running print continues. **Clear queue** removes every waiting and held job of the active printer after a confirmation.
 - **When something goes wrong:** if a print fails or is cancelled, or the upload or start fails, the job is marked failed and **the queue pauses**. Nothing else starts until you press **Resume queue**. **Retry** puts the failed job back at the front and keeps the copies that already printed.
 - **History:** failed jobs are shown by default; **Show completed prints** adds the successful ones with their time and duration. **Print again** queues one again. Deleting a job from history also deletes its stored G-code.
@@ -192,19 +192,24 @@ This should list one lane per ACE slot. The app only answers what OrcaSlicer nee
 
 ### OrcaSlicer: send calibration choices with the print
 
-The [Kobra LAN Monitor printer agent](integrations/orcaslicer/kobra_lan_monitor.py) is an experimental desktop plugin for **Auto Bed Leveling** and **Flow Dynamics Calibration**. It requires OrcaSlicer 2.5.3 or later and Kobra LAN Monitor 1.2.0 or later. The monitor advertises support as `kobra_start_options` in its `/server/info` response.
+The [Kobra LAN Monitor printer agent](integrations/orcaslicer/kobra_lan_monitor.py) is an experimental desktop plugin for queuing jobs with calibration and drying settings. It requires OrcaSlicer 2.5.3 or later and Kobra LAN Monitor 1.2.0 or later. The monitor advertises support as `kobra_start_options` in its `/server/info` response.
 
-1. Download the [agent file](https://github.com/gwiersma/kobra-lan-monitor/releases/download/v1.3.0/kobra_lan_monitor.py). In OrcaSlicer's **Plugins** menu, choose **Install local plugin** and select that file. Enable the plugin and allow its requested access to temporary sliced projects and background threads.
+1. Download the agent from [GitHub Releases](https://github.com/gwiersma/kobra-lan-monitor/releases). To try changes ahead of a release, use the [agent file from the repository](integrations/orcaslicer/kobra_lan_monitor.py). In OrcaSlicer's **Plugins** menu, choose **Install local plugin** and select the file. Enable the plugin and allow its requested access to temporary sliced projects and background threads.
 2. Under **Preferences → Developer → Experimental Features**, enable **Use printer agents instead of print hosts**.
 3. In the printer preset, set **Basic information → Advanced → Printer Agent** to **Kobra LAN Monitor**. Set the print host to the monitor's URL and enter the monitor's **slicer API key**.
 4. Allow the plugin to access the monitor's URL. If you set or change the address after enabling the plugin, add the URL under **Plugins → Permissions → Network access**. In the **Device** tab, select the entry marked **(queue)** to connect it.
-5. Open OrcaSlicer's **Print** dialog and choose bed leveling and flow calibration. In **Kobra LAN Monitor · Print options**, choose **Before printing** or **During printing** to select a material preset and optionally change the drying time (1–24 hours). Leave the time blank to use the preset's time. Choose **Add to queue** to save those options with the job, even while the printer is busy. **Send** uploads a job on hold. **Auto** uses the monitor's printer default.
+5. In OrcaSlicer's **Print** dialog, choose **Auto Bed Leveling** and **Flow Dynamics Calibration**. **On** and **Off** apply to this job. **Auto** uses the monitor's printer default. Agent 0.2.5 adds **Auto** to the bed leveling menu and **Resonance compensation** to **Kobra LAN Monitor · Print options**, with **Printer default**, **On** and **Off** choices.
+6. In **Kobra LAN Monitor · Print options**, choose **Before printing** or **During printing** to set a material preset and an optional duration of 1–24 hours. Leave the duration blank to use the preset time. Choose **Add to queue** to save the settings with the job, even while the printer is busy. **Send** uploads a job on hold.
 
 The monitor starts the first queued job automatically when the printer is idle, the queue is running, and the build plate has been confirmed clear. Confirm it with **Plate is clear** on the monitor's **Queue** tab or enable automatic confirmation in the camera plate check. **During printing** requires Kobra LAN Monitor 1.2.1 or later, which advertises `kobra_dry_during` in `/server/info`.
 
 The material and time controls require Kobra LAN Monitor 1.3.0 and agent 0.2.4 or later. When you select a preset or override the time with **Before printing**, the monitor runs the ACE drying cycle before it sends the print to the printer.
 
-If the latest camera check for the current queue wait detects an object, the **Queue** tab shows why the job is waiting. The Orca agent also shows a notification if the object is already known when you add the job.
+With agent 0.2.5, Orca shows **Build plate issue** when you add a job and the latest camera check for the current queue wait found an object:
+
+> Job queued due to an object on the build plate. Please remove the object, then select “Plate is clear” on the Queue tab in Kobra LAN Monitor.
+
+Orca can also notify you if the camera detects an object after the upload, while a job is waiting. That requires agent 0.2.5 and a monitor build that includes `kobra_queue` in the response to `/printer/objects/query?kobra_queue`.
 
 If OrcaSlicer reports **Synchronizing device information timeout** or **Insert storage or free up space before printing**, open the active printer preset and confirm that **Printer Agent** is set to **Kobra LAN Monitor**. Installing the plugin only adds it to the list of agents. OrcaSlicer's built-in **Moonraker** agent still tries to synchronize over a WebSocket. If the same monitor address is already saved under another agent in OrcaSlicer, remove that device entry in OrcaSlicer, then select the saved preset again.
 

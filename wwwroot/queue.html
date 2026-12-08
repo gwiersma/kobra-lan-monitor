@@ -192,13 +192,13 @@
 
   <dialog class="profile-editor ace-mapping start-options" id="startOptions" aria-labelledby="startOptionsTitle">
     <h2 id="startOptionsTitle">Start options</h2>
-    <p class="hint">Sent to the printer when this print starts. Untested on a printer: if it ignores an option, tell us.</p>
+    <p class="hint">Choices here apply to this job and override the monitor’s printer defaults.</p>
     <form id="startOptionsForm">
       <div class="start-option-rows" id="startOptionsRows"></div>
       <div class="actions"><button class="primary" type="submit">Save for this print</button></div>
       <details>
         <summary>Printer defaults</summary>
-        <p class="hint">Used by every print that leaves an option on "Printer default".</p>
+        <p class="hint">Used when a job leaves an option on “Printer default”. With “Not sent”, the printer decides when the job has no override.</p>
         <div class="start-option-rows" id="startDefaultsRows"></div>
         <div class="actions"><button class="secondary" type="button" id="startDefaultsSave">Save printer defaults</button></div>
       </details>

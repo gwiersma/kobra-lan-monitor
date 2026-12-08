@@ -4,7 +4,7 @@
 # name = "Kobra LAN Monitor"
 # description = "Send prints and calibration choices to Kobra LAN Monitor and sync ACE slots."
 # author = "Kobra LAN Monitor contributors"
-# version = "0.2.4"
+# version = "0.2.5"
 # ///
 
 import json
@@ -28,14 +28,17 @@ import orca
 pa = orca.printer_agent
 AGENT_ID = "kobra_lan_monitor"
 AGENT_NAME = "Kobra LAN Monitor"
-AGENT_VERSION = "0.2.4"
+AGENT_VERSION = "0.2.5"
 OPTIONS_FIELD = "kobra_start_options"
 DRY_DURING_FEATURE = "kobra_dry_during"
+OBJECT_ON_PLATE = "object_on_build_plate"
+PLATE_ISSUE_TITLE = "Build plate issue"
+PLATE_CLEAR_INSTRUCTIONS = "Please remove the object, then select “Plate is clear” on the Queue tab in Kobra LAN Monitor."
 QUEUE_NOTICES = {
-    "object_on_build_plate": "Job queued: an object was detected on the build plate.",
+    OBJECT_ON_PLATE: f"Job queued due to an object on the build plate. {PLATE_CLEAR_INSTRUCTIONS}",
     "plate_not_confirmed": "Job queued: waiting for the build plate to be confirmed clear.",
 }
-STATUS_PATH = "/printer/objects/query?print_stats&virtual_sdcard&extruder&heater_bed"
+STATUS_PATH = "/printer/objects/query?print_stats&virtual_sdcard&extruder&heater_bed&kobra_queue"
 LANES_PATH = "/server/database/item?namespace=lane_data"
 OK, FAILED, CANCELLED, UNSUPPORTED = 0, -1, -18, -7010
 CONNECT_FAILED = 1
@@ -125,15 +128,11 @@ class Monitor:
 
 def start_options(params):
     # OrcaSlicer 2.5.3 passes 0=Off, 1=On, 2=Auto. Auto inherits the monitor's printer default.
-    # Its print dialog passes false for vibration regardless of the user, so leave that unset.
     pairs = (("autoLeveling", params.auto_bed_leveling), ("flowCalibration", params.auto_flow_cali))
-    settings = {name: mode == 1 for name, mode in pairs if mode in (0, 1)}
-    if params.task_vibration_cali:
-        settings["vibrationCompensation"] = True
-    return settings
+    return {name: mode == 1 for name, mode in pairs if mode in (0, 1)}
 
 
-def choose_drying(info, busy, queued, cancelled):
+def choose_print_options(info, busy, queued, cancelled, *, resonance_on=False, plate_block_reason=None):
     support = DRY_DURING_FEATURE in info.get("components", [])
     controls = info.get("kobra_drying") or {}
     presets = {preset["id"]: preset for preset in controls.get("presets", [])}
@@ -164,6 +163,11 @@ def choose_drying(info, busy, queued, cancelled):
                       if busy else "The monitor starts the job when the printer and build plate are ready.")
     if not queued:
         printer_status = "This job stays on hold until you release it in Kobra LAN Monitor."
+    elif plate_block_reason == OBJECT_ON_PLATE:
+        printer_status = f"{PLATE_ISSUE_TITLE}: An object was detected on the build plate. {PLATE_CLEAR_INSTRUCTIONS}"
+    elif plate_block_reason == "plate_not_confirmed":
+        printer_status = "This job will wait in the queue until the build plate is confirmed clear."
+    resonance_selected = " selected" if resonance_on else ""
     result = None
     done = threading.Event()
 
@@ -176,10 +180,16 @@ def choose_drying(info, busy, queued, cancelled):
     # The print worker can wait for the Submit or Cancel callback without blocking the UI.
     ui = orca.host.ui
     window = ui.create_window(
-        title="Kobra LAN Monitor · Print options", width=480, height=390 if presets else 285,
+        title="Kobra LAN Monitor · Print options", width=480, height=450 if presets else 330,
         style=ui.WINDOW_MODAL, on_submit=submit, on_close=done.set,
         html=f"""<form id="job-options">
   <p>{printer_status}</p>
+  <p><label for="resonance">Resonance compensation</label>
+  <select id="resonance">
+    <option value="default">Printer default</option>
+    <option value="on"{resonance_selected}>On</option>
+    <option value="off">Off</option>
+  </select></p>
   <label for="drying">Filament drying</label>
   <select id="drying">
     <option value="default">Printer default</option>
@@ -206,7 +216,7 @@ if (settings) {{
 }}
 document.getElementById('job-options').addEventListener('submit', event => {{
   event.preventDefault();
-  const choice = {{drying: mode.value}};
+  const choice = {{drying: mode.value, resonance: document.getElementById('resonance').value}};
   if (settings && !settings.disabled) {{
     if (preset.value) choice.preset = preset.value;
     if (hours.value) choice.minutes = Math.round(hours.valueAsNumber * 60);
@@ -224,15 +234,22 @@ document.getElementById('cancel').addEventListener('click', () => window.orca.cl
             raise UploadCancelled()
     if result is None or cancelled():
         raise UploadCancelled()
+    options = {}
+    resonance = result.get("resonance", "default")
+    if resonance in ("on", "off"):
+        options["vibrationCompensation"] = resonance == "on"
+    elif resonance != "default":
+        raise ValueError("Invalid resonance compensation option.")
     drying = result.get("drying")
     if drying == "default":
-        return {}
+        return options
     if drying == "off":
-        return {"dryFirst": False}
+        options["dryFirst"] = False
+        return options
     if drying == "before":
-        options = {"dryFirst": True}
+        options["dryFirst"] = True
     elif drying == "during" and support:
-        options = {"dryDuring": True}
+        options["dryDuring"] = True
     else:
         raise ValueError("Invalid filament drying option.")
     preset, minutes = result.get("preset"), result.get("minutes")
@@ -305,7 +322,7 @@ def status_message(status, lanes):
     settings = {
         "command": "push_status", "msg": 0, "support_mqtt_alive": True,
         "sdcard": True, "home_flag": STORAGE_READY | FLOW_SUPPORTED,
-        "support_send_to_sd": True, "support_bed_leveling": 1, "support_flow_calibration": True,
+        "support_send_to_sd": True, "support_bed_leveling": 2, "support_flow_calibration": True,
         "gcode_state": "IDLE", "subtask_name": "", "mc_percent": 0,
         "nozzle_temper": status.get("extruder", {}).get("temperature", 0),
         "bed_temper": status.get("heater_bed", {}).get("temperature", 0),
@@ -342,6 +359,7 @@ class KobraAgent(pa.PrinterAgentBase):
         self.selected = ""
         self.connection = None
         self.snapshot = None
+        self.object_notice_shown = False
 
     def get_name(self):
         return AGENT_NAME
@@ -424,6 +442,7 @@ class KobraAgent(pa.PrinterAgentBase):
     def disconnect_printer(self):
         connection, self.connection = self.connection, None
         self.snapshot = None
+        self.object_notice_shown = False
         if connection is not None:
             connection[0].set()
         return OK
@@ -448,6 +467,7 @@ class KobraAgent(pa.PrinterAgentBase):
                     self._announce(dev_id, client.base_url, model, info.get("machine_name") or AGENT_NAME)
                     self._emit("connect", OK, dev_id, "0")
                 self._emit("status", dev_id, message)
+                self._notify_waiting_jobs(status.get("kobra_queue", {}))
                 last_error = None
             except (OSError, ValueError, KeyError) as error:
                 if stop.is_set():
@@ -458,6 +478,31 @@ class KobraAgent(pa.PrinterAgentBase):
                     last_error = str(error)
                     self._emit("connect", CONNECT_FAILED, dev_id, last_error)
             stop.wait(4)
+
+    def _notify_waiting_jobs(self, queue_status):
+        if queue_status.get("plate_block_reason") != OBJECT_ON_PLATE:
+            self.object_notice_shown = False
+        elif queue_status.get("has_queued_jobs") and not self.object_notice_shown:
+            self.object_notice_shown = True
+            self._notify_queue(OBJECT_ON_PLATE)
+
+    def _notify_queue(self, reason, *, after_upload=False):
+        notice = QUEUE_NOTICES.get(reason)
+        if not notice:
+            return
+        try:
+            ui = orca.host.ui
+            if reason == OBJECT_ON_PLATE:
+                if after_upload:
+                    self.object_notice_shown = True
+                    ui.message(notice, title=PLATE_ISSUE_TITLE, icon="info")
+                else:
+                    ui.push_notification(ui.NotificationLevel.ImportantNotificationLevel,
+                                         f"{PLATE_ISSUE_TITLE}: {notice}")
+            else:
+                ui.push_notification(ui.NotificationLevel.RegularNotificationLevel, notice)
+        except (AttributeError, RuntimeError) as error:
+            print(f"[{AGENT_ID}] Job queued. Could not show notification: {error}")
 
     def get_filament_sync_mode(self): return pa.FilamentSyncMode.Pull
 
@@ -512,9 +557,13 @@ class KobraAgent(pa.PrinterAgentBase):
                 return OK
             if cancelled():
                 return CANCELLED
-            printer_state = client.request(STATUS_PATH)["status"].get("print_stats", {}).get("state")
+            status = client.request(STATUS_PATH)["status"]
+            printer_state = status.get("print_stats", {}).get("state")
             options = start_options(params) if queued else {}
-            options.update(choose_drying(info, printer_state in ("printing", "paused"), queued, cancelled))
+            options.update(choose_print_options(
+                info, printer_state in ("printing", "paused"), queued, cancelled,
+                resonance_on=queued and params.task_vibration_cali,
+                plate_block_reason=status.get("kobra_queue", {}).get("plate_block_reason")))
             if cancelled():
                 return CANCELLED
             if update_fn:
@@ -530,15 +579,10 @@ class KobraAgent(pa.PrinterAgentBase):
             if update_fn:
                 update_fn(1, FAILED, str(error))
             return FAILED
+        if queued:
+            self._notify_queue(uploaded.get("kobra_queue_block_reason"), after_upload=True)
         if update_fn:
             update_fn(6, 100, "Job queued" if queued else "Job uploaded on hold")
-        notice = QUEUE_NOTICES.get(uploaded.get("kobra_queue_block_reason")) if queued else None
-        if notice:
-            try:
-                ui = orca.host.ui
-                ui.push_notification(ui.NotificationLevel.WarningNotificationLevel, notice)
-            except (AttributeError, RuntimeError) as error:
-                print(f"[{AGENT_ID}] Job queued. Could not show notification: {error}")
         return OK
 
     def start_send_gcode_to_sdcard(self, params, update_fn, cancel_fn, wait_fn):

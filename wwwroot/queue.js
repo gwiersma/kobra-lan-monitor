@@ -57,10 +57,9 @@ function render(view) {
     title.textContent = 'Printing';
     hint.textContent = 'Once this print is done, clear the plate and confirm here.';
   } else if (waiting && view.plateBlockReason === 'object_on_build_plate') {
-    title.textContent = 'Object detected on the build plate';
-    hint.textContent = waiting === 1
-      ? 'Job queued: an object was detected on the build plate.'
-      : `${waiting} jobs queued: an object was detected on the build plate.`;
+    title.textContent = 'Build plate issue';
+    const jobsQueued = waiting === 1 ? 'Job queued' : `${waiting} jobs queued`;
+    hint.textContent = `${jobsQueued} due to an object on the build plate. Please remove the object, then select “Plate is clear”.`;
   } else {
     title.textContent = 'Is the build plate clear?';
     hint.textContent = waiting

@@ -67,18 +67,22 @@ public class PrintQueueService(
         printerState.State,
         !string.IsNullOrEmpty(printerState.FileUploadUrl));
 
-    public QueueView View()
+    public QueueView View(bool includeAceWarnings = true)
     {
         var printer = appSettings.ActivePrinter;
         var obs = Observation();
         lock (_lock)
         {
             var jobs = printer == null ? [] : Queue.JobsFor(printer.Id);
-            var boxes = printerState.AceBoxes;
-            var warnings = jobs.Where(job => job.IsPending)
-                .Select(job => (job.Id, Warnings: AceMapping.Warnings(job.Metadata, job.SlotMapping, boxes)))
-                .Where(item => item.Warnings.Length > 0)
-                .ToDictionary(item => item.Id, item => item.Warnings);
+            Dictionary<string, string[]>? warnings = null;
+            if (includeAceWarnings)
+            {
+                var boxes = printerState.AceBoxes;
+                warnings = jobs.Where(job => job.IsPending)
+                    .Select(job => (job.Id, Warnings: AceMapping.Warnings(job.Metadata, job.SlotMapping, boxes)))
+                    .Where(item => item.Warnings.Length > 0)
+                    .ToDictionary(item => item.Id, item => item.Warnings);
+            }
             return new QueueView(printer?.Id, printer?.Name,
                 printer != null && Queue.IsPlateClear(printer.Id),
                 obs.State, obs.Connected, PrinterStates.IsKnown(obs.State),
