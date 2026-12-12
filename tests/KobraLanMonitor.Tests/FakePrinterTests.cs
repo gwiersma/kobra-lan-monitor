@@ -100,6 +100,81 @@ public class FakePrinterTests
     }
 
     [Fact]
+    public async Task The_queue_starts_no_print_while_the_app_moves_the_printer()
+    {
+        await using var run = await Run.StartAsync(Ace);
+        Assert.True(run.Mqtt.MotionLock.Wait(0));   // e.g. the camera calibration
+        try
+        {
+            await run.AddAsync("one.gcode", OneColour);
+            await Task.Delay(TimeSpan.FromSeconds(5), run.Timeout);
+            Assert.DoesNotContain(run.Printer.Commands, command => command.Topic.EndsWith("/print") && IsStart(command.Payload));
+        }
+        finally
+        {
+            run.Mqtt.MotionLock.Release();
+        }
+        await run.Printer.WaitForCommandAsync("/print", IsStart, run.Timeout);
+    }
+
+    [Fact]
+    public async Task Home_all_homes_x_and_y_then_z()
+    {
+        await using var run = await Run.StartAsync(Ace);
+        while (!run.State.Snapshot().CanMove) await Task.Delay(50, run.Timeout);
+
+        var home = run.Mqtt.SendHomeAllAsync(run.Profile.Id);
+        var xy = await run.Printer.WaitForCommandAsync("/axis", IsHome(4), run.Timeout);
+        Assert.Equal("""{"axis":4,"move_type":2,"distance":0}""", xy.GetProperty("data").GetRawText());
+        await Task.Delay(300, run.Timeout);
+        Assert.DoesNotContain(run.Printer.Commands, command => command.Topic.EndsWith("/axis") && IsHome(3)(command.Payload));
+
+        await run.Printer.ReportAsync("axis", new { type = "axis", action = "move", state = "done", msgid = xy.GetProperty("msgid").GetString() });
+        var z = await run.Printer.WaitForCommandAsync("/axis", IsHome(3), run.Timeout);
+        await run.Printer.ReportAsync("axis", new { type = "axis", action = "move", state = "done", msgid = z.GetProperty("msgid").GetString() });
+        Assert.True(MqttMonitorService.MoveSucceeded(await home.WaitAsync(run.Timeout)));
+    }
+
+    [Fact]
+    public async Task A_move_finishes_on_the_printers_report_even_with_its_own_msgid()
+    {
+        // As captured on a real S1 Max (12/12/2026): the finished report carries the firmware's msgid.
+        await using var run = await Run.StartAsync(Ace);
+        while (!run.State.Snapshot().CanMove) await Task.Delay(50, run.Timeout);
+
+        var home = run.Mqtt.SendHomeAllAsync(run.Profile.Id);
+        var xy = await run.Printer.WaitForCommandAsync("/axis", IsHome(4), run.Timeout);
+        await run.Printer.ReportAsync("axis", new { type = "axis", action = "query", state = "done", msgid = Guid.NewGuid().ToString() });
+        await Task.Delay(300, run.Timeout);
+        Assert.False(home.IsCompleted);   // a position report is not the end of the move
+
+        await run.Printer.ReportAsync("axis", new { type = "axis", action = "move", state = "done", msg = "done", msgid = Guid.NewGuid().ToString() });
+        var z = await run.Printer.WaitForCommandAsync("/axis", IsHome(3), run.Timeout);
+        Assert.NotEqual(xy.GetProperty("msgid").GetString(), z.GetProperty("msgid").GetString());
+        await run.Printer.ReportAsync("axis", new { type = "axis", action = "move", state = "done", msg = "done", msgid = Guid.NewGuid().ToString() });
+        Assert.True(MqttMonitorService.MoveSucceeded(await home.WaitAsync(TimeSpan.FromSeconds(10), run.Timeout)));
+    }
+
+    [Fact]
+    public async Task Home_all_does_not_home_z_when_x_and_y_fail()
+    {
+        await using var run = await Run.StartAsync(Ace);
+        while (!run.State.Snapshot().CanMove) await Task.Delay(50, run.Timeout);
+
+        var home = run.Mqtt.SendHomeAllAsync(run.Profile.Id);
+        var xy = await run.Printer.WaitForCommandAsync("/axis", IsHome(4), run.Timeout);
+        await run.Printer.ReportAsync("axis", new { type = "axis", action = "move", state = "failed", msgid = xy.GetProperty("msgid").GetString() });
+        Assert.False(MqttMonitorService.MoveSucceeded(await home.WaitAsync(run.Timeout)));
+        await Task.Delay(500, run.Timeout);
+        Assert.DoesNotContain(run.Printer.Commands, command => command.Topic.EndsWith("/axis") && IsHome(3)(command.Payload));
+    }
+
+    private static Func<JsonElement, bool> IsHome(int axis) => payload =>
+        payload.GetProperty("action").GetString() == "move" &&
+        payload.GetProperty("data").GetProperty("axis").GetInt32() == axis &&
+        payload.GetProperty("data").GetProperty("move_type").GetInt32() == 2;
+
+    [Fact]
     public async Task Single_colour_job_starts_without_a_mapping()
     {
         await using var run = await Run.StartAsync(Ace);

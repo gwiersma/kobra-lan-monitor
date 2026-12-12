@@ -228,6 +228,68 @@ public class PlateComparisonTests
         Assert.Equal(PlateVerdict.Unknown, PlateComparison.Compare(empty, shifted, Defaults).Verdict);
     }
 
+    // A real detailed frame of the textured plate (S1 Max), the plate a fraction of a mm off the
+    // height of its reference: a shift of up to a few pixels and a slight zoom, resampled.
+    private static byte[] OffHeight(byte[] frame, double zoom, double dx, double dy)
+    {
+        const int width = PlateComparison.DetailWidth, height = PlateComparison.DetailHeight;
+        var result = new byte[frame.Length];
+        for (var y = 0; y < height; y++)
+            for (var x = 0; x < width; x++)
+            {
+                var sx = Math.Clamp((x - dx - width / 2.0) / (1 + zoom) + width / 2.0, 0, width - 1.001);
+                var sy = Math.Clamp((y - dy - height / 2.0) / (1 + zoom) + height / 2.0, 0, height - 1.001);
+                int x0 = (int)sx, y0 = (int)sy;
+                double fx = sx - x0, fy = sy - y0;
+                var value = frame[y0 * width + x0] * (1 - fx) * (1 - fy) + frame[y0 * width + x0 + 1] * fx * (1 - fy) +
+                    frame[(y0 + 1) * width + x0] * (1 - fx) * fy + frame[(y0 + 1) * width + x0 + 1] * fx * fy;
+                result[y * width + x] = (byte)Math.Round(value);
+            }
+        return result;
+    }
+
+    private static readonly PlateCheckSettings DetailZone = Defaults with { Left = 0.2, Top = 0.32, Right = 0.75, Bottom = 0.62 };
+
+    [Theory]
+    [InlineData(0, 0.5, 0.5)]
+    [InlineData(0, 0, 1)]
+    [InlineData(0.002, 0.75, 1.5)]
+    [InlineData(0.004, 1, 2)]
+    [InlineData(0.004, 1.5, 3)]
+    public void The_real_textured_plate_slightly_off_its_reference_height_is_empty(double zoom, double dx, double dy)
+    {
+        var empty = Fixture("empty-detail");
+        var result = PlateComparison.Compare(empty, OffHeight(empty, zoom, dx, dy), DetailZone);
+        Assert.Equal(PlateVerdict.Empty, result.Verdict);
+    }
+
+    [Theory]
+    [InlineData(4, 140)]
+    [InlineData(8, 20)]
+    [InlineData(16, 110)]
+    public void An_object_on_the_real_plate_is_seen_when_the_plate_is_slightly_off(int size, byte shade)
+    {
+        var empty = Fixture("empty-detail");
+        foreach (var (x0, y0) in new[] { (200, 180), (300, 220), (420, 175) })
+            foreach (var shift in new[] { 0, 0.5, 1, 1.5 })
+            {
+                var frame = OffHeight(empty, 0.002, shift / 2, shift);
+                for (var y = y0; y < y0 + size; y++)
+                    frame.AsSpan(y * PlateComparison.DetailWidth + x0, size).Fill(shade);
+                Assert.Equal(PlateVerdict.ObjectSeen, PlateComparison.Compare(empty, frame, DetailZone).Verdict);
+            }
+    }
+
+    [Fact]
+    public void A_check_compares_with_the_one_picture_nearest_its_height()
+    {
+        double[] calibrated = [.. Enumerable.Range(2, 300).Select(z => z + 0.03)];
+        Assert.Equal((PlateCheckService.ReferenceKind.Height, 117.03),
+            PlateCheckService.ChooseReference(116.7, 10.2, calibrated));
+        Assert.Equal((PlateCheckService.ReferenceKind.Height, 2.03),
+            PlateCheckService.ChooseReference(0.4, 10.2, calibrated));
+    }
+
     private static byte[] ShiftPlate(byte[] empty, int width, int height, double zoom, int dx, int dy)
     {
         var shifted = new byte[empty.Length];

@@ -48,6 +48,7 @@ h1 { font-size: 1.3rem; margin: 0 0 2px; }
 .plate-text { flex: 1 1 220px; }
 .plate-text strong { display: block; margin-bottom: 2px; }
 .plate-text span { color: var(--muted); font-size: 0.85rem; }
+.plate-text .plate-settings-link { display: block; margin-top: 6px; font-size: 0.85rem; color: var(--accent); }
 
 button.primary, label.primary {
   background: var(--accent); color: white; border: none; border-radius: 10px;
@@ -88,6 +89,9 @@ button.primary:disabled { opacity: 0.5; cursor: default; }
 .plate-zone-image img { display: block; width: 100%; height: auto; }
 .plate-zone-image canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .plate-zone-image canvas.drawing { cursor: crosshair; }
+.plate-settings ul.hint { padding-left: 1.2em; }
+.plate-settings ul.hint li { margin: 4px 0; }
+.plate-settings label[hidden] { display: none; }
 .dialog-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 
 .upload { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }

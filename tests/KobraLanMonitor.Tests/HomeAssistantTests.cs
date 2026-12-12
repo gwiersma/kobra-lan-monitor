@@ -41,6 +41,37 @@ public class HaDiscoveryTests
     }
 
     [Fact]
+    public void Movement_and_the_plate_camera_are_in_home_assistant()
+    {
+        var c = Configs();
+        foreach (var key in new[] { "move_x_minus", "move_x_plus", "move_y_minus", "move_y_plus", "move_z_minus", "move_z_plus", "home_all", "plate_check" })
+        {
+            var button = c[$"homeassistant/button/kobra_abc123/{key}/config"];
+            Assert.Equal($"kobra_lan_monitor/abc123/cmd/{key}", button.GetProperty("command_topic").GetString());
+            Assert.Equal(2, button.GetProperty("availability").GetArrayLength());   // needs the printer
+        }
+
+        var step = c["homeassistant/select/kobra_abc123/move_step/config"];
+        Assert.Equal("kobra_lan_monitor/abc123/controls", step.GetProperty("state_topic").GetString());
+        Assert.Equal(["1 mm", "5 mm", "10 mm"], step.GetProperty("options").EnumerateArray().Select(o => o.GetString()));
+        Assert.Equal("{{ value_json.moveStep }} mm", step.GetProperty("value_template").GetString());
+
+        var camera = c["homeassistant/sensor/kobra_abc123/plate_camera/config"];
+        Assert.Equal("kobra_lan_monitor/abc123/controls", camera.GetProperty("state_topic").GetString());
+        Assert.Equal("kobra_lan_monitor/abc123/controls", camera.GetProperty("json_attributes_topic").GetString());
+        Assert.Equal("kobra_lan_monitor/abc123/controls",
+            c["homeassistant/sensor/kobra_abc123/plate_calibration/config"].GetProperty("state_topic").GetString());
+
+        // Calibration moves the plate over its whole height: off until enabled on purpose.
+        var calibrate = c["homeassistant/button/kobra_abc123/plate_calibrate/config"];
+        Assert.False(calibrate.GetProperty("enabled_by_default").GetBoolean());
+        Assert.Equal("config", calibrate.GetProperty("entity_category").GetString());
+        Assert.True(c.ContainsKey("homeassistant/button/kobra_abc123/plate_calibrate_stop/config"));
+        Assert.Equal(("z", -1), HaDiscovery.Move(HaDiscovery.CommandKind.MoveZMinus));
+        Assert.Null(HaDiscovery.Move(HaDiscovery.CommandKind.HomeAll));
+    }
+
+    [Fact]
     public void Sensors_read_the_state_topic_and_buttons_write_commands()
     {
         var c = Configs();
@@ -266,6 +297,15 @@ public class HaDiscoveryTests
     [InlineData("kobra_lan_monitor/abc123/cmd/speed_mode", "Ludicrous", HaDiscovery.CommandKind.None)]
     [InlineData("kobra_lan_monitor/abc123/cmd/ace_dry_start", "PRESS", HaDiscovery.CommandKind.DryStart)]
     [InlineData("kobra_lan_monitor/abc123/cmd/ace_dry_stop", "PRESS", HaDiscovery.CommandKind.DryStop)]
+    [InlineData("kobra_lan_monitor/abc123/cmd/move_x_minus", "PRESS", HaDiscovery.CommandKind.MoveXMinus)]
+    [InlineData("kobra_lan_monitor/abc123/cmd/move_y_plus", "PRESS", HaDiscovery.CommandKind.MoveYPlus)]
+    [InlineData("kobra_lan_monitor/abc123/cmd/move_z_plus", "PRESS", HaDiscovery.CommandKind.MoveZPlus)]
+    [InlineData("kobra_lan_monitor/abc123/cmd/home_all", "PRESS", HaDiscovery.CommandKind.HomeAll)]
+    [InlineData("kobra_lan_monitor/abc123/cmd/move_step", "5 mm", HaDiscovery.CommandKind.MoveStep5)]
+    [InlineData("kobra_lan_monitor/abc123/cmd/move_step", "2 mm", HaDiscovery.CommandKind.None)]
+    [InlineData("kobra_lan_monitor/abc123/cmd/plate_check", "PRESS", HaDiscovery.CommandKind.PlateCheck)]
+    [InlineData("kobra_lan_monitor/abc123/cmd/plate_calibrate", "PRESS", HaDiscovery.CommandKind.PlateCalibrate)]
+    [InlineData("kobra_lan_monitor/abc123/cmd/plate_calibrate_stop", "PRESS", HaDiscovery.CommandKind.PlateCalibrateStop)]
     [InlineData("kobra_lan_monitor/abc123/cmd/format_disk", "PRESS", HaDiscovery.CommandKind.None)]
     [InlineData("kobra_lan_monitor/abc123/state", "{}", HaDiscovery.CommandKind.None)]
     [InlineData("other/abc123/cmd/stop", "PRESS", HaDiscovery.CommandKind.None)]

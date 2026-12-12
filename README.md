@@ -100,25 +100,29 @@ The printer's state names aren't documented. The queue only starts a job from a 
 
 ### Camera check of the plate
 
-The camera helps with the plate rule; it doesn't replace it.
+The camera helps with the plate rule; it doesn't replace it. Set it up once on the **Options** tab (the plate card on the Queue tab links there):
 
-1. When you confirm the plate is clear, the app takes a camera picture of the empty plate. That's the reference.
-2. After the next print, once the printer is idle, it takes another picture and compares the plate area with the reference.
-3. Next to **Plate is clear** you see the picture and the result: *The camera sees an empty plate*, *The camera still sees something on the plate*, or *could not check*. **Check again** takes a new picture.
-4. If the camera sees an object while a job is waiting, the Queue tab shows **Build plate issue**. Remove the object, then select **Plate is clear**. The app asks for confirmation if the camera's latest picture still shows an object.
+1. **Calibrate** the camera: a picture of the empty plate at every millimetre of its height (see below).
+2. **Draw the detection area** around the plate. The camera also sees the print head and the sides of the printer, and only changes inside the area count. The plate sits lower in the picture the further it goes down, so you draw the area on an overlay of the plate at its highest and lowest position; one area then fits every height. Slide through the heights to check it. **Whole picture** removes the area.
+3. Turn the check on. Optionally set the **sensitivity** (1–10; raise it for faint parts, lower it if light changes cause false alarms) and **continue automatically** on an empty plate. That is off by default: a thin or transparent part can look like an empty plate, so only turn it on once the check has been right for a while.
 
-Under **Camera check…** you can:
-- turn the check off;
-- under **Detection zone**, choose **Draw zone** and tap the corners of the visible build plate on the empty reference picture. The check uses only the area inside the outline. Choose **Use rectangle** to set the area with percentages instead.
-- set the **sensitivity** (1–10). At the default 5 the camera looks for both concentrated changes from small objects and changes across the plate. Raise it for faint parts, or lower it if light changes cause false alarms;
-- take a new picture of the empty plate;
-- let an empty plate **continue automatically**. This is off by default: a thin or transparent part can look like an empty plate, so only turn it on once the check has been right for a while.
+After every print, once the printer is idle, the app reads the plate height (Z) from the printer, takes a camera picture and compares the area with the one calibration picture nearest that height (within 2 mm). The comparison allows the whole picture to be up to about 2 pixels off, because a plate a fraction of a millimetre higher or lower looks slightly shifted.
 
-The check analyses a 640 × 480 greyscale image to retain detail from thin objects. It can recover that detail from an existing reference picture. The check uses the live-view camera and its rotation settings. The printer's own camera is switched off after the check unless someone is watching it.
+- Next to **Plate is clear** on the Queue tab you see the picture and the result: *The camera sees an empty plate*, *The camera still sees something on the plate*, or *could not check*. **Check again** takes a new picture.
+- If the camera sees an object while a job is waiting, the Queue tab shows **Build plate issue**. Remove the object, then select **Plate is clear**. The app asks for confirmation if the camera's latest picture still shows an object.
+- Confirming the plate clear also refreshes the picture at that height.
+- Without a calibration the check only works at heights where you confirmed the plate clear before; elsewhere it says so instead of reporting an object.
 
-The camera can align a shifted build plate before comparing it with the empty reference. Alignment needs matching features across the plate and the whole detection zone in view. Keep the empty reference and detection zone at a repeatable plate position if the camera cannot match the plate at its full travel.
+The check analyses a 640 × 480 greyscale image to retain detail from thin objects, from the live-view camera with its rotation settings. The printer's own camera is switched off after the check unless someone is watching it.
 
-The printer lowers the plate after a print, by an amount that depends on the print. Each picture of the empty plate therefore records the plate height, and a check only compares with a picture taken at the same height (within 2 mm). If there is none yet, the check says the plate is at another height instead of reporting an object; confirm the plate is clear once and the app remembers that height too. **The plate is empty now: new reference** forgets the pictures at other heights.
+#### Calibration
+
+**Calibrate camera…** takes a picture of the empty plate at every millimetre of its travel, so every check finds a picture at its height (at most 0.5 mm away). The printer moves the plate up to 2 mm below the nozzle, then down to its lowest point and back to where it was. **Before you start, make sure the plate is empty and nothing is above or under it**: anything in the way can damage the build plate or the printer. The dialog asks you to confirm that.
+
+- It takes about half an hour. The Home tab shows **Printer busy: calibrating the build plate detection** with the progress and a stop button. The queue starts no print and manual moves are refused meanwhile. **Stop calibration** stops it at any time; the plate then stays where it is.
+- Every move is checked against the height the printer reports. Anything unexpected (no answer, a move of the wrong size) stops the calibration. The pictures from an earlier calibration are kept until a new one finishes.
+- A finished calibration removes the detection area, because the camera may have moved. Draw it again on the new overlay.
+- Calibrate again after moving the camera.
 
 ### Managing jobs
 
@@ -285,6 +289,8 @@ Entities, per printer profile (only the active printer gets live updates):
 | Image | Print preview (thumbnail of the current or last file, from the printer) |
 | ACE (first unit) | Temperature, Humidity, Active slot, Slot 1–4 (material; colour, remaining % and ready as attributes), Slot 1–4 remaining (%), Run-out refill, Drying, Drying temperature/remaining, Drying preset, Start/Stop drying |
 | Statistics | Prints, Failed prints, Total print time, Filament used, Filament cost, Filament through nozzle, Abrasive filament through nozzle, Nozzle replaced (button). See [Maintenance tab](#maintenance-tab) |
+| Movement | Move X−/X+, Y−/Y+, Move plate up (Z−) / down (Z+) (buttons), Move step (1, 5 or 10 mm, for those buttons), Home X, Y and Z. Same rules as the dashboard: only an idle printer, one move at a time, none during calibration |
+| Plate camera | Plate camera (empty, object or unknown; changed %, time and message as attributes), Check plate with camera (button), Plate camera calibration (status; phase, height, pictures and range as attributes), Calibrate plate camera, Stop plate camera calibration. **Calibrate plate camera** is disabled until you enable it in Home Assistant: it moves the plate over its whole height, so the plate and the space above and under it must be empty |
 
 Notes:
 - **Availability:** printer entities go *unavailable* when the printer is offline, and everything does when the app stops (MQTT last will).

@@ -9,6 +9,13 @@ public record PlateCheckResult(string Status, double? ChangedPercent, DateTimeOf
     public const string Empty = "empty", Object = "object", Unknown = "unknown";
 }
 
+/// <summary>A finished calibration: pictures of the empty plate from MinZ to MaxZ.</summary>
+public record PlateCalibrationInfo(DateTimeOffset CalibratedAt, double MinZ, double MaxZ, int Count);
+
+/// <summary>A calibration in progress or just finished.</summary>
+public record PlateCalibrationStatus(string PrinterId, bool Running, string? Phase, double? Z, int Pictures,
+    DateTimeOffset StartedAt, DateTimeOffset? FinishedAt, string? Error, string? Note);
+
 /// <summary>
 /// Camera check of the build plate (#81). When the plate is confirmed clear it saves a frame of the
 /// empty plate as the reference. When the queue then waits for the plate again (a print finished),
@@ -23,11 +30,15 @@ public record PlateCheckResult(string Status, double? ChangedPercent, DateTimeOf
 /// camera sees a plate at another height differently. So each reference also records the plate
 /// height (Z) and is kept per height under heights/; a check compares only with a picture taken at
 /// the same height. Without one, the check says so instead of reporting an object.
+///
+/// Calibration (<see cref="PlateCalibration"/>) fills heights/ for the whole travel of the plate in
+/// one go, so every check finds a picture at its height.
 /// </summary>
 public sealed class PlateCheckService(
     AppSettings appSettings,
     PrintQueueService queue,
     MqttMonitorService mqtt,
+    PrinterState printerState,
     IConfiguration config,
     ILogger<PlateCheckService> logger) : BackgroundService
 {
@@ -35,10 +46,18 @@ public sealed class PlateCheckService(
     public const string PlateNotConfirmed = "plate_not_confirmed";
     private static readonly TimeSpan SettleDelay = TimeSpan.FromSeconds(15);
     internal const double HeightTolerance = 2.0;
-    private const int MaxHeights = 30;
+    // A new picture replaces those within half a calibration step, so calibrated heights stay
+    // at most one step apart.
+    internal const double ReplaceDistance = PlateCalibration.StepMm / 2.0;
+    private const int MaxHeights = 500;
+    // Skip what the camera buffered before a move: only frames that arrive this long after
+    // connecting are used during calibration.
+    private const double CalibrationSkipSeconds = 2.0;
     private readonly SemaphoreSlim _capture = new(1, 1);
     private readonly Dictionary<string, PlateCheckResult> _results = new();
     private readonly Lock _lock = new();
+    private PlateCalibrationStatus? _calibration;
+    private CancellationTokenSource? _calibrationCancel;
 
     public static string Folder(string printerId) =>
         Path.Combine(AppSettings.DataDirectory, "plate", string.Concat(printerId.Where(char.IsLetterOrDigit)));
@@ -47,8 +66,48 @@ public sealed class PlateCheckService(
 
     private static string HeightsFolder(string printerId) => Path.Combine(Folder(printerId), "heights");
 
-    private static string HeightPath(string printerId, double z) =>
-        Path.Combine(HeightsFolder(printerId), FormattableString.Invariant($"z{Math.Round(z * 10):0}.gray"));
+    private static string HeightPath(string printerId, double z) => HeightFile(HeightsFolder(printerId), z, ".gray");
+
+    private static string HeightFile(string folder, double z, string extension) =>
+        Path.Combine(folder, HeightName(z) + extension);
+
+    private static string HeightName(double z) => FormattableString.Invariant($"z{Math.Round(z * 10):0}");
+
+    /// <summary>The picture of the empty plate at this height (in tenths of a mm), when there is one.</summary>
+    public static string? HeightImagePath(string printerId, int tenths)
+    {
+        var path = HeightFile(HeightsFolder(printerId), tenths / 10.0, ".jpg");
+        return File.Exists(path) ? path : null;
+    }
+
+    /// <summary>Heights with a picture to show, in mm, lowest first.</summary>
+    public static List<double> ImageHeights(string printerId) =>
+        StoredHeights(printerId).Where(z => File.Exists(HeightFile(HeightsFolder(printerId), z, ".jpg")))
+            .Order().ToList();
+
+    private static string CalibrationPath(string printerId) => Path.Combine(Folder(printerId), "calibration.json");
+
+    /// <summary>The last finished calibration, or null.</summary>
+    public PlateCalibrationInfo? CalibrationInfo(string printerId)
+    {
+        try
+        {
+            var path = CalibrationPath(printerId);
+            return File.Exists(path) ? JsonSerializer.Deserialize<PlateCalibrationInfo>(File.ReadAllText(path)) : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>The running or last calibration since the app started, for this printer.</summary>
+    public PlateCalibrationStatus? CalibrationStatus(string printerId)
+    {
+        lock (_lock) return _calibration?.PrinterId == printerId ? _calibration : null;
+    }
+
+    public bool Calibrating
+    {
+        get { lock (_lock) return _calibration is { Running: true }; }
+    }
 
     public PlateCheckSettings Settings(PrinterProfile printer) => (printer.PlateCheck ?? new()).Normalized();
 
@@ -98,6 +157,11 @@ public sealed class PlateCheckService(
     {
         var printer = appSettings.Printers.FirstOrDefault(p => p.Id == printerId);
         if (printer == null || !Settings(printer).Enabled) return;
+        if (Calibrating)
+        {
+            logger.LogInformation("Plate check: no reference frame while the camera is being calibrated");
+            return;
+        }
         try { await CaptureReferenceAsync(printer, CancellationToken.None); }
         catch (Exception ex) { logger.LogWarning(ex, "Plate check: could not take a reference frame"); }
     }
@@ -106,6 +170,7 @@ public sealed class PlateCheckService(
     /// pictures at other heights too (the user retook the reference, so the old ones may be wrong).</summary>
     public async Task<bool> CaptureReferenceAsync(PrinterProfile printer, CancellationToken ct, bool replaceAll = false)
     {
+        if (Calibrating) return false;
         var frame = await CaptureAsync(printer, "reference", ct, replaceAll);
         if (frame == null) return false;
         logger.LogInformation("Plate check: new reference frame for {Printer} at Z {Z}", printer.Name,
@@ -130,15 +195,19 @@ public sealed class PlateCheckService(
     public async Task<PlateCheckResult> CheckAsync(PrinterProfile printer, CancellationToken ct)
     {
         var checkedAt = DateTimeOffset.UtcNow;
+        if (Calibrating)
+            return new(PlateCheckResult.Unknown, null, checkedAt, "The camera is being calibrated.");
         PlateCheckResult result;
-        if (!HasReference(printer.Id))
+        if (!HasReference(printer.Id) && StoredHeights(printer.Id).Count == 0)
             result = new(PlateCheckResult.Unknown, null, checkedAt,
                 "No picture of the empty plate yet. It is taken the next time you confirm the plate is clear.");
         else if (await CaptureAsync(printer, "current", ct) is not { } capture)
             result = new(PlateCheckResult.Unknown, null, checkedAt, "The camera gave no picture.");
-        else if (capture.OtherHeight)
-            result = new(PlateCheckResult.Unknown, null, checkedAt, FormattableString.Invariant(
-                $"The plate is at another height (Z {capture.Z:0.#} mm) than in the picture of the empty plate (Z {capture.ReferenceZ:0.#} mm). Confirm the plate is clear once at this height; later checks at this height then use that picture."));
+        else if (capture.OtherHeight || capture.Reference == null)
+            result = new(PlateCheckResult.Unknown, null, checkedAt, capture.Z is { } z
+                ? FormattableString.Invariant(
+                    $"There is no picture of the empty plate at this height (Z {z:0.#} mm). Calibrate the camera, or confirm the plate is clear once at this height; later checks at this height then use that picture.")
+                : "There is no picture of the empty plate to compare with.");
         else
         {
             var comparison = PlateComparison.Compare(capture.Reference ?? [], capture.Frame, Settings(printer));
@@ -158,6 +227,190 @@ public sealed class PlateCheckService(
         }
         logger.LogInformation("Plate check for {Printer}: {Status} ({Changed}% changed)", printer.Name, result.Status, result.ChangedPercent);
         return result;
+    }
+
+    /// <summary>Starts calibrating in the background; the plate must be empty. An error message
+    /// when it cannot start.</summary>
+    public string? StartCalibration(PrinterProfile printer)
+    {
+        if (Calibrating) return "The camera is already being calibrated.";
+        if (!printerState.CanMove) return "Calibration needs a connected, idle printer.";
+        if (queue.View(includeAceWarnings: false).Jobs.Any(job => job.IsActive))
+            return "Not while the queue is starting or running a print.";
+        if (!mqtt.MotionLock.Wait(0)) return "Wait for the current movement to finish.";
+
+        var cancel = new CancellationTokenSource();
+        lock (_lock)
+        {
+            _calibrationCancel = cancel;
+            _calibration = new(printer.Id, true, "Starting", null, 0, DateTimeOffset.UtcNow, null, null, null);
+        }
+        _ = Task.Run(async () =>
+        {
+            try { await CalibrateAsync(printer, cancel.Token); }
+            finally
+            {
+                mqtt.MotionLock.Release();
+                cancel.Dispose();
+            }
+        }, CancellationToken.None);
+        return null;
+    }
+
+    public bool CancelCalibration(string printerId)
+    {
+        lock (_lock)
+        {
+            if (_calibration is not { Running: true } running || running.PrinterId != printerId) return false;
+            _calibrationCancel?.Cancel();
+            return true;
+        }
+    }
+
+    private void UpdateCalibration(Func<PlateCalibrationStatus, PlateCalibrationStatus> change)
+    {
+        lock (_lock)
+            if (_calibration != null) _calibration = change(_calibration);
+    }
+
+    private async Task CalibrateAsync(PrinterProfile printer, CancellationToken ct)
+    {
+        var folder = Folder(printer.Id);
+        var pictures = Path.Combine(folder, "heights.calibrating");
+        var network = UsesNetworkCamera(printer);
+        string? error = null, note = null;
+        try
+        {
+            if (Directory.Exists(pictures)) Directory.Delete(pictures, recursive: true);
+            Directory.CreateDirectory(pictures);
+            if (!network)
+            {
+                await mqtt.SendVideoCaptureControlAsync(true, ct);
+                await Task.Delay(1500, ct);
+            }
+
+            logger.LogInformation("Plate check: calibrating the camera of {Printer}", printer.Name);
+            var rig = new CalibrationRig(this, mqtt, printerState, printer, pictures, network);
+            var calibration = new PlateCalibration(rig, (phase, z, count) =>
+                UpdateCalibration(status => status with { Phase = phase, Z = z, Pictures = count }));
+            var result = await calibration.RunAsync(ct);
+
+            var heights = StoredHeightsIn(pictures);
+            await MakeOverlayAsync(pictures, heights, Path.Combine(folder, "calibration.tmp.jpg"), ct);
+            await _capture.WaitAsync(CancellationToken.None);
+            try
+            {
+                var target = HeightsFolder(printer.Id);
+                if (Directory.Exists(target)) Directory.Delete(target, recursive: true);
+                Directory.Move(pictures, target);
+                var overlay = Path.Combine(folder, "calibration.tmp.jpg");
+                if (File.Exists(overlay)) File.Move(overlay, Path.Combine(folder, "calibration.jpg"), overwrite: true);
+                else File.Delete(Path.Combine(folder, "calibration.jpg"));
+                File.WriteAllText(CalibrationPath(printer.Id), JsonSerializer.Serialize(
+                    new PlateCalibrationInfo(DateTimeOffset.UtcNow, result.MinZ, result.MaxZ, result.Count)));
+            }
+            finally
+            {
+                _capture.Release();
+            }
+            ResetZone(printer.Id);
+            note = result.Returned ? null : FormattableString.Invariant(
+                $"The plate could not move back and stays at Z {result.FinalZ:0.#} mm.");
+            logger.LogInformation("Plate check: calibrated {Printer} from Z {Min:0.#} to {Max:0.#} mm ({Count} pictures)",
+                printer.Name, result.MinZ, result.MaxZ, result.Count);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            error = "Calibration stopped. The plate stays where it is; the earlier pictures are kept.";
+        }
+        catch (PlateCalibrationException ex)
+        {
+            error = ex.Message + " The earlier pictures are kept.";
+            logger.LogWarning("Plate check: calibration of {Printer} failed: {Error}", printer.Name, ex.Message);
+        }
+        catch (Exception ex)
+        {
+            error = "Calibration failed. The earlier pictures are kept.";
+            logger.LogWarning(ex, "Plate check: calibration of {Printer} failed", printer.Name);
+        }
+        finally
+        {
+            try { if (Directory.Exists(pictures)) Directory.Delete(pictures, recursive: true); }
+            catch (IOException) { }
+            File.Delete(Path.Combine(folder, "calibration.tmp.jpg"));
+            if (!network && CameraStreamHandler.ActiveViewers == 0)
+                await mqtt.SendVideoCaptureControlAsync(false, CancellationToken.None);
+        }
+        UpdateCalibration(status => status with
+        {
+            Running = false, Phase = error == null ? "Done" : "Stopped", FinishedAt = DateTimeOffset.UtcNow,
+            Error = error, Note = note,
+        });
+    }
+
+    // The zone was drawn on a picture at one height; the plate is elsewhere in the picture at
+    // other heights. Back to the whole picture until the zone is drawn on the overlay of all
+    // heights, so no part of the plate goes unchecked.
+    private void ResetZone(string printerId)
+    {
+        var index = appSettings.Printers.FindIndex(p => p.Id == printerId);
+        if (index < 0) return;
+        var settings = appSettings.Printers[index].PlateCheck ?? new();
+        appSettings.Printers[index] = appSettings.Printers[index] with
+        {
+            PlateCheck = (settings with { Zone = null, Left = 0, Top = 0, Right = 1, Bottom = 1 }).Normalized(),
+        };
+        appSettings.Save();
+    }
+
+    // The lowest and the highest plate in one picture, to draw a zone that covers both.
+    private async Task MakeOverlayAsync(string pictures, List<double> heights, string output, CancellationToken ct)
+    {
+        if (heights.Count == 0) return;
+        var low = HeightFile(pictures, heights.Min(), ".jpg");
+        var high = HeightFile(pictures, heights.Max(), ".jpg");
+        if (!await RunFfmpegAsync(["-i", low, "-i", high, "-filter_complex", "[0][1]blend=all_mode=average",
+                "-frames:v", "1", "-q:v", "4", "-f", "image2", "-y", output], ct))
+            File.Delete(output);
+    }
+
+    private sealed class CalibrationRig(PlateCheckService service, MqttMonitorService mqtt, PrinterState printerState,
+        PrinterProfile printer, string pictures, bool network)
+        : IPlateCalibrationRig
+    {
+        public Task<double?> QueryZAsync(CancellationToken ct) => service.QueryPlateHeightAsync(ct);
+
+        public async Task<AxisMoveOutcome> MoveZAsync(int moveType, int distanceMm, CancellationToken ct)
+        {
+            // The printer reports busy for a moment after a move; wait for it to be idle again.
+            for (var waited = 0; !printerState.CanMove; waited += 250)
+            {
+                if (waited >= 20_000) return AxisMoveOutcome.NoReply;
+                await Task.Delay(250, ct);
+            }
+            ct.ThrowIfCancellationRequested();
+            var reply = await mqtt.SendAxisMoveAsync(printer.Id, 3, moveType, distanceMm);
+            if (reply == null) return AxisMoveOutcome.NoReply;
+            return reply.Value.TryGetProperty("state", out var state) && state.ValueKind == JsonValueKind.String &&
+                (state.ValueEquals("done") || state.ValueEquals("success"))
+                ? AxisMoveOutcome.Done : AxisMoveOutcome.Declined;
+        }
+
+        public async Task<bool> CaptureAsync(double z, CancellationToken ct)
+        {
+            // Started again each time: someone closing the live view switches the camera off.
+            if (!network) await mqtt.SendVideoCaptureControlAsync(true, ct);
+            await service._capture.WaitAsync(ct);
+            try
+            {
+                return await service.GrabAsync(printer, pictures, HeightName(z), PlateComparison.DetailWidth,
+                    PlateComparison.DetailHeight, CalibrationSkipSeconds, ct) != null;
+            }
+            finally
+            {
+                service._capture.Release();
+            }
+        }
     }
 
     // Checks once each time the queue starts waiting for the plate (a print finished, or the app
@@ -189,7 +442,8 @@ public sealed class PlateCheckService(
                     checkedThisWait = false;
                 }
                 var settings = Settings(printer);
-                if (!settings.Enabled || checkedThisWait || DateTimeOffset.UtcNow - waitingFrom < SettleDelay) continue;
+                if (!settings.Enabled || checkedThisWait || Calibrating ||
+                    DateTimeOffset.UtcNow - waitingFrom < SettleDelay) continue;
 
                 checkedThisWait = true;
                 var result = await CheckAsync(printer, stoppingToken);
@@ -234,8 +488,7 @@ public sealed class PlateCheckService(
             var (width, height) = legacy
                 ? (PlateComparison.Width, PlateComparison.Height)
                 : (PlateComparison.DetailWidth, PlateComparison.DetailHeight);
-            var network = printer.EffectiveCameraSource == "network" && printer.HasNetworkCamera;
-            var url = network ? printer.BuildNetworkCameraRtspUrl() : $"http://{printer.Host}:18088/flv";
+            var network = UsesNetworkCamera(printer);
             if (!network)
             {
                 // The printer's camera serves no frames until its encoder is started (see CameraStreamHandler).
@@ -243,31 +496,15 @@ public sealed class PlateCheckService(
                 await Task.Delay(1500, ct);
             }
 
-            var jpg = Path.Combine(folder, name + ".tmp.jpg");
-            var gray = Path.Combine(folder, name + ".tmp.gray");
             try
             {
-                var grab = new List<string>();
-                if (network) grab.AddRange(["-rtsp_transport", "tcp"]);
-                grab.AddRange(["-i", url, "-frames:v", "1"]);
-                var filters = new List<string>();
-                if (CameraStreamHandler.TransposeFilter(printer.CameraRotationDeg) is { } transpose) filters.Add(transpose);
-                filters.Add($"scale={PlateComparison.DetailWidth}:-2");
-                grab.AddRange(["-vf", string.Join(',', filters), "-q:v", "4", "-f", "image2", "-y", jpg]);
-                if (!await RunFfmpegAsync(grab, ct) || !File.Exists(jpg)) return null;
-
-                var frame = await ConvertToGrayAsync(jpg, gray, width, height, ct);
+                var frame = await GrabAsync(printer, folder, name, width, height, 0, ct);
                 if (frame == null) return null;
-
-                File.Move(jpg, Path.Combine(folder, name + ".jpg"), overwrite: true);
-                File.Move(gray, Path.Combine(folder, name + ".gray"), overwrite: true);
                 if (name == "reference") SaveReferenceHeight(printer.Id, frame, z, replaceAll);
                 return (frame, reference, z, referenceZ, otherHeight);
             }
             finally
             {
-                File.Delete(jpg);
-                File.Delete(gray);
                 // Switch the printer's camera off again, unless someone is watching it.
                 if (!network && CameraStreamHandler.ActiveViewers == 0)
                     await mqtt.SendVideoCaptureControlAsync(false, CancellationToken.None);
@@ -276,6 +513,47 @@ public sealed class PlateCheckService(
         finally
         {
             _capture.Release();
+        }
+    }
+
+    private static bool UsesNetworkCamera(PrinterProfile printer) =>
+        printer.EffectiveCameraSource == "network" && printer.HasNetworkCamera;
+
+    /// <summary>Grabs one frame as name.jpg and name.gray (width x height) in folder. With
+    /// skipSeconds, only a frame that arrived that long after connecting: never one the camera
+    /// buffered earlier.</summary>
+    private async Task<byte[]?> GrabAsync(PrinterProfile printer, string folder, string name, int width, int height,
+        double skipSeconds, CancellationToken ct)
+    {
+        var network = UsesNetworkCamera(printer);
+        var url = network ? printer.BuildNetworkCameraRtspUrl() : $"http://{printer.Host}:18088/flv";
+        var jpg = Path.Combine(folder, name + ".tmp.jpg");
+        var gray = Path.Combine(folder, name + ".tmp.gray");
+        try
+        {
+            var grab = new List<string>();
+            if (network) grab.AddRange(["-rtsp_transport", "tcp"]);
+            if (skipSeconds > 0) grab.AddRange(["-use_wallclock_as_timestamps", "1"]);
+            grab.AddRange(["-i", url]);
+            if (skipSeconds > 0) grab.AddRange(["-ss", skipSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+            grab.AddRange(["-frames:v", "1"]);
+            var filters = new List<string>();
+            if (CameraStreamHandler.TransposeFilter(printer.CameraRotationDeg) is { } transpose) filters.Add(transpose);
+            filters.Add($"scale={PlateComparison.DetailWidth}:-2");
+            grab.AddRange(["-vf", string.Join(',', filters), "-q:v", "4", "-f", "image2", "-y", jpg]);
+            if (!await RunFfmpegAsync(grab, ct) || !File.Exists(jpg)) return null;
+
+            var frame = await ConvertToGrayAsync(jpg, gray, width, height, ct);
+            if (frame == null) return null;
+
+            File.Move(jpg, Path.Combine(folder, name + ".jpg"), overwrite: true);
+            File.Move(gray, Path.Combine(folder, name + ".gray"), overwrite: true);
+            return frame;
+        }
+        finally
+        {
+            File.Delete(jpg);
+            File.Delete(gray);
         }
     }
 
@@ -309,9 +587,10 @@ public sealed class PlateCheckService(
         catch (JsonException) { return null; }
     }
 
-    private static List<double> StoredHeights(string printerId)
+    private static List<double> StoredHeights(string printerId) => StoredHeightsIn(HeightsFolder(printerId));
+
+    private static List<double> StoredHeightsIn(string folder)
     {
-        var folder = HeightsFolder(printerId);
         if (!Directory.Exists(folder)) return [];
         return Directory.EnumerateFiles(folder, "z*.gray")
             .Select(path => Path.GetFileNameWithoutExtension(path)[1..])
@@ -322,22 +601,35 @@ public sealed class PlateCheckService(
     }
 
     // Keeps the new reference for its height, replacing pictures at about the same height and
-    // the oldest ones beyond the limit.
+    // the oldest ones beyond the limit. replaceAll forgets the other heights too, but never a
+    // calibration: calibrating again is how to replace that.
     private void SaveReferenceHeight(string printerId, byte[] frame, double? z, bool replaceAll)
     {
         var folder = Folder(printerId);
         var heights = HeightsFolder(printerId);
-        if (replaceAll && Directory.Exists(heights)) Directory.Delete(heights, recursive: true);
+        if (replaceAll && CalibrationInfo(printerId) == null && Directory.Exists(heights))
+            Directory.Delete(heights, recursive: true);
         File.WriteAllText(Path.Combine(folder, "reference.json"), JsonSerializer.Serialize(new ReferenceInfo(z)));
         if (z is not { } height) return;
 
         Directory.CreateDirectory(heights);
-        foreach (var stored in StoredHeights(printerId).Where(h => Math.Abs(h - height) <= HeightTolerance))
-            File.Delete(HeightPath(printerId, stored));
+        foreach (var stored in StoredHeights(printerId).Where(h => Math.Abs(h - height) <= ReplaceDistance))
+            DeleteHeight(heights, stored);
         File.WriteAllBytes(HeightPath(printerId, height), frame);
+        var image = Path.Combine(folder, "reference.jpg");
+        if (File.Exists(image)) File.Copy(image, HeightFile(heights, height, ".jpg"), overwrite: true);
         foreach (var old in new DirectoryInfo(heights).GetFiles("z*.gray")
                      .OrderByDescending(file => file.LastWriteTimeUtc).Skip(MaxHeights))
+        {
             old.Delete();
+            File.Delete(Path.ChangeExtension(old.FullName, ".jpg"));
+        }
+    }
+
+    private static void DeleteHeight(string heights, double z)
+    {
+        File.Delete(HeightFile(heights, z, ".gray"));
+        File.Delete(HeightFile(heights, z, ".jpg"));
     }
 
     // Older versions saved the display JPEG at full detail alongside the small analysis frame.

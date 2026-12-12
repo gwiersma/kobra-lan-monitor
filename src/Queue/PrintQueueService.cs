@@ -508,6 +508,8 @@ public class PrintQueueService(
         {
             toStart = Queue.Observe(printer.Id, obs, DateTimeOffset.UtcNow, out var changed, job =>
             {
+                // Never start a print while the app moves the printer (the camera calibration).
+                if (mqtt.Moving) return false;
                 var options = ResolveStartOptions(job);
                 if (options.DryFirst != true || !options.HasCustomDrying || job.PrePrintDrying?.Complete == true)
                     return true;
