@@ -295,6 +295,8 @@ Entities, per printer profile (only the active printer gets live updates):
 | Image | Print preview (thumbnail of the current or last file, from the printer) |
 | ACE (first unit) | Temperature, Humidity, Active slot, Slot 1–4 (material; colour, remaining % and ready as attributes), Slot 1–4 remaining (%), Run-out refill, Drying, Drying temperature/remaining, Drying preset, Start/Stop drying |
 | Statistics | Prints, Failed prints, Total print time, Filament used, Filament cost, Filament through nozzle, Abrasive filament through nozzle, Nozzle replaced (button). See [Maintenance tab](#maintenance-tab) |
+| Movement | Move X−/X+, Y−/Y+, Z−/Z+ (buttons), Move step (1, 5 or 10 mm, for those buttons), Home X, Y and Z. Same rules as the dashboard: only an idle printer, one move at a time, none during calibration |
+| Plate camera | Plate camera (empty, object or unknown; changed %, time and message as attributes), Check plate with camera (button), Plate camera calibration (status; phase, height, pictures and range as attributes), Calibrate plate camera, Stop plate camera calibration. **Calibrate plate camera** is disabled until you enable it in Home Assistant: it moves the plate over its whole height, so the plate and the space above and under it must be empty |
 
 Notes:
 - **Availability:** printer entities go *unavailable* when the printer is offline, and everything does when the app stops (MQTT last will).

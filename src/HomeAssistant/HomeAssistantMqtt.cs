@@ -65,8 +65,13 @@ public static class HaDiscovery
     public static string CommandSubscription(HomeAssistantSettings s) => $"{s.BaseTopic}/+/cmd/+";
     public static string PreviewTopic(HomeAssistantSettings s, string printerId) => $"{s.BaseTopic}/{printerId}/preview";
     public static string StatisticsTopic(HomeAssistantSettings s, string printerId) => $"{s.BaseTopic}/{printerId}/statistics";
+    /// <summary>The camera check of the plate, its calibration and the move step size.</summary>
+    public static string ControlsTopic(HomeAssistantSettings s, string printerId) => $"{s.BaseTopic}/{printerId}/controls";
 
-    private record Entity(string Component, string Key, string Name, JsonObject Config, bool Statistics = false);
+    private record Entity(string Component, string Key, string Name, JsonObject Config, bool Statistics = false, bool Controls = false);
+
+    /// <summary>Move step sizes in mm, as on the dashboard.</summary>
+    public static readonly int[] MoveSteps = [1, 5, 10];
 
     private static JsonObject Sensor(string template, string? unit = null, string? deviceClass = null, string? stateClass = null, string? icon = null)
     {
@@ -165,6 +170,48 @@ public static class HaDiscovery
         yield return new("sensor", "nozzle_filament_total", "Filament through nozzle", Sensor("{{ value_json.nozzleGrams | round(1) }}", "g", "weight", "total_increasing", "mdi:printer-3d-nozzle"), true);
         yield return new("sensor", "nozzle_abrasive_filament", "Abrasive filament through nozzle", Sensor("{{ value_json.nozzleAbrasiveGrams | round(1) }}", "g", "weight", "total_increasing", "mdi:printer-3d-nozzle-alert"), true);
         yield return new("button", "nozzle_replaced", "Nozzle replaced", new JsonObject { ["icon"] = "mdi:printer-3d-nozzle" });
+
+        // Manual movement, as on the dashboard: the step size applies to the move buttons.
+        yield return new("select", "move_step", "Move step", new JsonObject
+        {
+            ["value_template"] = "{{ value_json.moveStep }} mm",
+            ["options"] = new JsonArray([.. MoveSteps.Select(step => (JsonNode)$"{step} mm")]),
+            ["icon"] = "mdi:ruler",
+        }, Controls: true);
+        foreach (var (axis, icon) in new[] { ("x", "mdi:arrow-left-right"), ("y", "mdi:arrow-up-down"), ("z", "mdi:arrow-expand-vertical") })
+        {
+            yield return new("button", $"move_{axis}_minus", $"Move {axis.ToUpperInvariant()}−", new JsonObject { ["icon"] = icon });
+            yield return new("button", $"move_{axis}_plus", $"Move {axis.ToUpperInvariant()}+", new JsonObject { ["icon"] = icon });
+        }
+        yield return new("button", "home_all", "Home X, Y and Z", new JsonObject { ["icon"] = "mdi:home" });
+
+        // Camera check of the plate and its calibration.
+        yield return new("sensor", "plate_camera", "Plate camera", new JsonObject
+        {
+            ["value_template"] = "{{ value_json.check if value_json.check else none }}",
+            ["json_attributes_template"] = "{{ {'changed_percent': value_json.changedPercent, 'checked_at': value_json.checkedAt, 'message': value_json.message} | tojson }}",
+            ["icon"] = "mdi:camera",
+        }, Controls: true);
+        yield return new("button", "plate_check", "Check plate with camera", new JsonObject { ["icon"] = "mdi:camera-outline" });
+        yield return new("sensor", "plate_calibration", "Plate camera calibration", new JsonObject
+        {
+            ["value_template"] = "{{ value_json.calibration }}",
+            ["json_attributes_template"] = "{{ {'phase': value_json.calibrationPhase, 'z': value_json.calibrationZ, 'pictures': value_json.calibrationPictures, 'calibrated_at': value_json.calibratedAt, 'min_z': value_json.minZ, 'max_z': value_json.maxZ, 'error': value_json.calibrationError} | tojson }}",
+            ["icon"] = "mdi:camera-iris",
+            ["entity_category"] = "diagnostic",
+        }, Controls: true);
+        // Moves the plate over its whole height: off until enabled in HA, so it is never pressed by accident.
+        yield return new("button", "plate_calibrate", "Calibrate plate camera (plate and space around it empty)", new JsonObject
+        {
+            ["icon"] = "mdi:camera-iris",
+            ["entity_category"] = "config",
+            ["enabled_by_default"] = false,
+        });
+        yield return new("button", "plate_calibrate_stop", "Stop plate camera calibration", new JsonObject
+        {
+            ["icon"] = "mdi:stop-circle-outline",
+            ["entity_category"] = "config",
+        });
     }
 
     /// <summary>Slots per ACE unit (ACE Pro: 4).</summary>
@@ -178,7 +225,9 @@ public static class HaDiscovery
         "nozzle_temp", "nozzle_target", "bed_temp", "bed_target", "fan", "printing", "pause", "resume", "stop", "light",
         "speed_mode", "ace_temp", "ace_humidity", "ace_loaded_slot", "ace_slot_1", "ace_slot_2", "ace_slot_3", "ace_slot_4",
         "ace_slot_1_remaining", "ace_slot_2_remaining", "ace_slot_3_remaining", "ace_slot_4_remaining",
-        "ace_auto_feed", "ace_drying", "ace_dry_target", "ace_dry_remaining", "ace_dry_preset", "ace_dry_start", "ace_dry_stop"];
+        "ace_auto_feed", "ace_drying", "ace_dry_target", "ace_dry_remaining", "ace_dry_preset", "ace_dry_start", "ace_dry_stop",
+        "move_x_minus", "move_x_plus", "move_y_minus", "move_y_plus", "move_z_minus", "move_z_plus", "home_all",
+        "plate_check", "plate_calibrate"];
 
     /// <summary>All discovery messages (topic, JSON payload) for one printer profile.</summary>
     public static IEnumerable<(string Topic, string Payload)> Configs(HomeAssistantSettings s, PrinterProfile printer, string? firmware,
@@ -210,9 +259,11 @@ public static class HaDiscovery
 
             if (e.Component == "image") c["image_topic"] = PreviewTopic(s, printer.Id);
             else if (e.Statistics) c["state_topic"] = StatisticsTopic(s, printer.Id);
+            else if (e.Controls) c["state_topic"] = ControlsTopic(s, printer.Id);
             else if (e.Component != "button") c["state_topic"] = StateTopic(s, printer.Id);
             // HA ignores json_attributes_template without a topic to apply it to.
-            if (c.ContainsKey("json_attributes_template")) c["json_attributes_topic"] = StateTopic(s, printer.Id);
+            if (c.ContainsKey("json_attributes_template"))
+                c["json_attributes_topic"] = e.Controls ? ControlsTopic(s, printer.Id) : StateTopic(s, printer.Id);
             if (e.Component is "button" or "switch" or "select")
             {
                 c["command_topic"] = CommandTopic(s, printer.Id, e.Key);
@@ -226,7 +277,24 @@ public static class HaDiscovery
     public static IEnumerable<string> ConfigTopics(HomeAssistantSettings s, string printerId) =>
         Entities().Select(e => $"{s.DiscoveryPrefix}/{e.Component}/kobra_{printerId}/{e.Key}/config");
 
-    public enum CommandKind { None, Pause, Resume, Stop, PlateCleared, LightOn, LightOff, SpeedSilent, SpeedStandard, SpeedSport, DryStart, DryStop, NozzleReplaced }
+    public enum CommandKind
+    {
+        None, Pause, Resume, Stop, PlateCleared, LightOn, LightOff, SpeedSilent, SpeedStandard, SpeedSport, DryStart, DryStop, NozzleReplaced,
+        MoveXMinus, MoveXPlus, MoveYMinus, MoveYPlus, MoveZMinus, MoveZPlus, HomeAll, MoveStep1, MoveStep5, MoveStep10,
+        PlateCheck, PlateCalibrate, PlateCalibrateStop,
+    }
+
+    /// <summary>Axis and direction of a move command.</summary>
+    public static (string Axis, int Direction)? Move(CommandKind kind) => kind switch
+    {
+        CommandKind.MoveXMinus => ("x", -1),
+        CommandKind.MoveXPlus => ("x", 1),
+        CommandKind.MoveYMinus => ("y", -1),
+        CommandKind.MoveYPlus => ("y", 1),
+        CommandKind.MoveZMinus => ("z", -1),
+        CommandKind.MoveZPlus => ("z", 1),
+        _ => null,
+    };
 
     /// <summary>Parses a command message; the printer id must be a known profile.</summary>
     public static (string PrinterId, CommandKind Kind) ParseCommand(HomeAssistantSettings s, string topic, string payload)
@@ -252,6 +320,23 @@ public static class HaDiscovery
             "ace_dry_start" => CommandKind.DryStart,
             "ace_dry_stop" => CommandKind.DryStop,
             "nozzle_replaced" => CommandKind.NozzleReplaced,
+            "move_x_minus" => CommandKind.MoveXMinus,
+            "move_x_plus" => CommandKind.MoveXPlus,
+            "move_y_minus" => CommandKind.MoveYMinus,
+            "move_y_plus" => CommandKind.MoveYPlus,
+            "move_z_minus" => CommandKind.MoveZMinus,
+            "move_z_plus" => CommandKind.MoveZPlus,
+            "home_all" => CommandKind.HomeAll,
+            "move_step" => payload.Trim() switch
+            {
+                "1 mm" => CommandKind.MoveStep1,
+                "5 mm" => CommandKind.MoveStep5,
+                "10 mm" => CommandKind.MoveStep10,
+                _ => CommandKind.None,
+            },
+            "plate_check" => CommandKind.PlateCheck,
+            "plate_calibrate" => CommandKind.PlateCalibrate,
+            "plate_calibrate_stop" => CommandKind.PlateCalibrateStop,
             _ => CommandKind.None,
         };
         return (parts[0], kind);
@@ -304,8 +389,11 @@ public class HomeAssistantMqttService(
     PrintQueueService queue,
     MqttMonitorService printerMqtt,
     PrintStatisticsService statistics,
+    PlateCheckService plate,
     ILogger<HomeAssistantMqttService> logger) : BackgroundService
 {
+    // The step size of the move buttons, as chosen in HA (the dashboard keeps its own).
+    private volatile int _moveStep = 1;
     private CancellationTokenSource? _restart;
     private volatile HaConnectionStatus _status = new(false, false, null, null, null);
 
@@ -390,7 +478,7 @@ public class HomeAssistantMqttService(
         await client.SubscribeAsync(HaDiscovery.CommandSubscription(s), MqttQualityOfServiceLevel.AtLeastOnce, ct);
         await PublishAsync(client, HaDiscovery.AppStatusTopic(s), HaDiscovery.Online, true, ct);
 
-        string? lastConfigKey = null, lastState = null, lastAvailability = null, lastPrinterId = null, lastPreviewFile = null;
+        string? lastConfigKey = null, lastState = null, lastAvailability = null, lastPrinterId = null, lastPreviewFile = null, lastControls = null;
         var nextPreviewTry = DateTimeOffset.MinValue;
         var published = new HashSet<string>();
         var lastStatistics = new Dictionary<string, string>();
@@ -410,6 +498,7 @@ public class HomeAssistantMqttService(
                     {
                         foreach (var topic in HaDiscovery.ConfigTopics(s, removed)) await PublishAsync(client, topic, "", true, ct);
                         await PublishAsync(client, HaDiscovery.StatisticsTopic(s, removed), "", true, ct);
+                        await PublishAsync(client, HaDiscovery.ControlsTopic(s, removed), "", true, ct);
                         lastStatistics.Remove(removed);
                         published.Remove(removed);
                     }
@@ -422,6 +511,7 @@ public class HomeAssistantMqttService(
                     }
                     lastConfigKey = configKey;
                     lastState = null; // HA needs a state after (re)discovery
+                    lastControls = null;
                     lastAvailability = null;
                     lastStatistics.Clear();
                 }
@@ -443,6 +533,7 @@ public class HomeAssistantMqttService(
                         if (lastPrinterId != null) await PublishAsync(client, HaDiscovery.AvailabilityTopic(s, lastPrinterId), HaDiscovery.Offline, true, ct);
                         lastPrinterId = active.Id;
                         lastState = null;
+                        lastControls = null;
                         lastAvailability = null;
                         lastPreviewFile = null;
                     }
@@ -453,6 +544,12 @@ public class HomeAssistantMqttService(
                     {
                         await PublishAsync(client, HaDiscovery.StateTopic(s, active.Id), state, true, ct);
                         lastState = state;
+                    }
+                    var controls = JsonSerializer.Serialize(Controls(active), JsonOptions);
+                    if (controls != lastControls)
+                    {
+                        await PublishAsync(client, HaDiscovery.ControlsTopic(s, active.Id), controls, true, ct);
+                        lastControls = controls;
                     }
                     // Preview: fetched from the printer once per file. A failed fetch (printer busy
                     // or offline) is retried after 30 s; a file without a thumbnail keeps the last image.
@@ -563,6 +660,15 @@ public class HomeAssistantMqttService(
                 HaDiscovery.CommandKind.SpeedSport => await SetSpeedModeAsync(3, ct),
                 HaDiscovery.CommandKind.DryStart => await SetDryingAsync(true, ct),
                 HaDiscovery.CommandKind.DryStop => await SetDryingAsync(false, ct),
+                HaDiscovery.CommandKind.MoveStep1 => SetMoveStep(1),
+                HaDiscovery.CommandKind.MoveStep5 => SetMoveStep(5),
+                HaDiscovery.CommandKind.MoveStep10 => SetMoveStep(10),
+                HaDiscovery.CommandKind.HomeAll => await MoveAsync(printerId, "all", null),
+                HaDiscovery.CommandKind.PlateCheck when appSettings.ActivePrinter is { } printer =>
+                    (await plate.CheckAsync(printer, ct)).Status != PlateCheckResult.Unknown,
+                HaDiscovery.CommandKind.PlateCalibrate => StartCalibration(printerId),
+                HaDiscovery.CommandKind.PlateCalibrateStop => plate.CancelCalibration(printerId),
+                _ when HaDiscovery.Move(kind) is var (axis, direction) => await MoveAsync(printerId, axis, direction * _moveStep),
                 _ => false,
             };
             if (!ok) logger.LogWarning("Home Assistant: {Command} was not carried out (printer busy or not connected)", kind);
@@ -571,6 +677,53 @@ public class HomeAssistantMqttService(
         {
             logger.LogWarning(ex, "Home Assistant: {Command} failed", kind);
         }
+    }
+
+    // What the controls topic carries: the latest plate check, the calibration and the move step.
+    private object Controls(PrinterProfile printer)
+    {
+        var result = plate.LastResult(printer.Id);
+        var info = plate.CalibrationInfo(printer.Id);
+        var calibration = plate.CalibrationStatus(printer.Id);
+        return new
+        {
+            check = result?.Status,
+            changedPercent = result?.ChangedPercent,
+            checkedAt = result?.CheckedAt,
+            message = result?.Message,
+            calibration = calibration is { Running: true } ? "running"
+                : calibration?.Error != null ? "failed"
+                : info != null ? "calibrated" : "not_calibrated",
+            calibrationPhase = calibration?.Phase,
+            calibrationZ = calibration?.Z,
+            calibrationPictures = calibration?.Pictures,
+            calibrationError = calibration?.Error,
+            calibratedAt = info?.CalibratedAt,
+            minZ = info?.MinZ,
+            maxZ = info?.MaxZ,
+            moveStep = _moveStep,
+        };
+    }
+
+    private async Task<bool> MoveAsync(string printerId, string axis, int? distanceMm)
+    {
+        var outcome = await PrinterMoves.RunAsync(printerMqtt, printerState, appSettings, printerId, axis, distanceMm);
+        if (!outcome.Ok) logger.LogWarning("Home Assistant: move not carried out: {Error}", outcome.Error);
+        return outcome.Ok;
+    }
+
+    private bool StartCalibration(string printerId)
+    {
+        if (appSettings.Printers.FirstOrDefault(p => p.Id == printerId) is not { } printer) return false;
+        if (plate.StartCalibration(printer) is not { } error) return true;
+        logger.LogWarning("Home Assistant: calibration not started: {Error}", error);
+        return false;
+    }
+
+    private bool SetMoveStep(int step)
+    {
+        _moveStep = step;
+        return true;
     }
 
     private Task<bool> SetSpeedModeAsync(int mode, CancellationToken ct) =>
