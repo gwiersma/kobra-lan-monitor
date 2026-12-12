@@ -47,7 +47,12 @@ app.Use((context, next) => ApiAuth.Middleware(context, () => next(context), appS
 app.UseKobraAuth();
 
 app.UseDefaultFiles();
-app.UseStaticFiles();
+// Pages and scripts change with every release: the browser must ask each time (a cheap 304 when
+// unchanged), or a new page runs with an old cached script and its new buttons do nothing.
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = file => file.Context.Response.Headers.CacheControl = "no-cache",
+});
 
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" }));
 
