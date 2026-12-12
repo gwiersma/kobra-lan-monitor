@@ -71,13 +71,44 @@ public static class PlateComparison
         }
 
         var result = ComparePixels(reference, current, width, height, s.Sensitivity, x0, y0, x1, y1, mask);
-        if (result.Verdict == PlateVerdict.Unknown) return result;
+        if (result.Verdict != PlateVerdict.ObjectSeen) return result;
+        if (CompareNearlyAligned(reference, current, width, height, s.Sensitivity, x0, y0, x1, y1, mask) is
+            { Verdict: PlateVerdict.Empty } nearly)
+            return nearly;
         var aligned = PlateAlignment.Align(reference, current, width, height, x0, y0, x1, y1, mask, out var clipped);
         if (clipped) return new(PlateVerdict.Unknown, result.ChangedPercent);
         if (aligned == null) return result;
         var registered = ComparePixels(reference, aligned, width, height, s.Sensitivity, x0, y0, x1, y1, mask, registered: true);
         return registered.Verdict == PlateVerdict.ObjectSeen || registered.ChangedPercent <= result.ChangedPercent
             ? registered : result;
+    }
+
+    /// <summary>The largest misalignment, in pixels each way, that the whole picture may have
+    /// without registration: the plate a fraction of a mm off the height of its reference.</summary>
+    internal const int NearShift = 2;
+
+    // The textured plate differs a lot when the whole picture is off by a pixel or less. Tries
+    // each whole-pixel shift up to NearShift with the edge tolerance for the part of a pixel left.
+    // One shift for the whole picture, so an object cannot hide by matching texture nearby.
+    private static PlateComparisonResult? CompareNearlyAligned(byte[] reference, byte[] current, int width, int height,
+        int sensitivity, int x0, int y0, int x1, int y1, bool[]? mask)
+    {
+        PlateComparisonResult? best = null;
+        var shifted = new byte[current.Length];
+        for (var dy = -NearShift; dy <= NearShift; dy++)
+            for (var dx = -NearShift; dx <= NearShift; dx++)
+            {
+                for (var y = 0; y < height; y++)
+                {
+                    var sy = Math.Clamp(y + dy, 0, height - 1);
+                    for (var x = 0; x < width; x++)
+                        shifted[y * width + x] = current[sy * width + Math.Clamp(x + dx, 0, width - 1)];
+                }
+                var result = ComparePixels(reference, shifted, width, height, sensitivity, x0, y0, x1, y1, mask, registered: true);
+                if (result.Verdict == PlateVerdict.Empty) return result;
+                if (best == null || result.ChangedPercent < best.ChangedPercent) best = result;
+            }
+        return best;
     }
 
     private static PlateComparisonResult ComparePixels(byte[] reference, byte[] current, int width, int height,

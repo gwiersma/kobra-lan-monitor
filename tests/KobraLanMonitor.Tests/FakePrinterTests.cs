@@ -100,6 +100,24 @@ public class FakePrinterTests
     }
 
     [Fact]
+    public async Task The_queue_starts_no_print_while_the_app_moves_the_printer()
+    {
+        await using var run = await Run.StartAsync(Ace);
+        Assert.True(run.Mqtt.MotionLock.Wait(0));   // e.g. the camera calibration
+        try
+        {
+            await run.AddAsync("one.gcode", OneColour);
+            await Task.Delay(TimeSpan.FromSeconds(5), run.Timeout);
+            Assert.DoesNotContain(run.Printer.Commands, command => command.Topic.EndsWith("/print") && IsStart(command.Payload));
+        }
+        finally
+        {
+            run.Mqtt.MotionLock.Release();
+        }
+        await run.Printer.WaitForCommandAsync("/print", IsStart, run.Timeout);
+    }
+
+    [Fact]
     public async Task Single_colour_job_starts_without_a_mapping()
     {
         await using var run = await Run.StartAsync(Ace);

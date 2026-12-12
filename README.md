@@ -109,7 +109,8 @@ The camera helps with the plate rule; it doesn't replace it.
 
 Under **Camera check…** you can:
 - turn the check off;
-- under **Detection zone**, choose **Draw zone** and tap the corners of the visible build plate on the empty reference picture. The check uses only the area inside the outline. Choose **Use rectangle** to set the area with percentages instead.
+- **Calibrate camera** once (see below);
+- under **Detection zone**, choose **Draw zone** and tap around the build plate. After calibration you draw on an overlay of the plate at its highest and lowest position: draw the zone so it covers the plate at every height, then slide through the heights to check it. The check uses only the area inside the outline. Choose **Use rectangle** to set the area with percentages instead.
 - set the **sensitivity** (1–10). At the default 5 the camera looks for both concentrated changes from small objects and changes across the plate. Raise it for faint parts, or lower it if light changes cause false alarms;
 - take a new picture of the empty plate;
 - let an empty plate **continue automatically**. This is off by default: a thin or transparent part can look like an empty plate, so only turn it on once the check has been right for a while.
@@ -118,7 +119,16 @@ The check analyses a 640 × 480 greyscale image to retain detail from thin objec
 
 The camera can align a shifted build plate before comparing it with the empty reference. Alignment needs matching features across the plate and the whole detection zone in view. Keep the empty reference and detection zone at a repeatable plate position if the camera cannot match the plate at its full travel.
 
-The printer lowers the plate after a print, by an amount that depends on the print. Each picture of the empty plate therefore records the plate height, and a check only compares with a picture taken at the same height (within 2 mm). If there is none yet, the check says the plate is at another height instead of reporting an object; confirm the plate is clear once and the app remembers that height too. **The plate is empty now: new reference** forgets the pictures at other heights.
+The printer lowers the plate after a print, by an amount that depends on the print. Each picture of the empty plate therefore records the plate height. A check reads the plate height from the printer and compares with the one picture taken nearest that height (within 2 mm). If there is none, the check says the plate is at another height instead of reporting an object; confirm the plate is clear once and the app remembers that height too. The comparison allows the whole picture to be up to about 2 pixels off, because a plate a fraction of a millimetre higher or lower looks slightly shifted.
+
+#### Calibration
+
+**Calibrate camera…** takes a picture of the empty plate at every millimetre of its travel, so every check finds a picture at its height (at most 0.5 mm away). The printer moves the plate up to 2 mm below the nozzle, then down to its lowest point and back to where it was. **Before you start, make sure the plate is empty and nothing is above or under it**: anything in the way can damage the build plate or the printer. The dialog asks you to confirm that.
+
+- It takes about half an hour. The queue starts no print and manual moves are refused meanwhile. **Stop calibration** stops it at any time; the plate then stays where it is.
+- Every move is checked against the height the printer reports. Anything unexpected (no answer, a move of the wrong size) stops the calibration. The pictures from an earlier calibration are kept until a new one finishes.
+- A finished calibration resets the detection zone to the whole picture, because a zone drawn at one height misses the plate at others. Draw it again on the overlay.
+- Calibrate again after moving the camera. **The plate is empty now: new reference** replaces only the picture at the current height once the camera is calibrated; without a calibration it forgets the pictures at other heights.
 
 ### Managing jobs
 

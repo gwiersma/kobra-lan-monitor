@@ -19,12 +19,39 @@ internal static class PlateEndpoints
                 hasReference = plate.HasReference(printer.Id),
                 referenceAt = plate.ReferenceAt(printer.Id),
                 result = plate.LastResult(printer.Id),
+                calibrated = plate.CalibrationInfo(printer.Id),
+                calibration = plate.CalibrationStatus(printer.Id),
+                hasOverlay = File.Exists(PlateCheckService.ImagePath(printer.Id, "calibration")),
+                heights = PlateCheckService.ImageHeights(printer.Id),
             });
         });
 
+        // A picture of the empty plate at one height, in tenths of a mm (as listed in heights).
+        app.MapGet("/api/plate/heights/{tenths:int}.jpg", (int tenths, HttpResponse response) =>
+        {
+            if (appSettings.ActivePrinter is not { } printer ||
+                PlateCheckService.HeightImagePath(printer.Id, tenths) is not { } path) return Results.NotFound();
+            response.Headers.CacheControl = "no-store";
+            return Results.File(path, "image/jpeg");
+        });
+
+        // The plate must be empty: the printer moves it through its whole height.
+        app.MapPost("/api/plate/calibrate", (PlateCheckService plate) =>
+        {
+            if (appSettings.ActivePrinter is not { } printer) return Results.Conflict(new { error = "no active printer" });
+            return plate.StartCalibration(printer) is { } error
+                ? Results.Conflict(new { error })
+                : Results.Accepted("/api/plate", new { ok = true });
+        });
+
+        app.MapPost("/api/plate/calibrate/cancel", (PlateCheckService plate) =>
+            appSettings.ActivePrinter is { } printer && plate.CancelCalibration(printer.Id)
+                ? Results.Ok(new { ok = true })
+                : Results.Conflict(new { error = "No calibration is running." }));
+
         app.MapGet("/api/plate/{image}.jpg", (string image, HttpResponse response) =>
         {
-            if (appSettings.ActivePrinter is not { } printer || image is not ("reference" or "current")) return Results.NotFound();
+            if (appSettings.ActivePrinter is not { } printer || image is not ("reference" or "current" or "calibration")) return Results.NotFound();
             var path = PlateCheckService.ImagePath(printer.Id, image);
             if (!File.Exists(path)) return Results.NotFound();
             response.Headers.CacheControl = "no-store";
@@ -39,6 +66,7 @@ internal static class PlateEndpoints
         {
             if (appSettings.ActivePrinter is not { } printer) return Results.Conflict(new { error = "no active printer" });
             if (PrinterStates.IsBusy(state.State)) return Results.Conflict(new { error = "Not while the printer is busy." });
+            if (plate.Calibrating) return Results.Conflict(new { error = "Not while the camera is being calibrated." });
             return await plate.CaptureReferenceAsync(printer, ct, replaceAll: true)
                 ? Results.Ok(new { ok = true })
                 : Results.Json(new { error = "The camera gave no picture." }, statusCode: StatusCodes.Status502BadGateway);

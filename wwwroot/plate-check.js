@@ -10,6 +10,7 @@ window.plateCheck = (() => {
   const $ = id => document.getElementById(id);
 
   async function load() {
+    const wasCalibrating = !!state?.calibration?.running;
     try {
       const res = await fetch('/api/plate', { cache: 'no-store' });
       state = res.ok ? await res.json() : null;
@@ -17,7 +18,63 @@ window.plateCheck = (() => {
       state = null;
     }
     render();
+    if ($('plateSettings').open) {
+      // A finished calibration resets the zone on the server; show that instead of saving the old one over it.
+      if (wasCalibrating && state && !state.calibration?.running && !state.calibration?.error) {
+        applyZone(state.settings);
+        $('plateZoneHeight').value = 0;
+        $('plateSettingsMsg').textContent = 'Calibration done. The detection zone is now the whole picture: draw it on the overlay so it covers the plate at every height, then save.';
+      }
+      renderCalibration();
+      if (!drawingZone) showReference();
+    }
     return state;
+  }
+
+  function renderCalibration() {
+    const calibration = state?.calibration;
+    const info = state?.calibrated;
+    const running = !!calibration?.running;
+    $('plateCalibrate').disabled = running;
+    $('plateCalibrateStop').hidden = !running;
+    const lines = [];
+    if (running) {
+      lines.push(`Calibrating: ${calibration.phase ?? ''}`
+        + (calibration.z != null ? ` · Z ${calibration.z.toFixed(1)} mm` : '')
+        + ` · ${calibration.pictures} pictures. Do not touch the printer.`);
+    } else {
+      if (calibration?.error) lines.push(calibration.error);
+      lines.push(info
+        ? `Calibrated ${new Date(info.calibratedAt).toLocaleString()}: Z ${info.minZ.toFixed(1)} to ${info.maxZ.toFixed(1)} mm, ${info.count} pictures. Moved the camera? Calibrate again.`
+        : 'Not calibrated: the check only works at heights where you confirmed the plate clear before. Calibrate once to have a picture of the empty plate at every height.');
+      if (calibration?.note) lines.push(calibration.note);
+    }
+    const text = $('plateCalibrationText');
+    text.textContent = lines.join(' ');
+    text.classList.toggle('warn', !running && !!(calibration?.error || calibration?.note));
+  }
+
+  function applyZone(settings) {
+    const form = $('plateSettingsForm');
+    for (const side of ['left', 'right', 'top', 'bottom'])
+      form.elements[side].value = Math.round((settings?.[side] ?? 0) * 100);
+    zone = settings?.zone?.slice() ?? null;
+    drawingZone = false;
+    renderZone();
+  }
+
+  // The pictures to draw the zone on: the overlay of all heights (or the last reference), then each height.
+  function zonePictures() {
+    const pictures = [];
+    if (state?.hasOverlay)
+      pictures.push({ src: `/api/plate/calibration.jpg?t=${Date.parse(state.calibrated?.calibratedAt) || 0}`,
+        text: 'Overlay of the plate at its highest and lowest position' });
+    else if (state?.hasReference)
+      pictures.push({ src: `/api/plate/reference.jpg?t=${Date.parse(state.referenceAt)}`,
+        text: `Empty plate, taken ${new Date(state.referenceAt).toLocaleString()}` });
+    for (const z of state?.heights ?? [])
+      pictures.push({ src: `/api/plate/heights/${Math.round(z * 10)}.jpg`, text: `Empty plate at Z ${z.toFixed(1)} mm` });
+    return pictures;
   }
 
   function render() {
@@ -77,29 +134,36 @@ window.plateCheck = (() => {
     form.elements.enabled.checked = state?.enabled ?? true;
     form.elements.autoConfirm.checked = !!s.autoConfirm;
     form.elements.sensitivity.value = s.sensitivity ?? 5;
-    for (const side of ['left', 'right', 'top', 'bottom'])
-      form.elements[side].value = Math.round((s[side] ?? 0) * 100);
-    zone = s.zone?.slice() ?? null;
-    drawingZone = false;
+    applyZone(s);
+    $('plateZoneHeight').value = 0;
     showSensitivity();
     showReference();
-    renderZone();
+    renderCalibration();
     $('plateSettingsMsg').textContent = '';
     $('plateSettings').showModal();
   }
 
   function showReference() {
+    const pictures = zonePictures();
+    const slider = $('plateZoneHeight');
+    slider.max = Math.max(0, pictures.length - 1);
+    if (Number(slider.value) > pictures.length - 1) slider.value = 0;
+    $('plateZoneHeightLabel').hidden = pictures.length < 2;
+    const picture = pictures[Number(slider.value)];
+    $('plateZoneHeightText').textContent = picture?.text ?? '';
     const ref = $('plateReferenceImage');
-    const src = state?.hasReference ? `/api/plate/reference.jpg?t=${Date.parse(state.referenceAt)}` : null;
+    const src = picture?.src ?? null;
     if (ref.getAttribute('src') !== src) {
       $('plateZoneImage').hidden = true;
       $('plateDrawZone').disabled = true;
       if (src) ref.src = src;
       else ref.removeAttribute('src');
     }
-    $('plateReferenceText').textContent = state?.hasReference
-      ? `Empty plate, taken ${new Date(state.referenceAt).toLocaleString()}`
-      : 'Take a reference picture of the empty plate to draw a detection zone.';
+    $('plateReferenceText').textContent = !src
+      ? 'Calibrate the camera or take a reference picture of the empty plate to draw a detection zone.'
+      : state?.calibrated
+        ? 'Draw the zone on the overlay so it covers the plate at its highest and its lowest position, then slide through the heights to check it.'
+        : 'The plate is elsewhere in the picture at other heights. Calibrate the camera to draw a zone that fits every height.';
   }
 
   function rectangle() {
@@ -187,8 +251,40 @@ window.plateCheck = (() => {
     if (res.ok) showReference();
   }
 
+  async function startCalibration() {
+    const button = $('plateCalibrateStart');
+    button.disabled = true;
+    $('plateCalibrateMsg').textContent = 'Starting…';
+    const res = await fetch('/api/plate/calibrate', { method: 'POST' }).catch(() => null);
+    const body = await res?.json().catch(() => null);
+    if (res?.ok) {
+      $('plateCalibrateDialog').close();
+      await load();
+      return;
+    }
+    $('plateCalibrateMsg').textContent = body?.error || 'Could not start the calibration.';
+    button.disabled = !$('plateCalibrateConfirm').checked;
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     $('plateSettingsForm').elements.sensitivity.addEventListener('input', showSensitivity);
+    $('plateZoneHeight').addEventListener('input', showReference);
+    $('plateCalibrate').addEventListener('click', () => {
+      $('plateCalibrateConfirm').checked = false;
+      $('plateCalibrateStart').disabled = true;
+      $('plateCalibrateMsg').textContent = '';
+      $('plateCalibrateDialog').showModal();
+    });
+    $('plateCalibrateConfirm').addEventListener('change', event => {
+      $('plateCalibrateStart').disabled = !event.target.checked;
+    });
+    $('plateCalibrateStart').addEventListener('click', startCalibration);
+    $('plateCalibrateStop').addEventListener('click', async () => {
+      $('plateCalibrateStop').disabled = true;
+      await fetch('/api/plate/calibrate/cancel', { method: 'POST' }).catch(() => null);
+      $('plateCalibrateStop').disabled = false;
+      await load();
+    });
     $('plateImage').addEventListener('click', event => event.target.classList.toggle('big'));
     $('plateRectangle').addEventListener('input', renderZone);
     $('plateReferenceImage').addEventListener('load', () => {
