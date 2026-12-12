@@ -33,6 +33,12 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
     // instead of msgid: the next report of that type resolves it, whichever request is waiting longest.
     private readonly ConcurrentDictionary<string, TaskCompletionSource<JsonElement>> _pendingByType = new();
 
+    // The move that is waiting for the printer. Capture of 12/12/2026: a move's final "axis/move"
+    // report (state done) carries the firmware's own msgid, not the requester's, so a msgid match
+    // never resolved it and every move waited for its timeout. Moves go one at a time (MotionLock),
+    // so the next finished move report belongs to this one.
+    private TaskCompletionSource<JsonElement>? _pendingMove;
+
     // Tracks real traffic from the printer, independent of MQTTnet's own IsConnected flag -- a TCP
     // connection can go half-dead (printer stops responding, socket never notices) while IsConnected
     // stays true for hours, since without keepalive there's nothing actively probing it. If no message
@@ -411,6 +417,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
         // Only registered as the type-fallback if nothing else is already waiting on this type --
         // deliberately not a queue, so a flood of the same query type can't pile up stale waiters.
         if (motionPrinterId == null) _pendingByType.TryAdd(type, tcs);
+        else Interlocked.Exchange(ref _pendingMove, tcs)?.TrySetCanceled();
 
         try
         {
@@ -437,6 +444,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
             // Only remove it if it's still ours -- a later SendGenericQueryAsync call for the same
             // type may have already registered its own tcs in the meantime.
             _pendingByType.TryRemove(new KeyValuePair<string, TaskCompletionSource<JsonElement>>(type, tcs));
+            Interlocked.CompareExchange(ref _pendingMove, null, tcs);
         }
     }
 
@@ -532,6 +540,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
                         pending.TrySetCanceled();
                 }
                 _pendingByType.Clear();
+                Interlocked.Exchange(ref _pendingMove, null)?.TrySetCanceled();
             }
 
             if (stoppingToken.IsCancellationRequested) break;
@@ -618,6 +627,8 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
                 {
                     typePending.TrySetResult(doc.RootElement.Clone());
                 }
+                if (moveFinished && Interlocked.Exchange(ref _pendingMove, null) is { } movePending)
+                    movePending.TrySetResult(doc.RootElement.Clone());
 
                 logger.LogInformation("MQTT <- {Topic} ({Type})", topic, reportType);
                 // The raw payload, for when a report is parsed wrong (#83): enable with

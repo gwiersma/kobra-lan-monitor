@@ -136,6 +136,26 @@ public class FakePrinterTests
     }
 
     [Fact]
+    public async Task A_move_finishes_on_the_printers_report_even_with_its_own_msgid()
+    {
+        // As captured on a real S1 Max (12/12/2026): the finished report carries the firmware's msgid.
+        await using var run = await Run.StartAsync(Ace);
+        while (!run.State.Snapshot().CanMove) await Task.Delay(50, run.Timeout);
+
+        var home = run.Mqtt.SendHomeAllAsync(run.Profile.Id);
+        var xy = await run.Printer.WaitForCommandAsync("/axis", IsHome(4), run.Timeout);
+        await run.Printer.ReportAsync("axis", new { type = "axis", action = "query", state = "done", msgid = Guid.NewGuid().ToString() });
+        await Task.Delay(300, run.Timeout);
+        Assert.False(home.IsCompleted);   // a position report is not the end of the move
+
+        await run.Printer.ReportAsync("axis", new { type = "axis", action = "move", state = "done", msg = "done", msgid = Guid.NewGuid().ToString() });
+        var z = await run.Printer.WaitForCommandAsync("/axis", IsHome(3), run.Timeout);
+        Assert.NotEqual(xy.GetProperty("msgid").GetString(), z.GetProperty("msgid").GetString());
+        await run.Printer.ReportAsync("axis", new { type = "axis", action = "move", state = "done", msg = "done", msgid = Guid.NewGuid().ToString() });
+        Assert.True(MqttMonitorService.MoveSucceeded(await home.WaitAsync(TimeSpan.FromSeconds(10), run.Timeout)));
+    }
+
+    [Fact]
     public async Task Home_all_does_not_home_z_when_x_and_y_fail()
     {
         await using var run = await Run.StartAsync(Ace);
