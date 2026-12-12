@@ -14,7 +14,8 @@ public record PlateCheckSettings(
     double Right = 0.85,
     double Bottom = 0.95,
     int Sensitivity = 5,
-    PlateZonePoint[]? Zone = null)
+    PlateZonePoint[]? Zone = null,
+    double? ZoneZ = null)
 {
     public PlateCheckSettings Normalized()
     {
@@ -59,15 +60,9 @@ public static class PlateComparison
         bool[]? mask = null;
         if (s.Zone is { } zone)
         {
-            if (!PlateZone.IsValid(zone)) return new(PlateVerdict.Unknown, 0);
-            x0 = (int)(zone.Min(p => p.X) * width);
-            y0 = (int)(zone.Min(p => p.Y) * height);
-            x1 = (int)Math.Ceiling(zone.Max(p => p.X) * width);
-            y1 = (int)Math.Ceiling(zone.Max(p => p.Y) * height);
-            mask = new bool[reference.Length];
-            for (var y = y0; y < y1; y++)
-                for (var x = x0; x < x1; x++)
-                    mask[y * width + x] = PlateZone.Contains(zone, (x + 0.5) / width, (y + 0.5) / height);
+            // A zone that follows the plate may have gained corners where it was clipped to the picture.
+            if (!PlateZone.IsValid(zone, PlateZone.MaxPoints + PlateZone.ClipPoints)) return new(PlateVerdict.Unknown, 0);
+            (x0, y0, x1, y1, mask) = PlateZone.Mask(zone, width, height);
         }
 
         var result = ComparePixels(reference, current, width, height, s.Sensitivity, x0, y0, x1, y1, mask);

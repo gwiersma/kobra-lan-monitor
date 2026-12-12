@@ -72,16 +72,39 @@ internal static class PlateEndpoints
                 : Results.Json(new { error = "The camera gave no picture." }, statusCode: StatusCodes.Status502BadGateway);
         });
 
-        app.MapPut("/api/plate/settings", (PlateCheckSettings? request) =>
+        app.MapPut("/api/plate/settings", async (PlateCheckSettings? request, PlateCheckService plate, CancellationToken ct) =>
         {
             if (request == null) return Results.BadRequest(new { error = "settings required" });
             if (request.Zone is { } zone && !PlateZone.IsValid(zone))
                 return Results.BadRequest(new { error = $"Draw a zone with 3 to {PlateZone.MaxPoints} distinct corners and no crossing sides. The zone must cover part of the picture." });
             if (appSettings.ActivePrinter is not { } printer) return Results.Conflict(new { error = "no active printer" });
             var index = appSettings.Printers.FindIndex(p => p.Id == printer.Id);
-            appSettings.Printers[index] = printer with { PlateCheck = request.Normalized() };
+            if (request.ZoneZ is { } zoneZ && !double.IsFinite(zoneZ))
+                return Results.BadRequest(new { error = "zoneZ must be a height in mm" });
+            // A zone follows the plate only when drawn on a calibration picture.
+            var calibrated = PlateCheckService.ImageHeights(printer.Id).Count > 0;
+            var settings = (request.Zone != null && calibrated ? request : request with { ZoneZ = null }).Normalized();
+            appSettings.Printers[index] = printer with { PlateCheck = settings };
             appSettings.Save();
-            return Results.Ok(appSettings.Printers[index].PlateCheck);
+            var track = await plate.FollowZoneAsync(printer, settings, ct);
+            return Results.Ok(new
+            {
+                settings,
+                followed = track == null ? null : new { heights = track.Heights.Count, lost = track.Lost.Length },
+            });
+        });
+
+        // The detection zone at every calibrated height (tenths of a mm), for the settings page.
+        app.MapGet("/api/plate/zones", (PlateCheckService plate) =>
+        {
+            if (appSettings.ActivePrinter is not { } printer) return Results.NotFound();
+            var track = plate.ZoneTrack(printer.Id, plate.Settings(printer));
+            return track == null ? Results.Json(new { zoneZ = (double?)null }) : Results.Json(new
+            {
+                zoneZ = track.ZoneZ,
+                heights = track.Heights.ToDictionary(h => h.Key.ToString(System.Globalization.CultureInfo.InvariantCulture), h => h.Value),
+                lost = track.Lost,
+            });
         });
     }
 }

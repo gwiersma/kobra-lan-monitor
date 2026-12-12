@@ -87,6 +87,63 @@ public sealed class PlateCheckService(
 
     private static string CalibrationPath(string printerId) => Path.Combine(Folder(printerId), "calibration.json");
 
+    private static string ZoneTrackPath(string printerId) => Path.Combine(Folder(printerId), "zones.json");
+
+    /// <summary>The zone followed through the calibrated heights, when it belongs to the zone in
+    /// these settings.</summary>
+    public PlateZoneTrack? ZoneTrack(string printerId, PlateCheckSettings settings)
+    {
+        try
+        {
+            var path = ZoneTrackPath(printerId);
+            var track = File.Exists(path) ? JsonSerializer.Deserialize<PlateZoneTrack>(File.ReadAllText(path)) : null;
+            return track != null && track.Matches(settings) ? track : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>Follows the zone drawn at settings.ZoneZ through every calibrated height and stores
+    /// it; without a zone or a height to start from it removes the stored one. Takes a few seconds.</summary>
+    public async Task<PlateZoneTrack?> FollowZoneAsync(PrinterProfile printer, PlateCheckSettings settings, CancellationToken ct)
+    {
+        await _capture.WaitAsync(ct);
+        try
+        {
+            var path = ZoneTrackPath(printer.Id);
+            var heights = StoredHeights(printer.Id);
+            if (settings.Zone is not { } zone || settings.ZoneZ is not { } zoneZ || heights.Count == 0)
+            {
+                File.Delete(path);
+                return null;
+            }
+            var track = await Task.Run(() => PlateZoneFollower.Follow(zone, zoneZ, heights, z =>
+            {
+                try { return File.ReadAllBytes(HeightPath(printer.Id, z)); }
+                catch (IOException) { return null; }
+            }, PlateComparison.DetailWidth, PlateComparison.DetailHeight), ct);
+            Directory.CreateDirectory(Folder(printer.Id));
+            var temporary = path + ".tmp";
+            await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(track), ct);
+            File.Move(temporary, path, overwrite: true);
+            logger.LogInformation("Plate zone of {Printer} followed through {Count} heights ({Lost} not matched)",
+                printer.Name, track.Heights.Count, track.Lost.Length);
+            return track;
+        }
+        finally
+        {
+            _capture.Release();
+        }
+    }
+
+    // The settings to compare with the reference at this height: the zone where the plate is there.
+    private PlateCheckSettings SettingsAt(PrinterProfile printer, double? referenceZ)
+    {
+        var settings = Settings(printer);
+        return referenceZ is { } z && ZoneTrack(printer.Id, settings)?.At(z) is { } zone
+            ? settings with { Zone = zone }
+            : settings;
+    }
+
     /// <summary>The last finished calibration, or null.</summary>
     public PlateCalibrationInfo? CalibrationInfo(string printerId)
     {
@@ -208,9 +265,11 @@ public sealed class PlateCheckService(
                 ? FormattableString.Invariant(
                     $"There is no picture of the empty plate at this height (Z {z:0.#} mm). Calibrate the camera, or confirm the plate is clear once at this height; later checks at this height then use that picture.")
                 : "There is no picture of the empty plate to compare with.");
+        else if (SettingsAt(printer, capture.ReferenceZ) is { Zone.Length: < 3 })
+            result = new(PlateCheckResult.Unknown, null, checkedAt, "The detection area is out of the picture at this height.");
         else
         {
-            var comparison = PlateComparison.Compare(capture.Reference ?? [], capture.Frame, Settings(printer));
+            var comparison = PlateComparison.Compare(capture.Reference ?? [], capture.Frame, SettingsAt(printer, capture.ReferenceZ));
             result = comparison.Verdict switch
             {
                 PlateVerdict.Empty => new(PlateCheckResult.Empty, comparison.ChangedPercent, checkedAt),
@@ -348,9 +407,8 @@ public sealed class PlateCheckService(
         });
     }
 
-    // The zone was drawn on a picture at one height; the plate is elsewhere in the picture at
-    // other heights. Back to the whole picture until the zone is drawn on the overlay of all
-    // heights, so no part of the plate goes unchecked.
+    // The camera may have moved: back to the whole picture until the zone is drawn again on the
+    // new pictures, so no part of the plate goes unchecked.
     private void ResetZone(string printerId)
     {
         var index = appSettings.Printers.FindIndex(p => p.Id == printerId);
@@ -358,9 +416,10 @@ public sealed class PlateCheckService(
         var settings = appSettings.Printers[index].PlateCheck ?? new();
         appSettings.Printers[index] = appSettings.Printers[index] with
         {
-            PlateCheck = (settings with { Zone = null, Left = 0, Top = 0, Right = 1, Bottom = 1 }).Normalized(),
+            PlateCheck = (settings with { Zone = null, ZoneZ = null, Left = 0, Top = 0, Right = 1, Bottom = 1 }).Normalized(),
         };
         appSettings.Save();
+        File.Delete(ZoneTrackPath(printerId));
     }
 
     // The lowest and the highest plate in one picture, to draw a zone that covers both.
