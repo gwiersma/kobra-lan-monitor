@@ -22,7 +22,6 @@ permissions:
 
 env:
   IMAGE: ghcr.io/${{ github.repository }}
-  TRIVY_ACTION: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
 
 jobs:
   repo:
@@ -42,6 +41,8 @@ jobs:
       - name: Scan the repository
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          # The newest Trivy, not the version the action pins (its default lags behind).
+          version: latest
           scan-type: fs
           scan-ref: .
           scanners: vuln,secret,misconfig
@@ -56,6 +57,8 @@ jobs:
       - name: Fail on fixable HIGH/CRITICAL dependencies
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          # The newest Trivy, not the version the action pins (its default lags behind).
+          version: latest
           scan-type: fs
           scan-ref: .
           scanners: vuln
@@ -97,6 +100,8 @@ jobs:
       - name: Scan the image
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          # The newest Trivy, not the version the action pins (its default lags behind).
+          version: latest
           image-ref: scan/${{ matrix.name }}:${{ github.sha }}
           format: sarif
           output: trivy-${{ matrix.name }}.sarif
@@ -109,6 +114,8 @@ jobs:
       - name: Fail on fixable HIGH/CRITICAL vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          # The newest Trivy, not the version the action pins (its default lags behind).
+          version: latest
           image-ref: scan/${{ matrix.name }}:${{ github.sha }}
           severity: HIGH,CRITICAL
           ignore-unfixed: true
@@ -137,6 +144,8 @@ jobs:
       - name: Scan ${{ matrix.name }}:${{ matrix.tag }}
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          # The newest Trivy, not the version the action pins (its default lags behind).
+          version: latest
           image-ref: ${{ env.IMAGE }}${{ matrix.image }}:${{ matrix.tag }}
           severity: HIGH,CRITICAL
           ignore-unfixed: true
