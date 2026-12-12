@@ -662,9 +662,10 @@
               <button type="button" class="apply-btn dpad-down" data-axis="y" data-direction="-1" aria-label="Move Y negative" title="Y−"><span aria-hidden="true">▼</span><small>Y−</small></button>
             </div>
             <div class="zpad" role="group" aria-label="Move Z">
-              <button type="button" class="apply-btn" data-axis="z" data-direction="1" aria-label="Move Z positive" title="Z+"><span aria-hidden="true">▲</span><small>Z+</small></button>
-              <span class="zpad-label" aria-hidden="true">Z</span>
-              <button type="button" class="apply-btn" data-axis="z" data-direction="-1" aria-label="Move Z negative" title="Z−"><span aria-hidden="true">▼</span><small>Z−</small></button>
+              <!-- The plate moves, not the nozzle: Z+ lowers the plate, so the arrows show the plate's direction. -->
+              <button type="button" class="apply-btn" data-axis="z" data-direction="-1" aria-label="Move the plate up (Z−)" title="Plate up (Z−)"><span aria-hidden="true">▲</span><small>Z−</small></button>
+              <span class="zpad-label" aria-hidden="true">Plate</span>
+              <button type="button" class="apply-btn" data-axis="z" data-direction="1" aria-label="Move the plate down (Z+)" title="Plate down (Z+)"><span aria-hidden="true">▼</span><small>Z+</small></button>
             </div>
           </div>
           <div class="control-row">

@@ -178,11 +178,14 @@ public static class HaDiscovery
             ["options"] = new JsonArray([.. MoveSteps.Select(step => (JsonNode)$"{step} mm")]),
             ["icon"] = "mdi:ruler",
         }, Controls: true);
-        foreach (var (axis, icon) in new[] { ("x", "mdi:arrow-left-right"), ("y", "mdi:arrow-up-down"), ("z", "mdi:arrow-expand-vertical") })
+        foreach (var (axis, icon) in new[] { ("x", "mdi:arrow-left-right"), ("y", "mdi:arrow-up-down") })
         {
             yield return new("button", $"move_{axis}_minus", $"Move {axis.ToUpperInvariant()}−", new JsonObject { ["icon"] = icon });
             yield return new("button", $"move_{axis}_plus", $"Move {axis.ToUpperInvariant()}+", new JsonObject { ["icon"] = icon });
         }
+        // The plate moves, not the nozzle: Z− raises it, Z+ lowers it.
+        yield return new("button", "move_z_minus", "Move plate up (Z−)", new JsonObject { ["icon"] = "mdi:arrow-up-bold" });
+        yield return new("button", "move_z_plus", "Move plate down (Z+)", new JsonObject { ["icon"] = "mdi:arrow-down-bold" });
         yield return new("button", "home_all", "Home X, Y and Z", new JsonObject { ["icon"] = "mdi:home" });
 
         // Camera check of the plate and its calibration.
