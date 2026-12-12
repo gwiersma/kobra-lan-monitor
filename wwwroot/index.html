@@ -404,6 +404,15 @@
   .queue-banner.paused .queue-banner-btn { background: var(--accent); }
   .queue-banner-btn:disabled { opacity: 0.6; cursor: default; }
   @media (max-width: 760px) { .queue-banner-btn { flex: 1 1 100%; } }
+  /* Camera calibration of the plate check: the printer is busy and must not be touched. */
+  .queue-banner.calibrating { border-left-color: var(--accent); }
+  .queue-banner.calibrating .queue-banner-btn { background: var(--bad); }
+  .calib-spinner {
+    width: 28px; height: 28px; flex-shrink: 0; border-radius: 50%;
+    border: 3px solid var(--border); border-top-color: var(--accent); animation: calib-spin 1s linear infinite;
+  }
+  @keyframes calib-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .calib-spinner { animation: none; } }
 
   /* --- Responsive (issue #5) ---
      The desktop layout is three fixed 420px/1fr/420px columns. Below that width the columns
@@ -483,6 +492,16 @@
   <div class="header-row">
     <h1 id="printerTitle">Kobra LAN Monitor</h1>
     <p class="sub">Live status via local MQTT</p>
+  </div>
+
+  <!-- Shown while the camera calibration moves the plate: the printer is busy. -->
+  <div class="queue-banner calibrating" id="calibBanner" role="status" aria-live="polite" hidden>
+    <div class="calib-spinner" aria-hidden="true"></div>
+    <div class="queue-banner-text">
+      <strong>Printer busy: calibrating the build plate detection</strong>
+      <span id="calibBannerHint"></span>
+    </div>
+    <button class="queue-banner-btn" id="calibBannerStop">Stop calibration</button>
   </div>
 
   <!-- Print queue banner (#8): shown only when the queue is waiting on the user. -->
@@ -1731,6 +1750,32 @@
 
     pollQueue();
     setInterval(pollQueue, 3000);
+
+    // --- Camera calibration of the plate check ---
+    async function pollCalibration() {
+      const plate = await fetch('/api/plate', { cache: 'no-store' }).then(r => r.ok && !r.redirected ? r.json() : null).catch(() => null);
+      const calibration = plate?.calibration;
+      const banner = document.getElementById('calibBanner');
+      banner.hidden = !calibration?.running;
+      if (banner.hidden) return;
+      const minutes = Math.max(0, Math.round((Date.now() - Date.parse(calibration.startedAt)) / 60000));
+      document.getElementById('calibBannerHint').textContent = [
+        calibration.phase,
+        calibration.z != null ? `Z ${calibration.z.toFixed(1)} mm` : '',
+        `${calibration.pictures} pictures`,
+        `${minutes} min`,
+        'Do not touch the printer. The queue waits until it is done.',
+      ].filter(Boolean).join(' · ');
+    }
+    document.getElementById('calibBannerStop').addEventListener('click', async event => {
+      if (!confirm('Stop the calibration? The plate stays where it is; the pictures of an earlier calibration are kept.')) return;
+      event.target.disabled = true;
+      await fetch('/api/plate/calibrate/cancel', { method: 'POST' }).catch(() => null);
+      event.target.disabled = false;
+      pollCalibration();
+    });
+    pollCalibration();
+    setInterval(pollCalibration, 3000);
 
     poll();
     setInterval(poll, 2000);
