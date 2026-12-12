@@ -363,6 +363,12 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
     public Task<JsonElement?> SendGenericQueryAsync(string type, string action, object? data, CancellationToken ct)
         => SendRequestAsync(type, action, data, ct);
 
+    /// <summary>Held while the app moves the printer (a manual move, or the camera calibration
+    /// moving the plate for minutes). The queue starts no print meanwhile.</summary>
+    internal SemaphoreSlim MotionLock { get; } = new(1, 1);
+
+    internal bool Moving => MotionLock.CurrentCount == 0;
+
     internal Task<JsonElement?> SendAxisMoveAsync(string printerId, int axis, int moveType, int distance)
         => SendRequestAsync("axis", "move", new { axis, move_type = moveType, distance },
             CancellationToken.None, printerId);

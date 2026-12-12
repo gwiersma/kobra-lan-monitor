@@ -39,7 +39,6 @@ internal static class PrinterControlEndpoints
                 : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         });
 
-        var motion = new SemaphoreSlim(1);
         app.MapPost("/api/print/move", async (AxisMoveRequest req, MqttMonitorService mqtt, PrinterState state) =>
         {
             var axis = req.Axis switch
@@ -58,8 +57,8 @@ internal static class PrinterControlEndpoints
                 return Results.Conflict(new { error = "The active printer changed. Refresh the dashboard." });
             if (!state.CanMove)
                 return Results.Conflict(new { error = "Movement requires a connected, idle printer." });
-            if (!motion.Wait(0))
-                return Results.Conflict(new { error = "Wait for the current movement to finish." });
+            if (!mqtt.MotionLock.Wait(0))
+                return Results.Conflict(new { error = "Wait for the current movement to finish (or the camera calibration)." });
 
             try
             {
@@ -79,7 +78,7 @@ internal static class PrinterControlEndpoints
             }
             finally
             {
-                motion.Release();
+                mqtt.MotionLock.Release();
             }
         });
 
@@ -229,6 +228,8 @@ internal static class PrinterControlEndpoints
 
             if (state.State is "printing" or "paused")
                 return Results.BadRequest(new { error = $"A print is already {state.State}. Stop it before starting another." });
+            if (mqtt.Moving)
+                return Results.Conflict(new { error = "The printer is moving (a manual move or the camera calibration). Try again when it is done." });
 
             var sent = await mqtt.SendPrintStartAsync(req.FileName, req.Path ?? "/", ct);
             return sent

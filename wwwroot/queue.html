@@ -62,14 +62,22 @@
   <dialog class="plate-settings" id="plateSettings">
     <form method="dialog" id="plateSettingsForm">
       <h2>Camera check of the build plate</h2>
-      <p class="hint">After every print the app compares a camera picture of the plate with one of the empty plate,
-        taken when you last confirmed it clear. It only advises: you still press <b>Plate is clear</b>, unless you turn on
-        continuing automatically.</p>
+      <p class="hint">After every print the app compares a camera picture of the plate with one of the empty plate
+        at the same height: from the calibration, or taken when you confirmed the plate clear at that height. It only
+        advises: you still press <b>Plate is clear</b>, unless you turn on continuing automatically.</p>
       <label class="check"><input type="checkbox" name="enabled"> Check the plate with the camera</label>
       <label class="check"><input type="checkbox" name="autoConfirm"> Continue automatically when the camera sees an empty plate</label>
       <p class="hint warn">Only turn that on once the check has been right for a while: a thin or transparent part can look empty.</p>
       <label>Sensitivity <span id="plateSensitivityValue"></span>
         <input type="range" name="sensitivity" min="1" max="10" step="1"></label>
+      <section class="plate-reference" aria-labelledby="plateCalibrationTitle">
+        <h3 id="plateCalibrationTitle">Calibration</h3>
+        <p class="hint" id="plateCalibrationText" aria-live="polite"></p>
+        <div class="plate-camera-actions">
+          <button type="button" class="secondary small" id="plateCalibrate">Calibrate camera…</button>
+          <button type="button" class="secondary small" id="plateCalibrateStop" hidden>Stop calibration</button>
+        </div>
+      </section>
       <section class="plate-reference" aria-labelledby="plateZoneTitle">
         <h3 id="plateZoneTitle">Detection zone</h3>
         <div class="plate-zone-image" id="plateZoneImage" hidden>
@@ -77,6 +85,8 @@
           <canvas id="plateZoneCanvas" width="640" height="480" aria-label="Detection zone on the reference picture"></canvas>
         </div>
         <p class="hint" id="plateReferenceText"></p>
+        <label id="plateZoneHeightLabel" hidden><span id="plateZoneHeightText"></span>
+          <input type="range" id="plateZoneHeight" min="0" max="0" step="1" value="0"></label>
         <div class="plate-camera-actions">
           <button type="button" class="secondary small" id="plateDrawZone" disabled>Draw zone</button>
           <button type="button" class="secondary small" id="plateUndoPoint" hidden>Undo point</button>
@@ -97,6 +107,29 @@
         <button type="button" class="primary small" onclick="plateCheck.saveSettings()">Save</button>
       </div>
       <div class="msg" id="plateSettingsMsg"></div>
+    </form>
+  </dialog>
+
+  <dialog class="plate-settings" id="plateCalibrateDialog">
+    <form method="dialog">
+      <h2>Calibrate the camera</h2>
+      <p class="hint warn"><b>The printer moves the build plate over its whole height:</b> up to 2 mm below the nozzle,
+        then down to the lowest point and back. Anything in the way can damage the build plate or the printer.</p>
+      <p class="hint">Check before you start:</p>
+      <ul class="hint">
+        <li>The build plate is empty: no print, no scraper or tools, no loose filament.</li>
+        <li>Nothing is above the plate that it could hit. The nozzle is clean, with no blob of filament hanging from it.</li>
+        <li>Nothing is under the plate or on the bottom of the printer: cables, scraps or tools there get crushed.</li>
+      </ul>
+      <p class="hint">It takes about half an hour: a picture every millimetre. The queue starts no print meanwhile, and
+        you can stop at any time. Do not touch the printer while it runs.</p>
+      <label class="check"><input type="checkbox" id="plateCalibrateConfirm"> I checked: the plate and everything on,
+        above and under it is clear</label>
+      <div class="dialog-actions">
+        <button value="cancel" class="secondary small">Cancel</button>
+        <button type="button" class="primary small" id="plateCalibrateStart" disabled>Start calibration</button>
+      </div>
+      <div class="msg" id="plateCalibrateMsg"></div>
     </form>
   </dialog>
 
