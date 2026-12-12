@@ -44,6 +44,7 @@
     <div class="plate-text">
       <strong id="plateTitle">Is the build plate clear?</strong>
       <span id="plateHint">The next print only starts after you confirm the plate is empty.</span>
+      <button class="secondary small plate-settings-btn" type="button" onclick="plateCheck.openSettings()">Camera check and calibration…</button>
     </div>
     <button class="primary good" id="plateBtn" onclick="confirmPlate()">Plate is clear</button>
     <div class="plate-camera" id="plateCamera" hidden>
@@ -53,7 +54,6 @@
         <span class="plate-detail" id="plateDetail"></span>
         <div class="plate-camera-actions">
           <button class="secondary small" type="button" id="plateCheckBtn" onclick="plateCheck.check()">Check again</button>
-          <button class="secondary small" type="button" onclick="plateCheck.openSettings()">Camera check…</button>
         </div>
       </div>
     </div>

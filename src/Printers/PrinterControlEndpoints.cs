@@ -47,6 +47,7 @@ internal static class PrinterControlEndpoints
                 "y" => 2,
                 "z" => 3,
                 "xy" when req.DistanceMm is null => 4,
+                "all" when req.DistanceMm is null => 5, // X and Y, then Z
                 _ => 0,
             };
             if (string.IsNullOrEmpty(req.PrinterId) || axis == 0 ||
@@ -63,13 +64,13 @@ internal static class PrinterControlEndpoints
             try
             {
                 var moveType = req.DistanceMm switch { null => 2, < 0 => 0, _ => 1 };
-                var reply = await mqtt.SendAxisMoveAsync(req.PrinterId, axis, moveType, Math.Abs(req.DistanceMm ?? 0));
+                var reply = axis == 5
+                    ? await mqtt.SendHomeAllAsync(req.PrinterId)
+                    : await mqtt.SendAxisMoveAsync(req.PrinterId, axis, moveType, Math.Abs(req.DistanceMm ?? 0));
                 if (reply == null)
                     return Results.Json(new { error = "No movement confirmation. Check the printer before trying again." },
                         statusCode: StatusCodes.Status503ServiceUnavailable);
-                if (!reply.Value.TryGetProperty("state", out var result) ||
-                    result.ValueKind != JsonValueKind.String ||
-                    !(result.ValueEquals("done") || result.ValueEquals("success")))
+                if (!MqttMonitorService.MoveSucceeded(reply))
                     return Results.Conflict(new { error = req.DistanceMm == null
                         ? "The printer declined homing."
                         : "The printer declined the move. Check homing and the travel limits." });

@@ -291,6 +291,19 @@
   .motion-controls button, .motion-controls select { min-height: 44px; }
   .motion-controls button { min-width: 52px; }
   .motion-controls :disabled { opacity: 0.6; cursor: default; }
+  .motion-pad { display: flex; align-items: center; gap: 24px; margin: 4px 0 12px; flex-wrap: wrap; }
+  .dpad { display: grid; grid-template-columns: repeat(3, 56px); grid-template-rows: repeat(3, 56px); gap: 6px; }
+  .zpad { display: grid; grid-template-rows: 56px auto 56px; gap: 6px; justify-items: center; }
+  .motion-controls .dpad button, .motion-controls .zpad button {
+    width: 56px; height: 56px; min-width: 0; padding: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 1px; line-height: 1; }
+  .dpad button small, .zpad button small { font-size: 0.7rem; }
+  .dpad-up { grid-column: 2; grid-row: 1; }
+  .dpad-left { grid-column: 1; grid-row: 2; }
+  .motion-controls .dpad-home { grid-column: 2; grid-row: 2; border-radius: 50%; }
+  .dpad-right { grid-column: 3; grid-row: 2; }
+  .dpad-down { grid-column: 2; grid-row: 3; }
+  .zpad-label { font-size: 0.85rem; color: var(--muted); }
   #materialCard[hidden] { display: none; }
   .ace-unit + .ace-unit { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 12px; }
   .ace-unit-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
@@ -638,9 +651,21 @@
         <div class="control-status" id="controlStatus"></div>
         <fieldset class="motion-controls" id="motionControls" aria-describedby="motionStatus" disabled>
           <legend>Movement</legend>
-          <div class="control-row">
-            <button type="button" class="apply-btn" data-axis="xy">Home X/Y</button>
-            <button type="button" class="apply-btn" data-axis="z">Home Z</button>
+          <div class="motion-pad">
+            <div class="dpad" role="group" aria-label="Move X and Y">
+              <button type="button" class="apply-btn dpad-up" data-axis="y" data-direction="1" aria-label="Move Y positive" title="Y+"><span aria-hidden="true">▲</span><small>Y+</small></button>
+              <button type="button" class="apply-btn dpad-left" data-axis="x" data-direction="-1" aria-label="Move X negative" title="X−"><span aria-hidden="true">◀</span><small>X−</small></button>
+              <button type="button" class="apply-btn dpad-home" data-axis="all" aria-label="Home X, Y and Z" title="Home X, Y and Z">
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h5v-6h3v6h5V9.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>
+                <small>Home</small></button>
+              <button type="button" class="apply-btn dpad-right" data-axis="x" data-direction="1" aria-label="Move X positive" title="X+"><span aria-hidden="true">▶</span><small>X+</small></button>
+              <button type="button" class="apply-btn dpad-down" data-axis="y" data-direction="-1" aria-label="Move Y negative" title="Y−"><span aria-hidden="true">▼</span><small>Y−</small></button>
+            </div>
+            <div class="zpad" role="group" aria-label="Move Z">
+              <button type="button" class="apply-btn" data-axis="z" data-direction="1" aria-label="Move Z positive" title="Z+"><span aria-hidden="true">▲</span><small>Z+</small></button>
+              <span class="zpad-label" aria-hidden="true">Z</span>
+              <button type="button" class="apply-btn" data-axis="z" data-direction="-1" aria-label="Move Z negative" title="Z−"><span aria-hidden="true">▼</span><small>Z−</small></button>
+            </div>
           </div>
           <div class="control-row">
             <label class="control-label" for="motionStep">Step size</label>
@@ -649,21 +674,6 @@
               <option value="5">5 mm</option>
               <option value="10">10 mm</option>
             </select>
-          </div>
-          <div class="control-row">
-            <span class="control-label">X axis</span>
-            <button type="button" class="apply-btn" data-axis="x" data-direction="-1" aria-label="Move X negative">X−</button>
-            <button type="button" class="apply-btn" data-axis="x" data-direction="1" aria-label="Move X positive">X+</button>
-          </div>
-          <div class="control-row">
-            <span class="control-label">Y axis</span>
-            <button type="button" class="apply-btn" data-axis="y" data-direction="-1" aria-label="Move Y negative">Y−</button>
-            <button type="button" class="apply-btn" data-axis="y" data-direction="1" aria-label="Move Y positive">Y+</button>
-          </div>
-          <div class="control-row">
-            <span class="control-label">Z axis</span>
-            <button type="button" class="apply-btn" data-axis="z" data-direction="-1" aria-label="Lower Z">Z−</button>
-            <button type="button" class="apply-btn" data-axis="z" data-direction="1" aria-label="Raise Z">Z+</button>
           </div>
         </fieldset>
         <div class="control-status" id="motionStatus" role="status">Movement requires a connected, idle printer.</div>

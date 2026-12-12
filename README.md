@@ -107,7 +107,7 @@ The camera helps with the plate rule; it doesn't replace it.
 3. Next to **Plate is clear** you see the picture and the result: *The camera sees an empty plate*, *The camera still sees something on the plate*, or *could not check*. **Check again** takes a new picture.
 4. If the camera sees an object while a job is waiting, the Queue tab shows **Build plate issue**. Remove the object, then select **Plate is clear**. The app asks for confirmation if the camera's latest picture still shows an object.
 
-Under **Camera check…** you can:
+Under **Camera check and calibration…** (on the plate card of the Queue tab, always there) you can:
 - turn the check off;
 - **Calibrate camera** once (see below);
 - under **Detection zone**, choose **Draw zone** and tap around the build plate. After calibration you draw on an overlay of the plate at its highest and lowest position: draw the zone so it covers the plate at every height, then slide through the heights to check it. The check uses only the area inside the outline. Choose **Use rectangle** to set the area with percentages instead.

@@ -369,6 +369,25 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
 
     internal bool Moving => MotionLock.CurrentCount == 0;
 
+    /// <summary>Homes X and Y, then Z, as two commands: Z homes with the head in a known place.
+    /// Stops after a refused or unanswered X/Y homing.</summary>
+    internal async Task<JsonElement?> SendHomeAllAsync(string printerId)
+    {
+        var xy = await SendAxisMoveAsync(printerId, 4, 2, 0);
+        if (!MoveSucceeded(xy)) return xy;
+        // The printer reports busy for a moment after homing; the Z command needs it idle.
+        for (var waited = 0; !state.CanMove; waited += 250)
+        {
+            if (waited >= 20_000) return null;
+            await Task.Delay(250);
+        }
+        return await SendAxisMoveAsync(printerId, 3, 2, 0);
+    }
+
+    internal static bool MoveSucceeded(JsonElement? reply) =>
+        reply is { } message && message.TryGetProperty("state", out var result) &&
+        result.ValueKind == JsonValueKind.String && (result.ValueEquals("done") || result.ValueEquals("success"));
+
     internal Task<JsonElement?> SendAxisMoveAsync(string printerId, int axis, int moveType, int distance)
         => SendRequestAsync("axis", "move", new { axis, move_type = moveType, distance },
             CancellationToken.None, printerId);

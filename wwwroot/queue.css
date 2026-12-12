@@ -48,6 +48,7 @@ h1 { font-size: 1.3rem; margin: 0 0 2px; }
 .plate-text { flex: 1 1 220px; }
 .plate-text strong { display: block; margin-bottom: 2px; }
 .plate-text span { color: var(--muted); font-size: 0.85rem; }
+.plate-text .plate-settings-btn { display: block; margin-top: 8px; }
 
 button.primary, label.primary {
   background: var(--accent); color: white; border: none; border-radius: 10px;
