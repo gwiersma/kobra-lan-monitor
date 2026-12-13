@@ -178,6 +178,40 @@ public class PlateComparisonTests
     // same scene a few seconds later, and the empty plate after taking the part off.
     private static byte[] Fixture(string name) => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Fixtures", $"plate-s1max-{name}.gray"));
 
+    // The same empty plate at Z 10.2 on a S1 Max: calibrated on a sunny afternoon (the window on
+    // the left makes that side of the plate up to 6 times brighter) and checked in the evening
+    // under the printer's lamp. The zone is the one the app followed to this height.
+    private static readonly PlateZonePoint[] SunlightZone =
+    [
+        new(0.1806, 0.2601), new(0.5108, 0.2619), new(0.8042, 0.3424), new(0.3929, 0.5602),
+        new(0.0000, 0.6051), new(0.0000, 0.4503), new(0.1223, 0.3069),
+    ];
+
+    [Fact]
+    public void An_empty_plate_in_other_light_than_its_calibration_is_empty()
+    {
+        var result = PlateComparison.Compare(Fixture("sunlight-z10"), Fixture("evening-z10"), Defaults with { Zone = SunlightZone });
+
+        Assert.Equal(PlateVerdict.Empty, result.Verdict);
+    }
+
+    [Theory]
+    [InlineData(300, 200, 30, 25, 40)]   // a dark part in the middle
+    [InlineData(150, 220, 12, 12, 200)]  // a small light part
+    [InlineData(250, 170, 80, 60, 35)]   // a large dark part
+    [InlineData(200, 230, 6, 6, 0)]      // a tiny black part
+    public void A_part_is_still_seen_when_the_light_differs_from_the_calibration(int x0, int y0, int width, int height, byte shade)
+    {
+        var current = Fixture("evening-z10");
+        for (var y = y0; y < y0 + height; y++)
+            for (var x = x0; x < x0 + width; x++)
+                current[y * PlateComparison.DetailWidth + x] = shade;
+
+        var result = PlateComparison.Compare(Fixture("sunlight-z10"), current, Defaults with { Zone = SunlightZone });
+
+        Assert.Equal(PlateVerdict.ObjectSeen, result.Verdict);
+    }
+
     [Fact]
     public void A_real_part_on_the_plate_is_seen_and_camera_noise_is_not()
     {
