@@ -57,7 +57,7 @@
       advises: you still press <b>Plate is clear</b>, unless you turn on continuing automatically.</p>
     <ol class="steps hint">
       <li><b>Calibrate</b> once: a picture of the empty plate at every millimetre of its height.</li>
-      <li><b>Draw the detection area</b> around the plate. One area for every height.</li>
+      <li><b>Draw the detection area</b> around the plate on one picture. It moves along with the plate to every height.</li>
       <li>Turn the check on.</li>
     </ol>
     <form id="plateSettingsForm" onsubmit="return false">
@@ -85,8 +85,9 @@
   <div class="card opt">
     <h2>2. Detection area</h2>
     <p class="hint">The camera also sees the print head and the sides of the printer. Mark the plate: only changes
-      inside the area count. The plate is lower in the picture the further it goes down, so the area must cover it
-      at its highest and its lowest position. Draw it on the overlay of both, then slide through the heights to check.</p>
+      inside the area count. Pick a picture with the slider, choose <b>Draw area</b> and tap around the plate. You draw
+      it once: when you save, the app follows the plate through the pictures to every other height, so the area moves
+      along with it. Slide through the heights to check.</p>
     <div class="plate-zone-image" id="plateZoneImage" hidden>
       <img id="plateReferenceImage" alt="The empty build plate">
       <canvas id="plateZoneCanvas" width="640" height="480" aria-label="Detection area on the picture of the empty plate"></canvas>

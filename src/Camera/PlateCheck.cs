@@ -14,7 +14,8 @@ public record PlateCheckSettings(
     double Right = 0.85,
     double Bottom = 0.95,
     int Sensitivity = 5,
-    PlateZonePoint[]? Zone = null)
+    PlateZonePoint[]? Zone = null,
+    double? ZoneZ = null)
 {
     public PlateCheckSettings Normalized()
     {
@@ -59,15 +60,12 @@ public static class PlateComparison
         bool[]? mask = null;
         if (s.Zone is { } zone)
         {
-            if (!PlateZone.IsValid(zone)) return new(PlateVerdict.Unknown, 0);
-            x0 = (int)(zone.Min(p => p.X) * width);
-            y0 = (int)(zone.Min(p => p.Y) * height);
-            x1 = (int)Math.Ceiling(zone.Max(p => p.X) * width);
-            y1 = (int)Math.Ceiling(zone.Max(p => p.Y) * height);
-            mask = new bool[reference.Length];
-            for (var y = y0; y < y1; y++)
-                for (var x = x0; x < x1; x++)
-                    mask[y * width + x] = PlateZone.Contains(zone, (x + 0.5) / width, (y + 0.5) / height);
+            // A zone that follows the plate may have gained corners where it was clipped to the picture.
+            if (!PlateZone.IsValid(zone, PlateZone.MaxPoints + PlateZone.ClipPoints)) return new(PlateVerdict.Unknown, 0);
+            (x0, y0, x1, y1, mask) = PlateZone.Mask(zone, width, height);
+            // The zone follows the plate to a pixel or two: keep its edge (and what lies beyond the
+            // plate there, or the plate's own lit edge) out of the comparison.
+            mask = Erode(mask, width, height, detailed ? 3 : 1);
         }
 
         var result = ComparePixels(reference, current, width, height, s.Sensitivity, x0, y0, x1, y1, mask);
@@ -116,19 +114,12 @@ public static class PlateComparison
     {
         var a = Blur(reference, width, height, mask);
         var b = Blur(current, width, height, mask);
-        double meanA = 0, meanB = 0;
         var area = 0;
         for (var y = y0; y < y1; y++)
             for (var x = x0; x < x1; x++)
-            {
-                var index = y * width + x;
-                if (mask != null && !mask[index]) continue;
-                meanA += a[index];
-                meanB += b[index];
-                area++;
-            }
+                if (mask == null || mask[y * width + x]) area++;
         if (area == 0) return new(PlateVerdict.Unknown, 0);
-        var scale = meanB > 0 ? meanA / meanB : 1;
+        var scale = GainField(a, b, width, height, mask, x0, y0, x1, y1);
 
         var changed = 0;
         for (var y = y0; y < y1; y++)
@@ -136,9 +127,10 @@ public static class PlateComparison
             {
                 var index = y * width + x;
                 if (mask != null && !mask[index]) continue;
-                var target = b[index] * scale;
-                if (Math.Abs(a[index] - target) <= PixelThreshold) continue;
-                if (registered && WithinEdgeRange(a, width, height, x, y, mask, target, PixelThreshold)) continue;
+                var target = b[index] * scale[index];
+                var tolerance = PixelThreshold * Loosen(scale[index]);
+                if (Math.Abs(a[index] - target) <= tolerance) continue;
+                if (registered && WithinEdgeRange(a, width, height, x, y, mask, target, tolerance)) continue;
                 changed++;
             }
 
@@ -148,7 +140,7 @@ public static class PlateComparison
         return new(objectSeen ? PlateVerdict.ObjectSeen : PlateVerdict.Empty, Math.Round(percent, 2));
     }
 
-    private static bool HasLocalChange(byte[] reference, byte[] current, int width, double scale, int sensitivity,
+    private static bool HasLocalChange(byte[] reference, byte[] current, int width, float[] scale, int sensitivity,
         int x0, int y0, int x1, int y1, bool[]? mask, bool registered)
     {
         var detailed = width == DetailWidth;
@@ -164,10 +156,11 @@ public static class PlateComparison
             {
                 var index = y * width + x;
                 if (mask != null && !mask[index]) continue;
-                var target = current[index] * scale;
+                var target = current[index] * scale[index];
+                var tolerance = threshold * Loosen(scale[index]);
                 var difference = reference[index] - target;
-                if (Math.Abs(difference) <= threshold) continue;
-                if (registered && WithinEdgeRange(reference, width, reference.Length / width, x, y, mask, target, threshold)) continue;
+                if (Math.Abs(difference) <= tolerance) continue;
+                if (registered && WithinEdgeRange(reference, width, reference.Length / width, x, y, mask, target, tolerance)) continue;
                 changes[index] = (sbyte)Math.Sign(difference);
             }
 
@@ -207,6 +200,107 @@ public static class PlateComparison
                 maximum = Math.Max(maximum, shade);
             }
         return maximum - minimum >= 18 && target >= minimum - threshold && target <= maximum + threshold;
+    }
+
+    /// <summary>Per pixel, what the current picture is multiplied by to match the reference's
+    /// light. The light changes over the plate between a sunny afternoon and an evening under the
+    /// printer's lamp (up to 6 times brighter near a window), so one factor for the whole picture
+    /// leaves most of the plate "changed". The median ratio per block of 32 x 32 pixels (an object
+    /// covering less than half a block does not move it), smoothed between the block centres.
+    /// Where the current picture is much darker, its noise is multiplied too, so the comparison
+    /// allows that much more difference there.</summary>
+    internal static float[] GainField(float[] reference, float[] current, int width, int height, bool[]? mask,
+        int x0, int y0, int x1, int y1)
+    {
+        var block = width == DetailWidth ? 32 : 8;
+        var (columns, rows) = ((width + block - 1) / block, (height + block - 1) / block);
+        var logGain = new double[columns * rows];
+        var known = new bool[columns * rows];
+        var a = new List<float>(block * block);
+        var b = new List<float>(block * block);
+        for (var row = 0; row < rows; row++)
+            for (var column = 0; column < columns; column++)
+            {
+                a.Clear();
+                b.Clear();
+                for (var y = Math.Max(y0, row * block); y < Math.Min(y1, (row + 1) * block); y++)
+                    for (var x = Math.Max(x0, column * block); x < Math.Min(x1, (column + 1) * block); x++)
+                    {
+                        var index = y * width + x;
+                        if (mask != null && !mask[index]) continue;
+                        a.Add(reference[index]);
+                        b.Add(current[index]);
+                    }
+                if (a.Count < block * block / 8) continue;
+                var gain = Math.Clamp(Median(a) / Math.Max(Median(b), 1), 1.0 / 8, 8);
+                logGain[row * columns + column] = Math.Log(gain);
+                known[row * columns + column] = true;
+            }
+
+        var scale = new float[width * height];
+        if (!known.Contains(true))
+        {
+            Array.Fill(scale, 1f);
+            return scale;
+        }
+        // Blocks with too little of the zone take the nearest block that has enough.
+        var filled = (double[])logGain.Clone();
+        for (var i = 0; i < filled.Length; i++)
+        {
+            if (known[i]) continue;
+            var best = int.MaxValue;
+            for (var j = 0; j < filled.Length; j++)
+            {
+                if (!known[j]) continue;
+                var (dx, dy) = (i % columns - j % columns, i / columns - j / columns);
+                if (dx * dx + dy * dy >= best) continue;
+                best = dx * dx + dy * dy;
+                filled[i] = logGain[j];
+            }
+        }
+        for (var y = 0; y < height; y++)
+        {
+            var fy = Math.Clamp((y + 0.5) / block - 0.5, 0, rows - 1);
+            var r0 = (int)fy;
+            var r1 = Math.Min(r0 + 1, rows - 1);
+            var ty = fy - r0;
+            for (var x = 0; x < width; x++)
+            {
+                var fx = Math.Clamp((x + 0.5) / block - 0.5, 0, columns - 1);
+                var c0 = (int)fx;
+                var c1 = Math.Min(c0 + 1, columns - 1);
+                var tx = fx - c0;
+                var value = filled[r0 * columns + c0] * (1 - ty) * (1 - tx) + filled[r0 * columns + c1] * (1 - ty) * tx
+                    + filled[r1 * columns + c0] * ty * (1 - tx) + filled[r1 * columns + c1] * ty * tx;
+                scale[y * width + x] = (float)Math.Exp(value);
+            }
+        }
+        return scale;
+    }
+
+    // A dimmer picture brightened by more than a quarter brings its noise along.
+    private static double Loosen(float gain) => Math.Max(1, gain / 1.25);
+
+    private static double Median(List<float> values)
+    {
+        values.Sort();
+        var middle = values.Count / 2;
+        return values.Count % 2 == 1 ? values[middle] : (values[middle - 1] + values[middle]) / 2.0;
+    }
+
+    private static bool[] Erode(bool[] mask, int width, int height, int radius)
+    {
+        var result = new bool[mask.Length];
+        for (var y = radius; y < height - radius; y++)
+            for (var x = radius; x < width - radius; x++)
+            {
+                var inside = true;
+                for (var dy = -radius; dy <= radius && inside; dy++)
+                    for (var dx = -radius; dx <= radius && inside; dx++)
+                        inside = mask[(y + dy) * width + x + dx];
+                result[y * width + x] = inside;
+            }
+        return result;
     }
 
     // 3 x 3 box blur: takes the sensor noise out without losing a small part.

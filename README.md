@@ -103,10 +103,10 @@ The printer's state names aren't documented. The queue only starts a job from a 
 The camera helps with the plate rule; it doesn't replace it. Set it up once on the **Options** tab (the plate card on the Queue tab links there):
 
 1. **Calibrate** the camera: a picture of the empty plate at every millimetre of its height (see below).
-2. **Draw the detection area** around the plate. The camera also sees the print head and the sides of the printer, and only changes inside the area count. The plate sits lower in the picture the further it goes down, so you draw the area on an overlay of the plate at its highest and lowest position; one area then fits every height. Slide through the heights to check it. **Whole picture** removes the area.
+2. **Draw the detection area** around the plate. The camera also sees the print head and the sides of the printer, and only changes inside the area count. Pick one of the calibration pictures with the slider and tap around the plate; you draw it once. The plate sits lower and smaller in the picture the further it goes down, so when you save, the app follows the plate through the calibration pictures and moves the area along with it to every height (a few seconds). Slide through the heights to check it. Where the plate could not be matched (for instance right under the camera), that height uses the area of the height next to it. **Whole picture** removes the area.
 3. Turn the check on. Optionally set the **sensitivity** (1–10; raise it for faint parts, lower it if light changes cause false alarms) and **continue automatically** on an empty plate. That is off by default: a thin or transparent part can look like an empty plate, so only turn it on once the check has been right for a while.
 
-After every print, once the printer is idle, the app reads the plate height (Z) from the printer, takes a camera picture and compares the area with the one calibration picture nearest that height (within 2 mm). The comparison allows the whole picture to be up to about 2 pixels off, because a plate a fraction of a millimetre higher or lower looks slightly shifted.
+After every print, once the printer is idle, the app reads the plate height (Z) from the printer, takes a camera picture and compares it with the one calibration picture nearest that height (within 2 mm), inside the area where the plate is at that height. The comparison allows the whole picture to be up to about 2 pixels off, because a plate a fraction of a millimetre higher or lower looks slightly shifted.
 
 - Next to **Plate is clear** on the Queue tab you see the picture and the result: *The camera sees an empty plate*, *The camera still sees something on the plate*, or *could not check*. **Check again** takes a new picture.
 - If the camera sees an object while a job is waiting, the Queue tab shows **Build plate issue**. Remove the object, then select **Plate is clear**. The app asks for confirmation if the camera's latest picture still shows an object.
@@ -121,7 +121,7 @@ The check analyses a 640 × 480 greyscale image to retain detail from thin objec
 
 - It takes about half an hour. The Home tab shows **Printer busy: calibrating the build plate detection** with the progress and a stop button. The queue starts no print and manual moves are refused meanwhile. **Stop calibration** stops it at any time; the plate then stays where it is.
 - Every move is checked against the height the printer reports. Anything unexpected (no answer, a move of the wrong size) stops the calibration. The pictures from an earlier calibration are kept until a new one finishes.
-- A finished calibration removes the detection area, because the camera may have moved. Draw it again on the new overlay.
+- A finished calibration removes the detection area, because the camera may have moved. Draw it again on one of the new pictures.
 - Calibrate again after moving the camera.
 
 ### Managing jobs

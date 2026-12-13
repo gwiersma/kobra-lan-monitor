@@ -1,10 +1,12 @@
 // Options tab: the camera check of the build plate (#81), its calibration and the detection area.
 // One way to set it up: calibrate (a picture of the empty plate at every height), then mark the plate
-// once on the overlay of its highest and lowest position. The check compares inside that area with
-// the picture nearest the plate's height.
+// on one of those pictures. The server follows the plate to every other height; the check compares
+// inside the area where the plate is at the height of the picture it compares with.
 (() => {
   let state = null;
   let zone = null;          // the drawn area (points 0..1), or null for the rectangle below
+  let zoneZ = null;         // the height of the picture the area was drawn on
+  let track = null;         // { zoneZ, heights: { tenths: points } }: the area at every height
   let rect = null;          // { left, top, right, bottom } when no area is drawn
   let drawingZone = false;
   let zoneChanged = false;
@@ -36,10 +38,17 @@
       $('plateZoneHeight').value = 0;
       $('plateZoneMsg').textContent = state.calibration?.error
         ? ''
-        : 'Calibration done. Now draw the detection area on the overlay below and save it.';
+        : 'Calibration done. Now draw the detection area around the plate on one of the pictures below and save it.';
+      track = null;
     }
     renderCalibration();
     if (!drawingZone) showPicture();
+  }
+
+  async function loadTrack() {
+    track = await fetch('/api/plate/zones', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+    if (!track?.heights) track = null;
+    renderZone();
   }
 
   function fillForm() {
@@ -50,6 +59,12 @@
     form.elements.sensitivity.value = s.sensitivity ?? 5;
     showSensitivity();
     applyZone(s);
+    // Start on the picture the area was drawn on.
+    const list = pictures();
+    const slider = $('plateZoneHeight');
+    slider.max = Math.max(0, list.length - 1);
+    if (zoneZ != null && list.length)
+      slider.value = list.reduce((best, p, i) => Math.abs(p.z - zoneZ) < Math.abs(list[best].z - zoneZ) ? i : best, 0);
   }
 
   function renderCalibration() {
@@ -78,6 +93,7 @@
 
   function applyZone(settings) {
     zone = settings?.zone?.slice() ?? null;
+    zoneZ = settings?.zoneZ ?? null;
     rect = {
       left: settings?.left ?? wholePicture.left, top: settings?.top ?? wholePicture.top,
       right: settings?.right ?? wholePicture.right, bottom: settings?.bottom ?? wholePicture.bottom,
@@ -87,18 +103,29 @@
     renderZone();
   }
 
-  // The pictures to draw on: the overlay of the highest and lowest position (or the last reference), then each height.
+  // The pictures to draw on: the empty plate at every calibrated height, or else the last reference.
   function pictures() {
-    const list = [];
-    if (state?.hasOverlay)
-      list.push({ src: `/api/plate/calibration.jpg?t=${Date.parse(state.calibrated?.calibratedAt) || 0}`,
-        text: 'Overlay of the plate at its highest and lowest position' });
-    else if (state?.hasReference)
-      list.push({ src: `/api/plate/reference.jpg?t=${Date.parse(state.referenceAt)}`,
+    const list = (state?.heights ?? []).map(z => ({
+      src: `/api/plate/heights/${Math.round(z * 10)}.jpg`, z, text: `Empty plate at Z ${z.toFixed(1)} mm`,
+    }));
+    if (!list.length && state?.hasReference)
+      list.push({ src: `/api/plate/reference.jpg?t=${Date.parse(state.referenceAt)}`, z: null,
         text: `Empty plate, taken ${new Date(state.referenceAt).toLocaleString()}` });
-    for (const z of state?.heights ?? [])
-      list.push({ src: `/api/plate/heights/${Math.round(z * 10)}.jpg`, text: `Empty plate at Z ${z.toFixed(1)} mm` });
     return list;
+  }
+
+  function shownPicture() {
+    return pictures()[Number($('plateZoneHeight').value)] ?? null;
+  }
+
+  // The area on the picture at this height: where the server followed the plate to, or as drawn.
+  function zoneAt(z) {
+    if (drawingZone || zone === null || z == null || !track?.heights) return zone;
+    const tenths = Math.round(z * 10);
+    let best = null;
+    for (const key of Object.keys(track.heights))
+      if (best === null || Math.abs(key - tenths) < Math.abs(best - tenths)) best = Number(key);
+    return best === null ? zone : track.heights[best];
   }
 
   function showPicture() {
@@ -107,6 +134,7 @@
     slider.max = Math.max(0, list.length - 1);
     if (Number(slider.value) > list.length - 1) slider.value = 0;
     $('plateZoneHeightLabel').hidden = list.length < 2;
+    slider.disabled = drawingZone;
     const picture = list[Number(slider.value)];
     $('plateZoneHeightText').textContent = picture?.text ?? '';
     const img = $('plateReferenceImage');
@@ -118,13 +146,16 @@
       else img.removeAttribute('src');
     }
     $('plateReferenceText').textContent = !src
-      ? 'Calibrate the camera first: then the overlay to draw on appears here.'
-      : state?.hasOverlay ? ''
-      : 'Not calibrated: this picture shows the plate at one height only. Calibrate to draw an area that fits every height.';
+      ? 'Calibrate the camera first: then the pictures to draw on appear here.'
+      : picture.z == null
+        ? 'Not calibrated: this picture shows the plate at one height only. Calibrate so the area follows the plate to every height.'
+        : '';
+    renderZone();
   }
 
   function points() {
-    if (zone !== null) return zone;
+    const here = zoneAt(shownPicture()?.z);
+    if (here !== null) return here;
     const { left, top, right, bottom } = rect ?? wholePicture;
     return [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }];
   }
@@ -138,9 +169,14 @@
     $('plateUndoPoint').hidden = !drawingZone;
     $('plateUndoPoint').disabled = !zone?.length;
     $('plateWholePicture').hidden = isWholePicture() && !drawingZone;
+    const z = shownPicture()?.z;
     $('plateZoneHint').textContent = drawingZone
-      ? 'Tap along the edge of the plate in order, around both positions in the overlay. At least 3 corners, then save.'
-      : isWholePicture() ? 'No area yet: the whole picture counts, print head included.' : '';
+      ? 'Tap along the edge of the plate in order. At least 3 corners, then save. The app then follows the plate to every other height.'
+      : isWholePicture() ? 'No area yet: the whole picture counts, print head included.'
+      : zone !== null && track && z != null
+        ? (Math.abs(z - track.zoneZ) < 0.05 ? 'Drawn on this picture.' : `Followed from the picture at Z ${track.zoneZ.toFixed(1)} mm.`)
+          + (track.lost?.includes(Math.round(z * 10)) ? ' The plate could not be matched at this height: the area is the one from the height next to it.' : '')
+      : '';
     const canvas = $('plateZoneCanvas');
     canvas.classList.toggle('drawing', drawingZone);
     const ctx = canvas.getContext('2d');
@@ -163,7 +199,7 @@
     ctx.lineWidth = 3;
     ctx.strokeStyle = '#50e6cf';
     ctx.stroke(outline);
-    if (zone !== null) {
+    if (drawingZone) {
       ctx.fillStyle = '#50e6cf';
       for (const point of shape) {
         ctx.beginPath();
@@ -181,15 +217,15 @@
   async function save(msg, area) {
     const form = $('plateSettingsForm');
     const saved = state?.settings ?? {};
-    const useArea = area ? { zone, ...(rect ?? wholePicture) }
-      : { zone: saved.zone ?? null, left: saved.left, top: saved.top, right: saved.right, bottom: saved.bottom };
+    const useArea = area ? { zone, zoneZ: zone === null ? null : zoneZ, ...(rect ?? wholePicture) }
+      : { zone: saved.zone ?? null, zoneZ: saved.zoneZ ?? null, left: saved.left, top: saved.top, right: saved.right, bottom: saved.bottom };
     const body = {
       enabled: form.elements.enabled.checked,
       autoConfirm: form.elements.autoConfirm.checked,
       sensitivity: Number(form.elements.sensitivity.value),
       ...useArea,
     };
-    msg.textContent = 'Saving…';
+    msg.textContent = area && zone !== null && zoneZ != null ? 'Saving, and following the plate through every height…' : 'Saving…';
     const res = await fetch('/api/plate/settings', {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     }).catch(() => null);
@@ -198,9 +234,16 @@
       msg.textContent = out?.error ?? 'Could not save.';
       return;
     }
-    msg.textContent = 'Saved.';
+    msg.textContent = out?.followed
+      ? `Saved. The area follows the plate through ${out.followed.heights} heights`
+        + (out.followed.lost ? ` (${out.followed.lost} could not be matched and use the area of the height next to them)` : '')
+        + '. Slide through the heights to check it.'
+      : 'Saved.';
     await load();
-    if (area) applyZone(state?.settings);
+    if (area) {
+      applyZone(state?.settings);
+      await loadTrack();
+    }
   }
 
   async function startCalibration() {
@@ -226,6 +269,7 @@
       return;
     }
     drawingZone = false;
+    $('plateZoneHeight').disabled = false;
     save($('plateZoneMsg'), true);
   });
   $('plateZoneHeight').addEventListener('input', showPicture);
@@ -256,7 +300,9 @@
   });
   $('plateDrawZone').addEventListener('click', () => {
     zone = [];
+    zoneZ = shownPicture()?.z ?? null;
     drawingZone = true;
+    $('plateZoneHeight').disabled = true;
     zoneChanged = true;
     $('plateZoneMsg').textContent = '';
     renderZone();
@@ -267,8 +313,10 @@
   });
   $('plateWholePicture').addEventListener('click', () => {
     zone = null;
+    zoneZ = null;
     rect = { ...wholePicture };
     drawingZone = false;
+    $('plateZoneHeight').disabled = false;
     zoneChanged = true;
     renderZone();
   });
@@ -282,6 +330,6 @@
     if (zoneChanged) event.preventDefault();
   });
 
-  load();
+  load().then(loadTrack);
   setInterval(load, 5000);
 })();
