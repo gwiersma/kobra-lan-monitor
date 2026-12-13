@@ -21,29 +21,30 @@ public record PlateZoneTrack(double ZoneZ, PlateZonePoint[] Zone, Dictionary<int
 
 /// <summary>
 /// Follows the plate from the height the zone was drawn at to every other calibrated height.
-/// Patches of the plate's texture are matched between pictures (normalised cross-correlation, to a
-/// fraction of a pixel) and an affine move is fitted to them, ignoring patches that don't agree.
+/// Patches of the plate's texture all over the zone are matched between pictures (normalised
+/// cross-correlation, to a fraction of a pixel). Each corner of the zone then moves the way the
+/// patches near it moved (a local affine fit, weighted by distance): the camera's perspective and
+/// wide-angle lens make the back of the plate move much less than the front, so one move for the
+/// whole plate would leave the corners further behind with every step.
 /// The plate moves 1 to 2 pixels per mm, so each picture is compared with a key picture further
-/// back; once the plate has moved KeyMove pixels the latest picture becomes the new key.
+/// back; once a corner has moved KeyMove pixels the latest picture becomes the new key.
 /// </summary>
 internal static class PlateZoneFollower
 {
     private const int Radius = 7;              // patch of 15 x 15 pixels
     private const int Search = 6;              // pixels around the predicted position
-    private const int Columns = 8, Rows = 6;
+    private const int Columns = 14, Rows = 10;
     private const double KeyMove = 12;         // pixels
-    private const double Inset = 0.12;         // the zone's edge may be on the printer rather than the plate
     private const double MinTexture = 6;       // standard deviation of a patch
     private const double MinScore = 0.75;
-    private const double Tolerance = 1.0;      // pixels, for a patch to agree with the move
-    private const int MinAgreeing = 8;
+    private const double Reach = 45;           // pixels: how far a patch counts for a corner (sigma)
+    private const double Disagree = 1.5;       // pixels from its neighbours' move: not on the plate
+    private const int MinMatches = 8;
+    private const double NearbyEnough = 3;     // patches (weighted) for the local fit alone
+    private const double OffPlane = 2.5;       // pixels off the plate's move: not on the plate
+    private const double Inset = 0.04;         // keep patches this far inside the zone's edge
 
-    /// <summary>x' = A x + B y + C, y' = D x + E y + F, in pixels.</summary>
-    internal readonly record struct Affine(double A, double B, double C, double D, double E, double F)
-    {
-        public static readonly Affine Identity = new(1, 0, 0, 0, 1, 0);
-        public (double X, double Y) Apply(double x, double y) => (A * x + B * y + C, D * x + E * y + F);
-    }
+    private readonly record struct Patch(double X, double Y, double ToX, double ToY);
 
     public static PlateZoneTrack Follow(PlateZonePoint[] zone, double zoneZ, IReadOnlyList<double> heights,
         Func<double, byte[]?> frame, int width, int height)
@@ -57,26 +58,29 @@ internal static class PlateZoneFollower
 
         foreach (var direction in new[] { 1, -1 })
         {
-            var keyFrame = Valid(frame(sorted[start]));
-            var keyZone = zone;                  // not clipped: a corner may come back into the picture
-            var sinceKey = Affine.Identity;      // from the key to the last picture that matched
+            var key = new Key(Valid(frame(sorted[start])), zone, width, height);
+            Key? previous = null;                // the last picture that matched, as a key
             var lastZone = zone;
             for (var i = start + direction; i >= 0 && i < sorted.Count; i += direction)
             {
                 var current = Valid(frame(sorted[i]));
-                if (current == null || keyFrame == null ||
-                    Estimate(keyFrame, current, width, height, keyZone, sinceKey) is not { } move)
+                var moved = current == null ? null : key.Follow(current);
+                if (moved == null && current != null && previous?.Follow(current) is { } retry)
+                {
+                    // Too far from the key: continue from the last picture that matched.
+                    key = previous;
+                    moved = retry;
+                }
+                if (moved == null)
                 {
                     lost.Add(Tenths(sorted[i]));
                     result[Tenths(sorted[i])] = PlateZone.Clip(lastZone);
                     continue;
                 }
-                var moved = Transform(keyZone, move, width, height);
                 result[Tenths(sorted[i])] = PlateZone.Clip(moved);
                 lastZone = moved;
-                sinceKey = move;
-                if (Displacement(keyZone, moved, width, height) > KeyMove)
-                    (keyFrame, keyZone, sinceKey) = (current, moved, Affine.Identity);
+                previous = new Key(current, moved, width, height);
+                if (Displacement(key.Zone, moved, width, height) > KeyMove) key = previous;
             }
         }
         return new(zoneZ, zone, result, [.. lost.Order()]);
@@ -84,34 +88,248 @@ internal static class PlateZoneFollower
         byte[]? Valid(byte[]? f) => f?.Length == width * height ? f : null;
     }
 
-    /// <summary>The move of the plate inside the zone from one picture to the other; predicted is
-    /// the expected move, where the search starts. Null when too few patches agree.</summary>
-    internal static Affine? Estimate(byte[] from, byte[] to, int width, int height, PlateZonePoint[] zone, Affine predicted)
+    // A picture to match the next ones with: its zone, and the textured patches inside it with
+    // where each was found last (the start of the next search).
+    private sealed class Key
     {
-        var inner = PlateZone.Clip(PlateZone.Shrink(zone, Inset));
-        if (inner.Length < 3) return null;
-        var (left, top, right, bottom, mask) = PlateZone.Mask(inner, width, height);
+        private readonly byte[]? _frame;
+        private readonly int _width, _height;
+        private readonly (int X, int Y)[] _patches;
+        private readonly (double X, double Y)?[] _last;
+
+        public PlateZonePoint[] Zone { get; }
+
+        public Key(byte[]? frame, PlateZonePoint[] zone, int width, int height)
+        {
+            (_frame, Zone, _width, _height) = (frame, zone, width, height);
+            _patches = frame == null ? [] : Patches(frame, zone, width, height);
+            _last = new (double, double)?[_patches.Length];
+        }
+
+        /// <summary>The zone in the other picture, or null when too few patches match.</summary>
+        public PlateZonePoint[]? Follow(byte[] other)
+        {
+            if (_frame == null) return null;
+            var matches = new List<Patch>();
+            var found = new (double X, double Y)?[_patches.Length];
+            for (var i = 0; i < _patches.Length; i++)
+            {
+                var (x, y) = _patches[i];
+                var (px, py) = _last[i] ?? Predict(x, y, matches);
+                if (Match(_frame, other, _width, _height, x, y, (int)Math.Round(px), (int)Math.Round(py)) is not { } at) continue;
+                found[i] = at;
+                matches.Add(new(x, y, at.X, at.Y));
+            }
+            var agreeing = Agreeing(matches);
+            // Only what moves with the plate as a whole: a patch on the printer behind it (the
+            // zone a little off the plate) stays put and would hold the corner back.
+            var (plane, onPlate) = Homography.FitRobust(agreeing);
+            if (plane == null || onPlate.Count < MinMatches) return null;
+            agreeing = onPlate;
+            for (var i = 0; i < found.Length; i++) _last[i] = found[i];
+            return [.. Zone.Select(p =>
+            {
+                var (x, y) = MapPoint(agreeing, plane, p.X * _width, p.Y * _height);
+                return new PlateZonePoint(x / _width, y / _height);
+            })];
+        }
+
+        // Where a patch is expected: moved like the patches found so far, or not at all.
+        private static (double X, double Y) Predict(int x, int y, List<Patch> matches) =>
+            matches.Count >= 3 ? Map(matches, x, y) : (x, y);
+    }
+
+    // x' = (h0 x + h1 y + h2) / (h6 x + h7 y + 1), y' = (h3 x + h4 y + h5) / (same): how a plane
+    // moves in a picture. Fitted by least squares around the centre of the patches.
+    private sealed class Homography
+    {
+        private readonly double[] _h;
+        private readonly double _cx, _cy, _scale;
+
+        private Homography(double[] h, double cx, double cy, double scale) => (_h, _cx, _cy, _scale) = (h, cx, cy, scale);
+
+        public (double X, double Y) Apply(double x, double y)
+        {
+            var (u, v) = ((x - _cx) / _scale, (y - _cy) / _scale);
+            var w = _h[6] * u + _h[7] * v + 1;
+            if (Math.Abs(w) < 1e-6) return (x, y);
+            return ((_h[0] * u + _h[1] * v + _h[2]) / w * _scale + _cx, (_h[3] * u + _h[4] * v + _h[5]) / w * _scale + _cy);
+        }
+
+        /// <summary>Fitted, then refitted without the patches more than OffPlane pixels off it.</summary>
+        public static (Homography? Plane, List<Patch> Inliers) FitRobust(List<Patch> patches)
+        {
+            var inliers = patches;
+            Homography? plane = null;
+            for (var round = 0; round < 4; round++)
+            {
+                plane = Fit(inliers);
+                if (plane == null) return (null, []);
+                var kept = patches.Where(p =>
+                {
+                    var (x, y) = plane.Apply(p.X, p.Y);
+                    return Math.Abs(x - p.ToX) <= OffPlane && Math.Abs(y - p.ToY) <= OffPlane;
+                }).ToList();
+                if (kept.Count == inliers.Count) break;
+                inliers = kept;
+            }
+            return (plane, inliers);
+        }
+
+        public static Homography? Fit(List<Patch> patches)
+        {
+            if (patches.Count < 8) return null;
+            var cx = patches.Average(p => p.X);
+            var cy = patches.Average(p => p.Y);
+            var scale = Math.Max(1, patches.Average(p => Math.Sqrt((p.X - cx) * (p.X - cx) + (p.Y - cy) * (p.Y - cy))));
+            var ata = new double[8, 8];
+            var atb = new double[8];
+            foreach (var p in patches)
+            {
+                var (x, y) = ((p.X - cx) / scale, (p.Y - cy) / scale);
+                var (u, v) = ((p.ToX - cx) / scale, (p.ToY - cy) / scale);
+                Add([x, y, 1, 0, 0, 0, -x * u, -y * u], u);
+                Add([0, 0, 0, x, y, 1, -x * v, -y * v], v);
+            }
+            var h = SolveLinear(ata, atb);
+            return h == null ? null : new(h, cx, cy, scale);
+
+            void Add(double[] row, double target)
+            {
+                for (var i = 0; i < 8; i++)
+                {
+                    atb[i] += row[i] * target;
+                    for (var j = 0; j < 8; j++) ata[i, j] += row[i] * row[j];
+                }
+            }
+        }
+
+        // Gaussian elimination with partial pivoting; null when singular.
+        private static double[]? SolveLinear(double[,] a, double[] b)
+        {
+            var n = b.Length;
+            for (var col = 0; col < n; col++)
+            {
+                var pivot = col;
+                for (var row = col + 1; row < n; row++)
+                    if (Math.Abs(a[row, col]) > Math.Abs(a[pivot, col])) pivot = row;
+                if (Math.Abs(a[pivot, col]) < 1e-9) return null;
+                for (var j = 0; j < n; j++) (a[col, j], a[pivot, j]) = (a[pivot, j], a[col, j]);
+                (b[col], b[pivot]) = (b[pivot], b[col]);
+                for (var row = col + 1; row < n; row++)
+                {
+                    var f = a[row, col] / a[col, col];
+                    for (var j = col; j < n; j++) a[row, j] -= f * a[col, j];
+                    b[row] -= f * b[col];
+                }
+            }
+            var x = new double[n];
+            for (var row = n - 1; row >= 0; row--)
+            {
+                var sum = b[row];
+                for (var j = row + 1; j < n; j++) sum -= a[row, j] * x[j];
+                x[row] = sum / a[row, row];
+            }
+            return x;
+        }
+    }
+
+    // Patch centres on a grid over the zone, each patch wholly inside it and textured enough.
+    private static (int X, int Y)[] Patches(byte[] frame, PlateZonePoint[] zone, int width, int height)
+    {
+        var inside = PlateZone.Clip(PlateZone.Shrink(zone, Inset));
+        if (inside.Length < 3) return [];
+        var (left, top, right, bottom, mask) = PlateZone.Mask(inside, width, height);
         var margin = Radius + Search + 1;
-        var matches = new List<(double X, double Y, double ToX, double ToY)>();
+        var patches = new List<(int, int)>();
         for (var row = 0; row < Rows; row++)
             for (var column = 0; column < Columns; column++)
             {
                 var x = left + (right - left) * (2 * column + 1) / (2 * Columns);
                 var y = top + (bottom - top) * (2 * row + 1) / (2 * Rows);
-                if (x < Radius || y < Radius || x >= width - Radius || y >= height - Radius || !mask[y * width + x]) continue;
-                if (Texture(from, width, x, y) < MinTexture) continue;
-                var (px, py) = predicted.Apply(x, y);
-                var cx = (int)Math.Round(px);
-                var cy = (int)Math.Round(py);
-                if (cx < margin || cy < margin || cx >= width - margin || cy >= height - margin) continue;
-                if (Match(from, to, width, x, y, cx, cy) is { } found) matches.Add((x, y, found.X, found.Y));
+                if (x < margin || y < margin || x >= width - margin || y >= height - margin) continue;
+                if (!mask[(y - Radius) * width + x - Radius] || !mask[(y - Radius) * width + x + Radius] ||
+                    !mask[(y + Radius) * width + x - Radius] || !mask[(y + Radius) * width + x + Radius]) continue;
+                if (Texture(frame, width, x, y) >= MinTexture) patches.Add((x, y));
             }
-        return Fit(matches);
+        return [.. patches];
     }
 
-    private static (double X, double Y)? Match(byte[] from, byte[] to, int width, int x, int y, int cx, int cy)
+    // Matches that move like their neighbours; the others are on something else than the plate
+    // (or matched the wrong grain).
+    private static List<Patch> Agreeing(List<Patch> matches)
+    {
+        if (matches.Count < MinMatches) return [];
+        var agreeing = new List<Patch>();
+        foreach (var m in matches)
+        {
+            var neighbours = matches.Where(o => o != m)
+                .OrderBy(o => (o.X - m.X) * (o.X - m.X) + (o.Y - m.Y) * (o.Y - m.Y)).Take(6).ToList();
+            var dx = Median(neighbours.Select(o => o.ToX - o.X));
+            var dy = Median(neighbours.Select(o => o.ToY - o.Y));
+            if (Math.Abs(m.ToX - m.X - dx) <= Disagree && Math.Abs(m.ToY - m.Y - dy) <= Disagree) agreeing.Add(m);
+        }
+        return agreeing;
+    }
+
+    private static double Median(IEnumerable<double> values)
+    {
+        var sorted = values.Order().ToArray();
+        return sorted.Length == 0 ? 0 : sorted.Length % 2 == 1
+            ? sorted[sorted.Length / 2] : (sorted[sorted.Length / 2 - 1] + sorted[sorted.Length / 2]) / 2;
+    }
+
+    // Near enough patches the local fit; where the plate has no texture nearby (a reflection of
+    // the light, say) the move of the plate as a whole, as a plane seen in perspective.
+    private static (double X, double Y) MapPoint(List<Patch> patches, Homography? plane, double x, double y)
+    {
+        var nearby = patches.Sum(p => Math.Exp(-((p.X - x) * (p.X - x) + (p.Y - y) * (p.Y - y)) / (2 * Reach * Reach)));
+        if (plane is not { } h || nearby >= NearbyEnough) return Map(patches, x, y);
+        var local = Map(patches, x, y);
+        var global = h.Apply(x, y);
+        var share = nearby / NearbyEnough;
+        return (local.X * share + global.X * (1 - share), local.Y * share + global.Y * (1 - share));
+    }
+
+    // Where the point (x, y) goes: an affine fit to the patches, each weighted by its distance to
+    // the point; a weighted shift when the nearby patches lie (nearly) on a line.
+    private static (double X, double Y) Map(List<Patch> patches, double x, double y)
+    {
+        double sw = 0, sx = 0, sy = 0, sxx = 0, sxy = 0, syy = 0;
+        double su = 0, sxu = 0, syu = 0, sv = 0, sxv = 0, syv = 0;
+        foreach (var p in patches)
+        {
+            var (px, py) = (p.X - x, p.Y - y);    // relative to the point, for a stable fit
+            var w = Math.Exp(-(px * px + py * py) / (2 * Reach * Reach)) + 1e-9;
+            var (u, v) = (p.ToX - p.X, p.ToY - p.Y);
+            sw += w; sx += w * px; sy += w * py; sxx += w * px * px; sxy += w * px * py; syy += w * py * py;
+            su += w * u; sxu += w * px * u; syu += w * py * u;
+            sv += w * v; sxv += w * px * v; syv += w * py * v;
+        }
+        // Normal equations for move = c + a px + b py; at the point itself (px = py = 0) it is c.
+        var m = new[,] { { sw, sx, sy }, { sx, sxx, sxy }, { sy, sxy, syy } };
+        var det = Determinant(m);
+        if (det > 1e-6 * sw * sw * sw * Reach * Reach * Reach * Reach)
+            return (x + Solve(m, det, su, sxu, syu), y + Solve(m, det, sv, sxv, syv));
+        return (x + su / sw, y + sv / sw);
+    }
+
+    // The first unknown (the move at the point) of the 3 x 3 system, by Cramer's rule.
+    private static double Solve(double[,] m, double det, double r0, double r1, double r2) =>
+        (r0 * (m[1, 1] * m[2, 2] - m[1, 2] * m[2, 1])
+         - m[0, 1] * (r1 * m[2, 2] - m[1, 2] * r2)
+         + m[0, 2] * (r1 * m[2, 1] - m[1, 1] * r2)) / det;
+
+    private static double Determinant(double[,] m) =>
+        m[0, 0] * (m[1, 1] * m[2, 2] - m[1, 2] * m[2, 1])
+        - m[0, 1] * (m[1, 0] * m[2, 2] - m[1, 2] * m[2, 0])
+        + m[0, 2] * (m[1, 0] * m[2, 1] - m[1, 1] * m[2, 0]);
+
+    private static (double X, double Y)? Match(byte[] from, byte[] to, int width, int height, int x, int y, int cx, int cy)
     {
         const int size = Search * 2 + 1;
+        var margin = Radius + Search;
+        if (cx < margin || cy < margin || cx >= width - margin || cy >= height - margin) return null;
         var scores = new double[size * size];
         var best = double.MinValue;
         var (bx, by) = (0, 0);
@@ -177,82 +395,6 @@ internal static class PlateZoneFollower
         var varianceB = n * bb - sumB * sumB;
         return varianceA <= 0 || varianceB <= 0 ? -1 : (n * ab - sumA * sumB) / Math.Sqrt((double)varianceA * varianceB);
     }
-
-    // The affine move most patches agree with (every triple tried), refined on those patches.
-    private static Affine? Fit(List<(double X, double Y, double ToX, double ToY)> matches)
-    {
-        if (matches.Count < MinAgreeing) return null;
-        List<int> best = [];
-        for (var i = 0; i < matches.Count; i++)
-            for (var j = i + 1; j < matches.Count; j++)
-                for (var k = j + 1; k < matches.Count; k++)
-                {
-                    if (Solve([matches[i], matches[j], matches[k]]) is not { } candidate) continue;
-                    var agreeing = Agreeing(matches, candidate);
-                    if (agreeing.Count > best.Count) best = agreeing;
-                }
-        if (best.Count < MinAgreeing || best.Count < matches.Count * 0.6) return null;
-        var refined = Solve([.. best.Select(i => matches[i])]);
-        if (refined is not { } move) return null;
-        // A plate only moves and changes size a little between pictures: no mirror or shear.
-        var determinant = move.A * move.E - move.B * move.D;
-        return determinant is > 0.7 and < 1.4 && Math.Abs(move.B) < 0.15 && Math.Abs(move.D) < 0.15 ? move : null;
-    }
-
-    private static List<int> Agreeing(List<(double X, double Y, double ToX, double ToY)> matches, Affine move)
-    {
-        var agreeing = new List<int>();
-        for (var i = 0; i < matches.Count; i++)
-        {
-            var (x, y) = move.Apply(matches[i].X, matches[i].Y);
-            if (Math.Abs(x - matches[i].ToX) <= Tolerance && Math.Abs(y - matches[i].ToY) <= Tolerance) agreeing.Add(i);
-        }
-        return agreeing;
-    }
-
-    // Least squares for x' and y' separately: [x y 1] times (A B C) and (D E F).
-    private static Affine? Solve((double X, double Y, double ToX, double ToY)[] points)
-    {
-        double sxx = 0, sxy = 0, sx = 0, syy = 0, sy = 0, n = points.Length;
-        double xu = 0, yu = 0, u = 0, xv = 0, yv = 0, v = 0;
-        foreach (var p in points)
-        {
-            sxx += p.X * p.X; sxy += p.X * p.Y; sx += p.X; syy += p.Y * p.Y; sy += p.Y;
-            xu += p.X * p.ToX; yu += p.Y * p.ToX; u += p.ToX;
-            xv += p.X * p.ToY; yv += p.Y * p.ToY; v += p.ToY;
-        }
-        var m = new[,] { { sxx, sxy, sx }, { sxy, syy, sy }, { sx, sy, n } };
-        var det = Determinant(m);
-        if (Math.Abs(det) < 1e-6 * Math.Max(1, Math.Abs(sxx * syy * n))) return null;
-        var (a, b, c) = Cramer(m, det, xu, yu, u);
-        var (d, e, f) = Cramer(m, det, xv, yv, v);
-        return new(a, b, c, d, e, f);
-    }
-
-    private static double Determinant(double[,] m) =>
-        m[0, 0] * (m[1, 1] * m[2, 2] - m[1, 2] * m[2, 1])
-        - m[0, 1] * (m[1, 0] * m[2, 2] - m[1, 2] * m[2, 0])
-        + m[0, 2] * (m[1, 0] * m[2, 1] - m[1, 1] * m[2, 0]);
-
-    private static (double, double, double) Cramer(double[,] m, double det, double r0, double r1, double r2)
-    {
-        double[] r = [r0, r1, r2];
-        var result = new double[3];
-        for (var column = 0; column < 3; column++)
-        {
-            var copy = (double[,])m.Clone();
-            for (var row = 0; row < 3; row++) copy[row, column] = r[row];
-            result[column] = Determinant(copy) / det;
-        }
-        return (result[0], result[1], result[2]);
-    }
-
-    private static PlateZonePoint[] Transform(PlateZonePoint[] zone, Affine move, int width, int height) =>
-        [.. zone.Select(p =>
-        {
-            var (x, y) = move.Apply(p.X * width, p.Y * height);
-            return new PlateZonePoint(x / width, y / height);
-        })];
 
     private static int Tenths(double z) => (int)Math.Round(z * 10);
 
