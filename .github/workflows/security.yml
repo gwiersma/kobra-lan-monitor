@@ -7,7 +7,9 @@ name: Security scan
 # - daily: scan the published images. Fixable findings in :edge trigger a clean rebuild (fresh base
 #   image and OS packages, no layer cache); findings in the released :latest open or update an
 #   issue, because a release image only changes with a new release.
-# Every scan uploads its results to the repository's Security tab (code scanning).
+# Every scan uploads its results to the repository's Security tab (code scanning). Only vulnerabilities
+# with a fixed version are uploaded: one without a fix can't be acted on, and Ubuntu has hundreds of
+# them waiting for a decision upstream, which drowned the ones that can be fixed.
 
 on:
   push:
@@ -48,6 +50,7 @@ jobs:
           scanners: vuln,secret,misconfig
           format: sarif
           output: trivy-repo.sarif
+          ignore-unfixed: true
           exit-code: "0"
       - uses: github/codeql-action/upload-sarif@v4
         if: always() && hashFiles('trivy-repo.sarif') != ''
@@ -105,6 +108,7 @@ jobs:
           image-ref: scan/${{ matrix.name }}:${{ github.sha }}
           format: sarif
           output: trivy-${{ matrix.name }}.sarif
+          ignore-unfixed: true
           exit-code: "0"
       - uses: github/codeql-action/upload-sarif@v4
         if: always() && hashFiles(format('trivy-{0}.sarif', matrix.name)) != ''

@@ -1,0 +1,19 @@
+# Helm chart checks that don't fit this chart. Each is a choice made on purpose, not a missing fix.
+
+# Resource requests and limits: no default suits every cluster (slicing a large model needs a lot of
+# memory for a short time), so they stay empty and are set with `resources` / `slicer.resources`.
+KSV-0011
+KSV-0015
+KSV-0016
+KSV-0018
+
+# runAsUser/runAsGroup above 10000: the images run as 1654, the .NET base image's "app" user, and
+# existing data volumes are owned by it. Both containers already run as non-root.
+KSV-0020
+KSV-0021
+
+# The release namespace is chosen at install time (helm install -n ...), not in the templates.
+KSV-0110
+
+# Trusted registries: which registries a cluster trusts is a cluster policy, not a chart setting.
+KSV-0125
