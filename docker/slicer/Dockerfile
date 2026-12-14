@@ -48,6 +48,10 @@ RUN set -eux; \
     echo "$sha256  /tmp/orca.AppImage" | sha256sum -c -; \
     unsquashfs -q -o "$(python3 /tmp/appimage_offset.py /tmp/orca.AppImage)" -d /opt/orca /tmp/orca.AppImage; \
     test -x /opt/orca/bin/orca-slicer; \
+    # The AppImage bundles pip and uv for installing plugins; slicing on the command line uses neither,
+    # and both ship with known vulnerabilities.
+    rm -rf /opt/orca/resources/tools/uv /opt/orca/lib/python/lib/python3.12/site-packages/pip \
+        /opt/orca/lib/python/lib/python3.12/site-packages/pip-*.dist-info /opt/orca/lib/python/bin/pip*; \
     git init -q /tmp/orca-src; \
     cd /tmp/orca-src; \
     git remote add origin https://github.com/OrcaSlicer/OrcaSlicer.git; \
@@ -81,4 +85,6 @@ RUN python3 flatten_slicer_profiles.py /opt/orca-profiles/Anycubic profiles \
 RUN --network=none python3 check_profiles.py verified-machines.json
 
 USER slicer
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD python3 -c "import os, urllib.request; h = os.getenv('SLICER_BIND', '0.0.0.0'); h = '127.0.0.1' if h == '0.0.0.0' else h; urllib.request.urlopen(f'http://{h}:8080/healthz', timeout=4)"
 ENTRYPOINT ["python3", "-u", "/opt/kobra-slicer/server.py"]

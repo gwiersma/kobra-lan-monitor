@@ -4,18 +4,20 @@ FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 ARG TARGETARCH
 WORKDIR /src
 COPY KobraLanMonitor.csproj .
-RUN dotnet restore -a $TARGETARCH
+RUN dotnet restore -a $TARGETARCH --os linux-musl
 COPY . .
-RUN dotnet publish -c Release -a $TARGETARCH --self-contained false -o /app --no-restore
+RUN dotnet publish -c Release -a $TARGETARCH --os linux-musl --self-contained false -o /app --no-restore
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+# Alpine rather than the default Ubuntu image: Ubuntu 24.04 ships ffmpeg 6.1, which carries hundreds of
+# known vulnerabilities without a fixed package, while Alpine follows current ffmpeg releases.
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine AS runtime
 
-# ffmpeg powers the camera stream (onboard and RTSP); curl is only used by the healthcheck.
+# ffmpeg powers the camera stream (onboard and RTSP) and the plate check; curl is only used by the
+# healthcheck. ICU and tzdata give the same culture and time zone behaviour as the Ubuntu image had.
 # The upgrade pulls in security fixes released after the base image was built.
-RUN apt-get update \
-    && apt-get upgrade -y \
-    && apt-get install -y --no-install-recommends ffmpeg curl \
-    && rm -rf /var/lib/apt/lists/*
+RUN apk upgrade --no-cache \
+    && apk add --no-cache ffmpeg curl icu-libs icu-data-full tzdata
+ENV DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false
 
 WORKDIR /app
 COPY --from=build /app .
