@@ -77,7 +77,7 @@
     const rail = document.querySelector('.rail');
     if (!rail) return;
     // Pages that belong to another one.
-    const path = { '/index.html': '/', '/advanced.html': '/options.html', '/climate.html': '/' }[location.pathname] ?? location.pathname;
+    const path = { '/index.html': '/', '/advanced.html': '/options.html', '/climate.html': '/', '/wizard.html': '/options.html' }[location.pathname] ?? location.pathname;
     rail.setAttribute('aria-label', 'Main');
     rail.innerHTML = `<a class="rail-name" href="/"><img src="/logo.svg" alt="" width="30" height="30"><span>Kobracharmer</span></a>
       <div class="rail-links">${PAGES.map(([name, href, shape]) =>
@@ -88,6 +88,16 @@
     if (tools) {
       tools.classList.add('rail-tools');
       rail.insertBefore(tools, rail.querySelector('.rail-foot'));
+    }
+
+    // Opened from the setup guide (?guide=1): a way back to it.
+    const guide = new URLSearchParams(location.search).get('guide');
+    if (guide) {
+      const back = document.createElement('a');
+      back.className = 'guide-back';
+      back.href = `/wizard.html${guide === 'added' ? '?printer=added' : ''}#plate`;
+      back.textContent = 'Back to the setup guide';
+      document.querySelector('main')?.before(back);
     }
 
     const button = rail.querySelector('.theme-toggle');

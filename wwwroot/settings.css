@@ -231,3 +231,6 @@ main dialog form { display: grid; gap: 14px; }
   .spool { grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1fr) 4.5ch; }
   .folded summary span { display: block; margin: 0; }
 }
+
+.guide-back { position: fixed; right: 24px; bottom: 24px; z-index: 30; display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-weight: 600; text-decoration: none; box-shadow: 0 4px 16px rgb(0 0 0 / 30%); }
+@media (max-width: 860px) { .guide-back { right: 12px; bottom: 84px; } }

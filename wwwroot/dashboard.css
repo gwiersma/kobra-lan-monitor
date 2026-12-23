@@ -129,7 +129,18 @@ main {
 .drying-block .control-status { padding: 0 20px 10px; color: var(--text); }
 .drying-block .control-status:empty { display: none; }
 
-.ace-unit + .ace-unit { margin-top: 22px; }
+/* One ACE in view at a time; the 4px keeps the focus rings inside the clipped area. */
+.ace-units { display: flex; gap: 24px; margin: -4px; padding: 4px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 4px; scrollbar-width: none; overscroll-behavior-x: contain; }
+.ace-unit { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; }
+.ace-dots { display: flex; justify-content: center; margin-top: 6px; }
+.ace-dots button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; background: none; cursor: pointer; }
+.ace-dots button::before { content: ""; width: 10px; height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--muted) 55%, transparent); transition: width 200ms ease-out, background-color 200ms ease-out; }
+.ace-dots button:hover::before { background: var(--muted); }
+.ace-dots .busy::before { background: var(--heat); }
+.ace-dots [aria-current]::before { width: 24px; background: var(--accent); }
+.ace-dots .busy[aria-current]::before { background: var(--heat); }
+@media (pointer: coarse) { .ace-dots button { width: 44px; height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .ace-dots button::before { transition: none; } }
 .ace-unit-heading, .side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .ace-verdict { display: flex; align-items: center; gap: 6px; font-size: 0.875rem; font-weight: 600; }
 .ace-verdict .icon { width: 18px; height: 18px; }

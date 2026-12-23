@@ -5,13 +5,13 @@ public static class Pages
     private const string Style = """
         <style>
           :root {
-            --bg: #f4f5f7; --card: #ffffff; --text: #1a1a1a; --muted: #666666;
-            --border: #dddddd; --accent: #2563eb; --bad: #dc2626;
+            --bg: #e3e9e6; --card: #f8faf9; --text: #16211f; --muted: #4b5b57;
+            --border: #c3ceca; --accent: #0a6468; --on-accent: #ffffff; --bad: #b3261e;
           }
           @media (prefers-color-scheme: dark) {
             :root {
-              --bg: #16181d; --card: #21242b; --text: #f0f0f0; --muted: #9aa0aa;
-              --border: #33363e; --accent: #5b9bff; --bad: #f87171;
+              --bg: #18211f; --card: #212c2a; --text: #e6eeeb; --muted: #a3b4af;
+              --border: #3b4a47; --accent: #72c9c5; --on-accent: #0c2020; --bad: #ff9289;
             }
           }
           * { box-sizing: border-box; }
@@ -30,7 +30,7 @@ public static class Pages
           }
           button {
             width: 100%; margin-top: 20px; padding: 10px; border-radius: 6px; border: none;
-            background: var(--accent); color: white; font-weight: 600; font-size: 0.95rem; cursor: pointer;
+            background: var(--accent); color: var(--on-accent); font-weight: 600; font-size: 0.95rem; cursor: pointer;
           }
           .error { color: var(--bad); font-size: 0.85rem; margin-top: 12px; }
           .hint { display: block; color: var(--muted); font-size: 0.8rem; margin: 8px 0 0; }
@@ -64,7 +64,7 @@ public static class Pages
         <body>
           <div class="card">
             <h1>Set up Kobracharmer</h1>
-            <p class="sub">One-time setup. Enter your printer's IP and choose how you log in to this dashboard.</p>
+            <p class="sub">First the printer's address and how you log in. The setup guide takes you through the rest.</p>
             <form method="post" action="/setup">
               <label>Printer IP address</label>
               <input name="printerHost" placeholder="192.168.1.50" required>
@@ -101,7 +101,7 @@ public static class Pages
 
               <p id="noneWarn" class="error">Anyone who can reach this address can control your printer.</p>
 
-              <button type="submit">Save & Continue</button>
+              <button type="submit">Continue</button>
               {{ErrorBlock(error)}}
             </form>
           </div>

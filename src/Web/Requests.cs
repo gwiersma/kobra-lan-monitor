@@ -10,6 +10,7 @@ record AddPrinterRequest(
     string? NetworkCameraUsername = null,
     string? NetworkCameraPassword = null,
     string? NetworkCameraRtspPath = null);
+record TestPrinterRequest(string? Host);
 record CameraSourceRequest(string Source); // "network" or "onboard"
 record CameraRotationRequest(int RotationDeg); // 0, 90, 180 or 270 clockwise
 record DeleteFileRequest(string Target, string? Path, string FileName);
