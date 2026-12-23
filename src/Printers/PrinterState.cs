@@ -324,6 +324,15 @@ public class PrinterState
         }
     }
 
+    /// <summary>Fills in the weights the user gave for the spools (SpoolBook).</summary>
+    public Func<IReadOnlyList<AceBox>, IReadOnlyList<AceBox>>? Spools { get; set; }
+
+    /// <summary>Shows changed spool weights right away instead of with the next report.</summary>
+    public void RefreshSpools()
+    {
+        lock (_lock) _aceBoxes = Spools?.Invoke(_aceBoxes) ?? _aceBoxes;
+    }
+
     // getInfo lists every attached box. Command reports can describe only the targeted unit.
     private void ApplyAceReport(JsonElement boxes, string? action)
     {
@@ -365,7 +374,8 @@ public class PrinterState
                 ReadInt(box, "auto_feed") is int autoFeed ? autoFeed != 0 : previous?.AutoFeed,
                 ReadInt(box, "model_id") ?? previous?.ModelId);
         }
-        _aceBoxes = updated.Values.OrderBy(box => box.Id).ToArray();
+        IReadOnlyList<AceBox> reported = updated.Values.OrderBy(box => box.Id).ToArray();
+        _aceBoxes = Spools?.Invoke(reported) ?? reported;
         foreach (var gone in _dryingLeft.Keys.Where(id => !updated.ContainsKey(id)).ToArray()) _dryingLeft.Remove(gone);
     }
 
@@ -417,7 +427,8 @@ public class PrinterState
             var remaining = ReadInt(slot, "consumables_percent") is int percent and >= 0 and <= 100
                 && (percent > 0 || !untracked) ? percent
                 : ReadInt(slot, "weight") is int weight and >= 0 and <= 100 ? weight : (int?)null;
-            result.Add(new FilamentSlot(index, ReadString(slot, "type") ?? "", colorHex, ReadInt(slot, "status"), remaining));
+            result.Add(new FilamentSlot(index, ReadString(slot, "type") ?? "", colorHex, ReadInt(slot, "status"), remaining)
+                { EditStatus = ReadInt(slot, "edit_status") });
         }
         return result;
     }
@@ -504,8 +515,16 @@ public record FilamentSlot(int Index, string Type, string ColorHex, int? Status 
     public const int Ready = 5;
     /// <summary>False only when the printer reports a status other than ready.</summary>
     public bool Usable => Status is null or Ready;
-    /// <summary>An estimate: the ACE only takes 1 kg spools.</summary>
-    public int? RemainingGrams => RemainingPercent * AceMapping.SpoolGrams / 100;
+    /// <summary>Where type and colour come from: 0 read from a tag, 1 entered by hand, 2 the slot is empty.</summary>
+    public int? EditStatus { get; init; }
+    public bool FromTag => EditStatus == 0 && !IsEmpty;
+    public bool IsEmpty => EditStatus == 2 || string.IsNullOrWhiteSpace(Type);
+    /// <summary>Filament on this spool when full: 1 kg unless the user said otherwise.</summary>
+    public int SpoolGrams { get; init; } = AceMapping.SpoolGrams;
+    /// <summary>What the user says is left on a spool the printer has no amount for, minus later prints.</summary>
+    public double? LeftGrams { get; init; }
+    /// <summary>An estimate: the reported share of a full spool, or what the user entered.</summary>
+    public int? RemainingGrams => RemainingPercent * SpoolGrams / 100 ?? (LeftGrams is double left ? (int)Math.Round(left) : null);
 }
 
 

@@ -275,6 +275,26 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
         return true;
     }
 
+    /// <summary>Sets the material and colour of an ACE slot, as the printer's own screen does.</summary>
+    public async Task<bool> SendSlotInfoAsync(int boxId, int slot, string type, string colorHex, CancellationToken ct)
+    {
+        var client = _currentClient;
+        var topic = _multiColorBoxCommandTopic;
+        if (client is not { IsConnected: true } || topic == null) return false;
+        var rgb = Convert.FromHexString(colorHex.TrimStart('#'));
+        var payload = new
+        {
+            type = "multiColorBox",
+            action = "setInfo",
+            timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            msgid = Guid.NewGuid().ToString(),
+            data = new { multi_color_box = new[] { new { id = boxId, slots = new[] { new { index = slot, type, color = rgb.Select(part => (int)part).ToArray() } } } } },
+        };
+        logger.LogInformation("Setting ACE {BoxId} slot {Slot} to {Type} {Color}", boxId, slot, type, colorHex);
+        await client.PublishAsync(new MqttApplicationMessageBuilder().WithTopic(topic).WithPayload(JsonSerializer.Serialize(payload)).Build(), ct);
+        return true;
+    }
+
     /// <summary>
     /// Updates live print settings (nozzle/bed target temp, fan speed, print speed mode, z
     /// compensation) -- only the fields present in <paramref name="settings"/> are changed on the

@@ -60,6 +60,6 @@ The check analyses a 640 × 480 greyscale image to retain detail from thin objec
 A job that needs more filament than its spool holds doesn't start. The Print page says how much is left and how much the print needs. Put in a fuller spool and the job goes on by itself, or press **Start anyway**. This counts for one copy.
 
 - The app looks at the slots chosen for the job, the suggested slots of a multi-colour print, or the loaded slot for a single-colour print.
-- What is left is an estimate: the percentage the ACE reports, on a 1 kg spool. Spools without an Anycubic RFID tag report nothing, so those are never held back.
+- What is left is an estimate: the percentage the ACE reports of the [spool weight](ace.md#changing-a-spool), or what you filled in. A spool without either is never held back.
 - With the ACE's run-out refill on, other spools of the same material and colour count too.
 - Home Assistant shows it as **Not enough filament**.

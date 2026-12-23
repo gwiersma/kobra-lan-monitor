@@ -88,6 +88,16 @@ public class FakePrinterTests
     }
 
     [Fact]
+    public async Task Setting_a_slot_sends_its_material_and_colour()
+    {
+        await using var run = await Run.StartAsync(Ace);
+        Assert.True(await run.Mqtt.SendSlotInfoAsync(1, 2, "PLA SILK", "#0B359A", run.Timeout));
+
+        var command = await run.Printer.WaitForCommandAsync("/multiColorBox", payload => payload.GetProperty("action").GetString() == "setInfo", run.Timeout);
+        Assert.Equal("""{"multi_color_box":[{"id":1,"slots":[{"index":2,"type":"PLA SILK","color":[11,53,154]}]}]}""", command.GetProperty("data").GetRawText());
+    }
+
+    [Fact]
     public async Task Axis_movement_requires_idle_and_waits_for_the_matching_completion()
     {
         await using var run = await Run.StartAsync(Ace);
