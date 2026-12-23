@@ -12,7 +12,7 @@ Run your Anycubic Kobra from the browser: watch the print, dry filament, and que
 
 - **Follow the print.** Live camera, time left, temperatures, and how far the print is. Pause or stop from any device.
 - **Know your spools.** What each ACE slot holds and about how many grams are left. Click a spool to set its weight, material and colour. [ACE guide](docs/ace.md#changing-a-spool)
-- **Never run out halfway.** A job that needs more filament than the spool holds waits, and says so.
+- **Never run out halfway.** A job that needs more filament than the spool holds waits, and says so. With the automatic refill of the ACE on, other spools of the same material and colour count too.
 - **Dry filament.** Presets per material for ACE Pro and ACE 2 Pro, with the time left next to the print. See the humidity and temperature in the ACE, now and over the last week. [ACE guide](docs/ace.md)
 - **Queue prints.** The next job starts only after you confirm that the plate is empty. A camera check can warn about objects left behind. [Queue guide](docs/queue.md)
 - **Print from your slicer.** Send jobs from OrcaSlicer, PrusaSlicer or Cura, and sync the ACE slots to OrcaSlicer. [Slicer guide](docs/slicers.md)
