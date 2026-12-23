@@ -17,9 +17,11 @@
   let printerId = null;
   let working = false;
   const previews = new Map();
-  const NO_PREVIEW = 'No preview available for this file.';
+  const NO_PREVIEW = 'The printer has no picture of this file. It only keeps one for .gcode.3mf files.';
 
   const esc = text => String(text ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // The printer can put a date and time before the name: "20261207-185751-Part.gcode" for the queue's "Part.gcode".
+  const isJobFile = (name, jobName) => name === jobName || /^\d{8}-\d{6}-$/.test(name.slice(0, -jobName.length)) && name.endsWith(jobName);
   const joinPath = (base, name) => base === '/' ? name : `${base}/${name}`;
   const formatDate = value => value ? new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
 
@@ -211,7 +213,7 @@
 
   // Without a picture from the printer, the queue's own picture of that print.
   function queuePicture() {
-    if (!model || !$('previewImg').hidden || $('previewText').textContent !== NO_PREVIEW) return;
+    if (!model || !$('previewImg').hidden || !$('previewText').textContent || $('previewText').textContent === 'Loading preview…') return;
     const shown = model;
     const picture = new Image();
     picture.onload = () => { if (model === shown) showPreview(picture.src); };
@@ -230,7 +232,7 @@
     if (f !== selected) return;
     const fits = job => f.sizeBytes == null || (f.sizeBytes >= job.sizeBytes && f.sizeBytes - job.sizeBytes < 1024 * 1024);
     model = target === 'local' && path === '/'
-      ? jobs.filter(job => job.fileName === f.fileName && job.startedAt && fits(job))
+      ? jobs.filter(job => isJobFile(f.fileName, job.fileName) && job.startedAt && fits(job))
         .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))[0] ?? null
       : null;
     $('view3d').hidden = !model;
@@ -272,7 +274,7 @@
       if (data?.thumbnailBase64) {
         src = `data:image/png;base64,${data.thumbnailBase64}`;
         previews.set(key, src);
-      } else text = res.status === 503 ? 'No live connection to printer.' : NO_PREVIEW;
+      } else text = res.status === 503 ? 'No live connection to printer.' : /\.3mf$/i.test(f.fileName) ? 'No preview available for this file.' : NO_PREVIEW;
     } catch {
       text = 'Could not reach server.';
     }
@@ -349,14 +351,14 @@
   async function openCleanup() {
     const session = listSession;
     // What the queue is sending or printing stays, and so does the print the printer has loaded.
-    const inUse = new Set();
+    const inUse = [];
     if (target === 'local') {
-      if (status?.filename) inUse.add(status.filename);
+      if (status?.filename) inUse.push(status.filename);
       try {
         const res = await fetch('/api/queue', { cache: 'no-store' });
         if (!res.ok) throw new Error();
         for (const job of (await res.json()).jobs)
-          if (['Uploading', 'Starting', 'Printing'].includes(job.status)) inUse.add(job.fileName);
+          if (['Uploading', 'Starting', 'Printing'].includes(job.status)) inUse.push(job.fileName);
       } catch {
         alert('Could not check which files the queue is using. Try again.');
         return;
@@ -367,7 +369,7 @@
     const oldestFirst = files.filter(f => !f.isDirectory).sort((a, b) => (Date.parse(a.modifiedAt) || Infinity) - (Date.parse(b.modifiedAt) || Infinity) || 0);
     $('cleanupList').replaceChildren(...oldestFirst.map(f => {
       const item = document.createElement('li');
-      const used = inUse.has(f.fileName);
+      const used = inUse.some(name => isJobFile(f.fileName, name));
       item.innerHTML = `<label><input type="checkbox" ${used ? 'disabled' : ''}><span>${esc(f.fileName)}
         <small>${esc([formatBytes(f.sizeBytes), formatDate(f.modifiedAt) || 'date unknown', used ? 'current print, stays' : ''].filter(Boolean).join(', '))}</small></span></label>`;
       item.querySelector('input').file = f;
