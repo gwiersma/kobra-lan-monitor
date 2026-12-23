@@ -22,7 +22,7 @@ public record FilamentMapping(int Filament, string? Type, string? Colour, double
 /// </summary>
 public static class AceMapping
 {
-    /// <summary>The ACE reports what is left as a percentage; grams assume a standard 1 kg spool (#58).</summary>
+    /// <summary>The ACE reports what is left as a percentage; grams assume a 1 kg spool until the user gives another weight (#58, SpoolBook).</summary>
     public const int SpoolGrams = 1000;
 
     /// <summary>The filaments the G-code uses: those with usage above zero, or all of them without usage data.</summary>
@@ -93,7 +93,7 @@ public static class AceMapping
     {
         if (slot.RemainingGrams is not int left || grams is not double needed || needed <= 0) return null;
         return left >= needed ? null
-            : $"ACE {assignment.Box + 1} slot {assignment.Slot + 1} has about {slot.RemainingPercent}% left (~{left} g on a 1 kg spool); this print needs {needed:0} g.";
+            : $"ACE {assignment.Box + 1} slot {assignment.Slot + 1} has about {(slot.RemainingPercent is int percent ? $"{percent}% left (~{left} g on a {(slot.SpoolGrams == SpoolGrams ? "1 kg" : $"{slot.SpoolGrams} g")} spool)" : $"{left} g left")}; this print needs {needed:0} g.";
     }
 
     /// <summary>
@@ -108,6 +108,19 @@ public static class AceMapping
     }
 
     /// <summary>
+    /// The slots a print takes its filament from: the saved mapping, the suggestion for a multi-colour
+    /// print, or the loaded slot for a single-colour one. Null when that isn't known.
+    /// </summary>
+    public static List<SlotAssignment>? FeedingSlots(GcodeMetadata? metadata, List<SlotAssignment>? saved, IReadOnlyList<AceBox> boxes)
+    {
+        if (saved != null) return saved;
+        var used = UsedFilaments(metadata);
+        if (used.Length > 1) return Suggest(metadata, boxes);
+        return used.Length == 1 && boxes.FirstOrDefault(box => box.LoadedSlot >= 0) is { LoadedSlot: int loaded } feeding
+            ? [new SlotAssignment(used[0], feeding.Id, loaded)] : null;
+    }
+
+    /// <summary>
     /// Why this print would run out of filament, or null. Checks the slots the print will use: the saved
     /// mapping, the suggestion for a multi-colour print, or the loaded slot for a single-colour one.
     /// A slot without a reported remainder never counts as short. With the ACE's run-out refill on, other
@@ -117,10 +130,7 @@ public static class AceMapping
     {
         var used = UsedFilaments(metadata);
         if (metadata == null || used.Length == 0) return null;
-        var mapping = saved;
-        if (mapping == null && used.Length > 1) mapping = Suggest(metadata, boxes);
-        if (mapping == null && boxes.FirstOrDefault(box => box.LoadedSlot >= 0) is { LoadedSlot: int loaded } feeding)
-            mapping = [new SlotAssignment(used[0], feeding.Id, loaded)];
+        var mapping = FeedingSlots(metadata, saved, boxes);
 
         foreach (var use in (mapping ?? []).GroupBy(item => (item.Box, item.Slot)))
         {

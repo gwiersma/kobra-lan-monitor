@@ -217,6 +217,27 @@
   </section>
 </main>
 
+  <dialog class="spool-dialog" id="spoolDialog" aria-labelledby="spoolTitle">
+    <form method="dialog" id="spoolForm" novalidate>
+      <h2 id="spoolTitle"></h2>
+      <p class="spool-source" id="spoolSource"></p>
+      <fieldset id="spoolLook">
+        <label class="field">Material <select id="spoolType"></select></label>
+        <div class="field"><label for="spoolColor">Colour</label>
+          <div class="colours"><input type="color" id="spoolColor"><div id="spoolSwatches"></div></div></div>
+      </fieldset>
+      <p class="field-note" id="spoolBusy" hidden>Material and colour can be changed after this print.</p>
+      <div class="field"><label for="spoolFull">Filament on a full spool</label>
+        <div class="weights"><span class="unit-field"><input type="number" id="spoolFull" min="50" max="1100" step="1" inputmode="numeric"><span>g</span></span><div id="spoolPresets"></div></div></div>
+      <div class="field" id="spoolLeftField"><label for="spoolLeft">Left on it now</label>
+        <span class="unit-field"><input type="number" id="spoolLeft" min="0" max="1100" step="1" inputmode="numeric" placeholder="Unknown"><span>g</span></span>
+        <p class="field-note">The printer has no amount for this spool. Fill it in and the app takes off every print from the queue.</p></div>
+      <p class="field-note">A new spool in this slot starts at 1000 g again.</p>
+      <p class="control-status" id="spoolStatus" role="status"></p>
+      <div class="dialog-buttons"><button type="button" class="btn" id="spoolCancel">Cancel</button><button type="submit" class="btn primary" id="spoolSave">Save</button></div>
+    </form>
+  </dialog>
+
   <div class="modal-backdrop" id="printerModal" hidden onclick="closePrinterModal(event)">
     <div class="printer-modal-content">
       <button class="modal-close" onclick="closePrinterModal(event)">&times;</button>
@@ -778,7 +799,12 @@
         unit.element.querySelector('[data-ace-name]').textContent = `ACE ${box.id + 1}`;
         renderAceClimate(unit.element, box, connected);
         const grid = unit.element.querySelector('[data-ace-slots]');
-        grid.replaceChildren(...(box.slots ?? []).map(slot => renderAceSlot(slot, box.loadedSlot)));
+        // Only redraw on a change: the spools are buttons, and a redraw takes the focus away.
+        const drawn = JSON.stringify([box.slots, box.loadedSlot]);
+        if (unit.drawn !== drawn) {
+          unit.drawn = drawn;
+          grid.replaceChildren(...(box.slots ?? []).map(slot => renderAceSlot(slot, box.loadedSlot, box.id)));
+        }
         renderDrying(unit);
       }
     }
@@ -829,11 +855,16 @@
       verdict.dataset.state = tone;
     }
 
-    function renderAceSlot(slot, loadedSlot) {
-      const element = document.createElement('div');
+    function renderAceSlot(slot, loadedSlot, boxId) {
+      const element = document.createElement('button');
+      element.type = 'button';
+      element.disabled = !slot.type;
+      element.addEventListener('click', () => openSpool(boxId, slot.index));
+      const grams = slot.type ? slot.remainingGrams : null;
+      const percent = slot.remainingPercent ?? (grams != null ? Math.round(grams / slot.spoolGrams * 100) : null);
       element.className = 'spool' + (loadedSlot === slot.index ? ' active' : '');
       // Seen from the side: two flanges with the filament wound between them, thinner as it runs out.
-      const wound = !slot.type ? 0 : 34 + 0.5 * Math.min(100, Math.max(0, slot.remainingPercent ?? 100));
+      const wound = !slot.type ? 0 : 34 + 0.5 * Math.min(100, Math.max(0, percent ?? 100));
       const lines = Array.from({ length: 8 }, (_, i) => `M${15 + i * 6} ${50 - wound / 2}v${wound}`).join('');
       element.innerHTML = `<svg class="spool-icon" viewBox="0 0 72 100" aria-hidden="true">
           <rect class="core" x="8" y="37" width="56" height="26"/>
@@ -842,15 +873,14 @@
         </svg><div class="left"></div><div class="grams"></div><div class="type"></div><div class="index"></div>`;
       element.querySelector('.spool-icon').style.setProperty('--spool-color', slot.colorHex);
       if (slot.type) {
-        // The ACE only takes 1 kg spools.
-        const grams = slot.remainingGrams ?? (slot.remainingPercent == null ? null : slot.remainingPercent * 10);
-        element.querySelector('.left').textContent = slot.remainingPercent != null ? `${slot.remainingPercent}%` : '';
+        element.querySelector('.left').textContent = percent != null ? `${percent}%` : '';
         const weight = element.querySelector('.grams');
         weight.textContent = grams != null ? `~${Math.round(grams)} g` : 'Amount unknown';
-        weight.title = grams != null ? 'Estimate, based on a 1 kg spool' : 'The printer only knows this for spools with an Anycubic tag';
+        weight.title = grams != null ? `Estimate for a spool of ${slot.spoolGrams} g` : 'The printer has no amount for this spool. Click to fill it in.';
       }
       element.querySelector('.type').textContent = slot.type || 'Empty';
       element.querySelector('.index').textContent = loadedSlot === slot.index ? 'Loaded' : `Slot ${slot.index + 1}`;
+      element.setAttribute('aria-label', slot.type ? `Slot ${slot.index + 1}: ${slot.type}${grams != null ? `, about ${grams} g left` : ', amount unknown'}${loadedSlot === slot.index ? ', loaded' : ''}. Change this spool` : `Slot ${slot.index + 1}: empty`);
       return element;
     }
 
@@ -1265,6 +1295,83 @@
         return item;
       }));
     }
+
+    // --- One spool: material and colour go to the printer, the weight stays in the app ---
+    const MATERIALS = ['PLA', 'PLA+', 'PLA SILK', 'PLA MATTE', 'PLA-CF', 'PETG', 'PETG-CF', 'PCTG', 'PET-CF', 'ABS', 'ASA', 'TPU', 'PC', 'PA', 'PA-CF', 'PAHT-CF', 'PVA', 'HIPS'];
+    const COLOURS = { White: '#FFFFFF', Black: '#000000', Grey: '#808080', Red: '#D8232A', Orange: '#F07C1B', Yellow: '#F7D417', Green: '#1E9E4A', Blue: '#0B359A', Purple: '#6A3FA0', Brown: '#7A4A2A' };
+    const spoolDialog = document.getElementById('spoolDialog');
+    const spoolField = name => document.getElementById(`spool${name}`);
+    let openedSpool = null;
+
+    spoolField('Swatches').replaceChildren(...Object.entries(COLOURS).map(([name, hex]) => {
+      const swatch = document.createElement('button');
+      swatch.type = 'button';
+      swatch.title = name;
+      swatch.setAttribute('aria-label', name);
+      swatch.style.background = hex;
+      swatch.addEventListener('click', () => { spoolField('Color').value = hex.toLowerCase(); });
+      return swatch;
+    }));
+    spoolField('Presets').replaceChildren(...[250, 500, 750, 1000].map(grams => {
+      const preset = document.createElement('button');
+      preset.type = 'button';
+      preset.className = 'btn';
+      preset.textContent = grams;
+      preset.addEventListener('click', () => { spoolField('Full').value = grams; });
+      return preset;
+    }));
+
+    function openSpool(boxId, index) {
+      const slot = lastStatus?.aceBoxes?.find(box => box.id === boxId)?.slots?.find(item => item.index === index);
+      if (!slot?.type) return;
+      openedSpool = { boxId, slot };
+      spoolField('Title').textContent = `ACE ${boxId + 1}, slot ${index + 1}`;
+      spoolField('Source').textContent = slot.fromTag ? 'Read from the tag on this spool.' : slot.editStatus === 1 ? 'Entered by hand.' : '';
+      const type = slot.type.toUpperCase();
+      spoolField('Type').replaceChildren(...[...new Set([type, ...MATERIALS])].map(name => new Option(name, name)));
+      spoolField('Type').value = type;
+      spoolField('Color').value = slot.colorHex.toLowerCase();
+      spoolField('Full').value = slot.spoolGrams;
+      spoolField('LeftField').hidden = slot.remainingPercent != null;
+      spoolField('Left').value = slot.leftGrams != null ? Math.round(slot.leftGrams) : '';
+      const busy = ['printing', 'step', 'attention'].includes(lastStatus.stateTone);
+      spoolField('Look').disabled = busy;
+      spoolField('Busy').hidden = !busy;
+      spoolField('Status').textContent = '';
+      spoolDialog.showModal();
+    }
+
+    spoolField('Cancel').addEventListener('click', () => spoolDialog.close());
+    spoolDialog.addEventListener('click', event => { if (event.target === spoolDialog) spoolDialog.close(); });
+    spoolField('Form').addEventListener('submit', async event => {
+      event.preventDefault();
+      const { boxId, slot } = openedSpool;
+      const type = spoolField('Type').value, color = spoolField('Color').value.toUpperCase();
+      const looks = !spoolField('Look').disabled && (type !== slot.type.toUpperCase() || color !== slot.colorHex.toUpperCase());
+      const status = spoolField('Status'), save = spoolField('Save');
+      const left = spoolField('Left').value;
+      save.disabled = true;
+      status.className = 'control-status';
+      status.textContent = looks ? 'Waiting for the printer…' : '';
+      try {
+        const res = await fetch('/api/ace/spool', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+          boxId, slot: slot.index, type: looks ? type : null, color: looks ? color : null,
+          fullGrams: Math.round(Number(spoolField('Full').value)) || 0, leftGrams: slot.remainingPercent == null && left !== '' ? Number(left) : null }) });
+        if (res.ok) {
+          spoolDialog.close();
+          poll();
+          pollQueue();
+        } else {
+          status.className = 'control-status err';
+          status.textContent = (await res.json().catch(() => null))?.error || 'Could not save this spool.';
+        }
+      } catch {
+        status.className = 'control-status err';
+        status.textContent = 'Could not reach server.';
+      } finally {
+        save.disabled = false;
+      }
+    });
 
     async function acceptLowFilament(job, view) {
       const after = view.plateClear ? 'The print starts right away.' : 'It starts once you confirm that the plate is clear.';

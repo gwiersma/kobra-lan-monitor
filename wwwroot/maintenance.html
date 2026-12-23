@@ -20,7 +20,7 @@
   <section class="panel care" aria-labelledby="spoolsTitle">
     <h2 id="spoolsTitle">Filament left in the ACE</h2>
     <div class="spools" id="spools"><span class="hint">Loading…</span></div>
-    <p class="hint">The percentage is what the printer reports for spools with an Anycubic RFID tag. The grams are an estimate for a 1 kg spool. Other spools show no amount.</p>
+    <p class="hint">The percentage is what the printer reports for spools with a tag. A spool counts as 1 kg. On the Print page, click a spool to give another weight, or to fill in what is left on a spool without an amount.</p>
   </section>
 
   <section class="panel nozzle-panel" aria-labelledby="nozzleTitle">
@@ -152,8 +152,9 @@ async function loadSpools() {
   if (boxes.length === 0) { container.innerHTML = '<span class="hint">No ACE connected.</span>'; return; }
   const slots = boxes.flatMap(box => (box.slots ?? []).map(slot => ({ box, slot })));
   // Spools that are almost empty go first and stand out.
-  const low = ({ slot }) => slot.remainingPercent != null && slot.remainingPercent <= LOW_PERCENT;
-  const byAmount = (a, b) => a.slot.remainingPercent - b.slot.remainingPercent;
+  const percentLeft = slot => slot.remainingPercent ?? (slot.type && slot.leftGrams != null ? Math.round(slot.leftGrams / slot.spoolGrams * 100) : null);
+  const low = ({ slot }) => percentLeft(slot) != null && percentLeft(slot) <= LOW_PERCENT;
+  const byAmount = (a, b) => percentLeft(a.slot) - percentLeft(b.slot);
   container.replaceChildren(...[...slots.filter(low).sort(byAmount), ...slots.filter(s => !low(s))].map(entry => {
     const { box, slot } = entry;
     const element = document.createElement('div');
@@ -163,10 +164,10 @@ async function loadSpools() {
     element.querySelector('.name').textContent = slot.type || 'Empty';
     element.querySelector('.where').textContent = (boxes.length > 1 ? `ACE ${box.id + 1}, slot ${slot.index + 1}` : `Slot ${slot.index + 1}`)
       + (low(entry) ? ', almost empty' : '');
-    if (slot.remainingPercent != null) {
-      element.querySelector('.left').textContent = `${slot.remainingPercent}%, about ${slot.remainingGrams} g`;
+    if (percentLeft(slot) != null) {
+      element.querySelector('.left').textContent = `${percentLeft(slot)}%, about ${slot.remainingGrams} g`;
       element.querySelector('.meter').hidden = false;
-      element.querySelector('.meter span').style.width = `${slot.remainingPercent}%`;
+      element.querySelector('.meter span').style.width = `${percentLeft(slot)}%`;
     } else {
       element.classList.add('unknown');
       element.querySelector('.left').textContent = slot.type ? 'Amount unknown' : '';

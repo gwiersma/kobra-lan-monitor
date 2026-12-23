@@ -30,7 +30,8 @@ public class PrintStatisticsService(
     AppSettings appSettings,
     PrintQueueService queue,
     ILogger<PrintStatisticsService> logger,
-    TimeProvider? clock = null) : BackgroundService
+    TimeProvider? clock = null,
+    SpoolBook? spools = null) : BackgroundService
 {
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private readonly PrintStatisticsStore _store = new(AppSettings.DataDirectory);
@@ -123,12 +124,20 @@ public class PrintStatisticsService(
         {
             var stats = For(printer.Id);
             // The queue job's G-code says how much filament the print takes; only looked up while unknown.
-            var metadata = stats.Current?.GramsPerFilament == null && !string.IsNullOrEmpty(file)
-                ? HaDiscovery.QueueJobFor(queue.View(includeAceWarnings: false).Jobs, file)?.Metadata
+            var job = (stats.Current?.GramsPerFilament == null || stats.Current.Slots == null) && !string.IsNullOrEmpty(file)
+                ? HaDiscovery.QueueJobFor(queue.View(includeAceWarnings: false).Jobs, file)
                 : null;
-            var wasCounted = stats.Prints;
+            var metadata = stats.Current?.GramsPerFilament == null ? job?.Metadata : null;
+            var (wasCounted, wasFailed, tracked) = (stats.Prints, stats.PrintsFailed, stats.Current);
+            if (tracked is { Slots: null, GramsPerFilament: not null } && job is { IsActive: true })
+                tracked.Slots = AceMapping.FeedingSlots(job.Metadata, job.SlotMapping, printerState.AceBoxes);
             if (!PrintStatisticsRules.Observe(stats, observation, metadata, appSettings.FilamentPrices, _clock.GetUtcNow())) return;
             _store.Save(Statistics);
+            if (stats.Prints != wasCounted && tracked != null && spools != null)
+            {
+                spools.Use(printer.Id, tracked.UsedPerSlot(ok: stats.PrintsFailed == wasFailed));
+                printerState.RefreshSpools();
+            }
             if (stats.Prints != wasCounted)
                 logger.LogInformation("Statistics: print {Count} on {Printer} counted ({State})", stats.Prints, printer.Name, observation.State);
         }

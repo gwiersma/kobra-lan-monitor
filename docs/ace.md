@@ -5,7 +5,17 @@
 Per ACE unit, on the dashboard's **Filament** card:
 - The four slots with **colour and material**, and which slot is feeding. The spool icon shows the **percentage remaining** when the ACE reports it.
 - **Temperature and humidity** of the unit, for example *27 °C, 21% humidity*.
-- Spools **without RFID** show no remaining percentage instead of a misleading 0%: the printer doesn't know how much is left on them. Colour and material are whatever was set for the slot on the printer or in Slicer Next.
+- Spools **without RFID** show no remaining percentage instead of a misleading 0%: the printer doesn't know how much is left on them. Fill it in yourself, see below.
+
+## Changing a spool
+
+Click a spool on the Print page:
+
+- **Material and colour** go to the printer, just like on its own screen. The app waits until the printer reports the change and says so when it doesn't take it over. Not possible during a print.
+- **Filament on a full spool:** 1000 g unless you change it, for example 250 g for a sample spool. The grams left are the reported percentage of this weight.
+- **Left on it now:** for a spool the printer has no amount for. The app takes off every print from the queue: a finished one in full, a stopped one by its progress. Prints started outside the queue aren't taken off.
+
+The weight belongs to the spool, not to the slot. It goes back to 1000 g when another spool comes in: the slot was empty, another tag was read, or there is suddenly more filament on it. If you swap a spool while the app is off, and it has no tag, check the weight yourself.
 
 ## Drying
 

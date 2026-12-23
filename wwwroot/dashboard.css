@@ -34,6 +34,7 @@ input[type="range"] { accent-color: var(--accent); }
 summary { font-weight: 600; cursor: pointer; }
 .control-status { color: var(--muted); font-size: 0.8125rem; }
 .control-status:empty { display: none; }
+.control-status.err { color: var(--bad); }
 .printer-pick { display: flex; gap: 8px; min-width: 0; }
 .printer-pick select { flex: 1 1 auto; width: auto; min-width: 0; }
 .printer-pick button { flex: 0 0 44px; padding: 0; }
@@ -164,7 +165,9 @@ main {
 }
 .scale i { position: absolute; top: -4px; width: 4px; height: 14px; margin-left: -2px; border-radius: 2px; background: var(--text); box-shadow: 0 0 0 2px var(--bg); }
 .spool-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-.spool { padding: 10px 4px; text-align: center; border: 2px solid transparent; border-radius: 8px; }
+.spool { padding: 10px 2px; border: 2px solid transparent; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: center; cursor: pointer; }
+.spool:hover:enabled { border-color: var(--border); background: var(--card); }
+.spool:disabled { cursor: default; opacity: 1; color: inherit; }
 .spool.active { background: var(--card); border-color: var(--accent); }
 .spool-icon { display: block; width: 100%; max-width: 76px; margin: 0 auto 6px; }
 .spool-icon .flange { fill: #7c8986; }
@@ -233,6 +236,26 @@ main {
 .motion .control-status { padding-bottom: 12px; }
 
 /* Dialog */
+.spool-dialog { width: min(440px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 22px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--text); }
+.spool-dialog::backdrop { background: rgb(8 14 13 / 0.72); }
+.spool-dialog form { display: grid; gap: 16px; }
+.spool-dialog fieldset { display: grid; gap: 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.spool-dialog fieldset:disabled { opacity: 0.55; }
+.spool-source { margin-top: -14px; color: var(--muted); font-size: 0.875rem; }
+.spool-source:empty, .spool-dialog .control-status:empty { display: none; }
+.spool-dialog .field { display: grid; gap: 6px; font-weight: 550; }
+.spool-dialog :is(select, input[type="number"]) { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); font: inherit; }
+.spool-dialog input[type="number"] { padding-right: 30px; }
+.field-note { color: var(--muted); font-size: 0.8125rem; font-weight: 400; }
+.colours, .weights { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.colours input { width: 48px; height: 44px; padding: 3px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); cursor: pointer; }
+.colours > div { display: flex; flex: 1; flex-wrap: wrap; gap: 6px; }
+.colours button { width: 27px; height: 27px; padding: 0; border: 1px solid color-mix(in srgb, var(--text) 35%, transparent); border-radius: 50%; cursor: pointer; }
+.weights .unit-field { flex: 1 1 100px; }
+.weights > div { display: flex; gap: 6px; }
+.weights .btn { min-height: 44px; padding: 0 11px; }
+.dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.dialog-buttons .btn { min-width: 96px; min-height: 44px; }
 .modal-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px; background: rgb(8 14 13 / 0.72); }
 .printer-modal-content { position: relative; width: min(440px, 100%); max-height: 90vh; overflow-y: auto; padding: 20px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; }
 .modal-close { position: absolute; top: 10px; right: 10px; width: 36px; height: 36px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); font-size: 1.2rem; line-height: 1; cursor: pointer; }
