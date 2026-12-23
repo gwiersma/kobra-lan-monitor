@@ -19,470 +19,14 @@
     } catch (e) {}
   })();
 </script>
-<style>
-  :root {
-    --bg: #f4f5f7;
-    --card: #ffffff;
-    --text: #1a1a1a;
-    --muted: #666666;
-    --border: #dddddd;
-    --accent: #2563eb;
-    --good: #16a34a;
-    --bad: #dc2626;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      --bg: #16181d;
-      --card: #21242b;
-      --text: #f0f0f0;
-      --muted: #9aa0aa;
-      --border: #33363e;
-      --accent: #5b9bff;
-      --good: #4ade80;
-      --bad: #f87171;
-    }
-  }
-  :root[data-theme="dark"] {
-    --bg: #16181d;
-    --card: #21242b;
-    --text: #f0f0f0;
-    --muted: #9aa0aa;
-    --border: #33363e;
-    --accent: #5b9bff;
-    --good: #4ade80;
-    --bad: #f87171;
-  }
-  .theme-toggle {
-    background: transparent; border: 1px solid var(--border); border-radius: 8px;
-    width: 34px; height: 34px; font-size: 1rem; cursor: pointer; color: var(--text);
-    display: flex; align-items: center; justify-content: center; padding: 0;
-  }
-  .theme-toggle:hover { background: var(--bg); }
-  * { box-sizing: border-box; }
-  /* Form controls don't inherit the page font by default (they showed a serif face). */
-  button, input, select, textarea { font-family: inherit; }
-  body {
-    margin: 0;
-    font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif;
-    background: var(--bg);
-    color: var(--text);
-    padding: 24px;
-  }
-  .tab-bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; margin: -24px -24px 20px; padding: 0 20px; border-bottom: 1px solid var(--border); background: var(--card); }
-  .tab-links { display: flex; gap: 4px; justify-content: center; }
-  .tab-links a { padding: 12px 16px; text-decoration: none; color: var(--muted); font-size: 0.9rem; font-weight: 600; border-bottom: 2px solid transparent; }
-  .tab-links a.active { color: var(--accent); border-bottom-color: var(--accent); }
-  .tab-links a:hover:not(.active) { color: var(--text); }
-  .tab-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
-  h1 { font-size: 1.4rem; margin: 0 0 4px; }
-  .sub { color: var(--muted); margin: 0 0 20px; font-size: 0.9rem; }
-  .card {
-    background: var(--card);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 16px;
-    margin-bottom: 12px;
-  }
-  .layout { display: grid; grid-template-columns: 420px 1fr 420px; gap: 16px; align-items: stretch; }
-  /* No column has a hardcoded height anywhere -- that's what silently clipped the drying
-     toggle before. Instead, grid's own align-items:stretch sizes every column to match
-     whichever one is naturally tallest (col-left's real content height), and each column's
-     LAST card gets flex:1 to absorb the extra stretched space, so the camera and Files
-     card grow to visually align their bottom edge with col-left instead of leaving a gap.
-     Since this is all driven by real content height, not a viewport guess, it can never
-     clip again -- if col-left ever grows taller, everything else just grows to match. */
-  .col-left, .col-mid, .col-right { display: flex; flex-direction: column; }
-  .col-left .card:last-child, .col-mid .card:last-child, .col-right .card:last-child {
-    flex: 1; min-height: 0; display: flex; flex-direction: column; margin-bottom: 0;
-  }
-  .col-mid .camera-frame { flex: 1; aspect-ratio: unset; min-height: 0; }
-  .status-row { display: flex; align-items: center; gap: 8px; height: 28px; margin-bottom: 10px; }
-  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
-  .dot.connected { background: var(--good); }
-  .dot.error, .dot.disconnected { background: var(--bad); }
-  .state-badge {
-    display: inline-block;
-    padding: 4px 12px;
-    border-radius: 999px;
-    /* White text, so these are dark enough for both themes. */
-    background: #5b6270;
-    color: white;
-    font-weight: 600;
-    font-size: 0.9rem;
-  }
-  .state-badge[data-tone="printing"] { background: #2563eb; }
-  .state-badge[data-tone="step"] { background: #7c3aed; }
-  .state-badge[data-tone="attention"] { background: #b45309; }
-  .state-badge[data-tone="good"] { background: #15803d; }
-  .state-badge[data-tone="bad"] { background: #dc2626; }
-  .filename { font-size: 0.9rem; color: var(--muted); margin-top: 4px; word-break: break-all; }
-  .progress-wrap { margin: 12px 0; }
-  .progress-bar-bg {
-    background: var(--border);
-    border-radius: 999px;
-    height: 14px;
-    overflow: hidden;
-  }
-  .progress-bar-fill {
-    background: var(--accent);
-    height: 100%;
-    width: 0%;
-    transition: width 0.5s ease;
-  }
-  .progress-label { display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--muted); margin-top: 6px; }
-  .stats-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-top: 10px; }
-  .stat { }
-  .stat .label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
-  .stat .value { font-size: 1.2rem; font-weight: 600; }
-  .error-box { color: var(--bad); font-size: 0.85rem; margin-top: 12px; }
-
-  .card h2 { font-size: 1rem; margin: 0 0 14px; }
-  .card-header-row { display: flex; align-items: center; justify-content: space-between; height: 28px; margin-bottom: 10px; }
-  .card-header-row h2 { margin: 0; }
-  .reconnect-btn {
-    background: transparent;
-    color: var(--accent);
-    border: 1px solid var(--accent);
-    border-radius: 6px;
-    padding: 4px 10px;
-    font-size: 0.8rem;
-    cursor: pointer;
-    margin-bottom: 14px;
-  }
-  .reconnect-btn:hover { background: var(--accent); color: white; }
-  .camera-btns { display: flex; gap: 8px; }
-  .reconnect-btn.stop { color: var(--bad); border-color: var(--bad); }
-  .reconnect-btn.stop:hover { background: var(--bad); color: white; }
-  .camera-source-switch { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; margin-bottom: 14px; }
-  .camera-source-switch button {
-    background: transparent;
-    color: var(--muted);
-    border: none;
-    padding: 4px 10px;
-    font-size: 0.8rem;
-    cursor: pointer;
-  }
-  .camera-source-switch button + button { border-left: 1px solid var(--border); }
-  .camera-source-switch button.source-active { background: var(--accent); color: white; }
-
-  .camera-fields-details { margin-top: 12px; }
-  .camera-fields-details summary { font-size: 0.8rem; color: var(--muted); cursor: pointer; }
-
-  .file-tabs { display: flex; gap: 8px; margin-bottom: 12px; }
-  .file-tab {
-    background: transparent;
-    color: var(--muted);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 4px 12px;
-    font-size: 0.85rem;
-    cursor: pointer;
-  }
-  .file-tab.active { color: white; background: var(--accent); border-color: var(--accent); }
-  .file-list-status { color: var(--muted); font-size: 0.85rem; }
-  .file-breadcrumb { font-size: 0.8rem; color: var(--accent); margin-bottom: 10px; cursor: pointer; }
-  .file-row.dir .file-name { color: var(--accent); cursor: pointer; }
-  .file-row.dir .file-name::before { content: '📁 '; }
-  /* max-height is a firm, independent cap -- without it, an ever-growing file list feeds
-     back into the layout's column-stretch calculation (see .layout below) and grows the
-     entire page taller with every file added, instead of scrolling in place. */
-  .file-list { flex: 1; min-height: 0; max-height: 190px; overflow-y: auto; }
-  .file-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 8px 0;
-    border-bottom: 1px solid var(--border);
-  }
-  .file-row:last-child { border-bottom: none; }
-  .file-info { min-width: 0; }
-  .file-name { font-size: 0.85rem; word-break: break-all; }
-  .file-meta { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
-  .file-actions { display: flex; gap: 6px; flex-shrink: 0; }
-  .file-print-btn, .file-delete-btn {
-    flex-shrink: 0;
-    background: transparent;
-    border-radius: 6px;
-    padding: 4px 10px;
-    font-size: 0.78rem;
-    cursor: pointer;
-  }
-  .file-print-btn { color: var(--good); border: 1px solid var(--good); }
-  .file-print-btn:hover { background: var(--good); color: white; }
-  .file-delete-btn { color: var(--bad); border: 1px solid var(--bad); }
-  .file-delete-btn:hover { background: var(--bad); color: white; }
-  .file-delete-btn:disabled { opacity: 0.5; cursor: default; }
-  .box-info { font-size: 0.8rem; color: var(--muted); margin-bottom: 10px; }
-  .spool-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
-  .spool { text-align: center; }
-  .spool-active-marker { height: 10px; margin-bottom: 2px; }
-  .spool-active-marker::after {
-    content: '';
-    display: inline-block;
-    width: 3px; height: 10px;
-    background: var(--text);
-    border-radius: 2px;
-    visibility: hidden;
-  }
-  .spool.active .spool-active-marker::after { visibility: visible; }
-  .spool-icon {
-    width: 48px; height: 48px; margin: 0 auto 6px;
-    display: grid; place-items: center;
-    border-radius: 50%;
-    border: 6px solid var(--spool-color, #888);
-    background: var(--card);
-    box-sizing: border-box;
-    font-size: 0.68rem; font-weight: 600; font-variant-numeric: tabular-nums;
-  }
-  .spool.active .spool-icon { box-shadow: 0 0 0 2px var(--accent); }
-  .spool .type { font-size: 0.8rem; font-weight: 600; }
-  .spool .index { font-size: 0.7rem; color: var(--muted); }
-
-  .camera-frame {
-    width: 100%;
-    aspect-ratio: 16 / 9;
-    background: #000;
-    border-radius: 6px;
-    overflow: hidden;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    position: relative;
-  }
-  /* position:absolute (not a plain width/height:100% flow element) is load-bearing here, not
-     stylistic -- a rotated (portrait) camera frame has a tall intrinsic aspect ratio, and a
-     normal-flow <img> can drag its own flex/aspect-ratio parent taller to match that ratio
-     instead of staying capped by it (confirmed live 20/09/2026: a 90°-rotated stream blew the
-     whole camera card out to roughly double height). Taking the img out of flow entirely means
-     its own content can never influence .camera-frame's box size -- inset:0 sizes it purely
-     against the parent's already-resolved box, and object-fit:contain still letterboxes
-     correctly inside that regardless of the frame's real (possibly portrait) aspect ratio. */
-  .camera-frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-  .camera-frame .placeholder { color: var(--muted); font-size: 0.85rem; }
-
-  .header-row { text-align: center; }
-  .print-actions { display: flex; align-items: center; gap: 10px; margin: 10px 0 4px; }
-  .print-actions button { min-width: 110px; min-height: 38px; padding: 8px 16px; font-size: 0.9rem; font-weight: 600; letter-spacing: 0; border-radius: 8px; }
-  .stop-btn {
-    flex-shrink: 0;
-    background: var(--bad);
-    color: white;
-    border: none;
-    border-radius: 8px;
-    padding: 12px 20px;
-    font-size: 0.95rem;
-    font-weight: 700;
-    letter-spacing: 0.02em;
-    cursor: pointer;
-  }
-  .stop-btn:hover { filter: brightness(1.1); }
-  .stop-btn:disabled { opacity: 0.6; cursor: default; }
-
-  .status-main-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-  .print-thumb { width: 64px; height: 64px; border-radius: 6px; object-fit: contain; background: #000; flex-shrink: 0; }
-
-  .control-row { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
-  .control-label { width: 70px; flex-shrink: 0; font-size: 0.85rem; color: var(--muted); }
-  .control-value { width: 40px; font-size: 0.8rem; color: var(--muted); }
-  .control-row input[type="number"] {
-    width: 70px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border);
-    background: var(--bg); color: var(--text);
-  }
-  .control-row input[type="range"] { flex: 1; }
-  .motion-controls { border: 0; border-top: 1px solid var(--border); margin: 12px 0 0; padding: 8px 0 0; min-width: 0; }
-  .motion-controls legend { padding: 0 8px 0 0; font-size: 0.9rem; font-weight: 600; }
-  .motion-controls .control-row { flex-wrap: wrap; }
-  .motion-controls button, .motion-controls select { min-height: 44px; }
-  .motion-controls button { min-width: 52px; }
-  .motion-controls :disabled { opacity: 0.6; cursor: default; }
-  .motion-pad { display: flex; align-items: center; gap: 24px; margin: 4px 0 12px; flex-wrap: wrap; }
-  .dpad { display: grid; grid-template-columns: repeat(3, 56px); grid-template-rows: repeat(3, 56px); gap: 6px; }
-  .zpad { display: grid; grid-template-rows: 56px auto 56px; gap: 6px; justify-items: center; }
-  .motion-controls .dpad button, .motion-controls .zpad button {
-    width: 56px; height: 56px; min-width: 0; padding: 0; display: flex; flex-direction: column;
-    align-items: center; justify-content: center; gap: 1px; line-height: 1; }
-  .dpad button small, .zpad button small { font-size: 0.7rem; }
-  .dpad-up { grid-column: 2; grid-row: 1; }
-  .dpad-left { grid-column: 1; grid-row: 2; }
-  .motion-controls .dpad-home { grid-column: 2; grid-row: 2; border-radius: 50%; }
-  .dpad-right { grid-column: 3; grid-row: 2; }
-  .dpad-down { grid-column: 2; grid-row: 3; }
-  .zpad-label { font-size: 0.85rem; color: var(--muted); }
-  #materialCard[hidden] { display: none; }
-  .ace-unit + .ace-unit { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 12px; }
-  .ace-unit-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-  .ace-unit-heading h3 { font-size: 0.9rem; margin: 0 0 6px; }
-  .drying-form { margin-top: 12px; }
-  .drying-form .control-row { flex-wrap: wrap; margin-bottom: 8px; }
-  .drying-form label { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; }
-  .drying-status { color: var(--muted); font-size: 0.85rem; }
-  .drying-hint { color: var(--muted); font-size: 0.8rem; margin-bottom: 8px; }
-  .toggle-btn, .apply-btn, .speed-btn {
-    background: transparent; color: var(--accent); border: 1px solid var(--accent);
-    border-radius: 6px; padding: 4px 10px; font-size: 0.78rem; cursor: pointer;
-  }
-  .toggle-btn.on { background: var(--accent); color: white; }
-  .toggle-btn:hover, .apply-btn:hover, .speed-btn:hover { background: var(--accent); color: white; }
-  .control-status { font-size: 0.8rem; color: var(--muted); min-height: 1.1em; }
-
-  .file-preview-btn {
-    flex-shrink: 0; background: transparent; color: var(--muted); border: 1px solid var(--border);
-    border-radius: 6px; padding: 4px 10px; font-size: 0.78rem; cursor: pointer;
-  }
-  .file-preview-btn:hover { background: var(--border); }
-
-  .modal-backdrop {
-    position: fixed; inset: 0; background: rgba(0,0,0,0.75);
-    display: flex; align-items: center; justify-content: center;
-    z-index: 1000; padding: 40px; box-sizing: border-box;
-  }
-  .modal-backdrop[hidden] { display: none; }
-  .modal-content { position: relative; max-width: 90vw; max-height: 90vh; }
-  .modal-content img { max-width: 90vw; max-height: 90vh; display: block; border-radius: 8px; }
-  .modal-close {
-    position: absolute; top: -14px; right: -14px;
-    width: 32px; height: 32px; border-radius: 50%;
-    background: var(--card); color: var(--text); border: 1px solid var(--border);
-    font-size: 1.2rem; line-height: 1; cursor: pointer;
-  }
-  .modal-close:hover { background: var(--bad); color: white; border-color: var(--bad); }
-
-  .upload-row { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
-  .upload-row input[type="file"] { flex: 1; font-size: 0.8rem; color: var(--muted); }
-
-  .printer-select {
-    padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border);
-    background: transparent; color: var(--text); font-size: 0.82rem; max-width: 160px;
-  }
-  .printer-manage-btn {
-    background: transparent; border: 1px solid var(--border); border-radius: 8px;
-    width: 34px; height: 34px; font-size: 0.95rem; cursor: pointer; color: var(--text);
-    display: flex; align-items: center; justify-content: center; padding: 0; flex-shrink: 0;
-  }
-  .printer-manage-btn:hover { background: var(--bg); }
-  .printer-modal-content {
-    position: relative; background: var(--card); border: 1px solid var(--border); border-radius: 10px;
-    padding: 20px; width: 380px; max-width: 90vw; text-align: left;
-  }
-  .printer-modal-content h2 { margin: 0 0 14px; font-size: 1.05rem; }
-  .printer-row {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    padding: 8px 0; border-bottom: 1px solid var(--border);
-  }
-  .printer-row:last-child { border-bottom: none; }
-  .printer-row .printer-info { min-width: 0; }
-  .printer-row .printer-name { font-size: 0.9rem; font-weight: 600; word-break: break-word; }
-  .printer-row .printer-name .active-badge {
-    font-size: 0.65rem; font-weight: 700; color: var(--good); margin-left: 6px; text-transform: uppercase;
-  }
-  .printer-row .printer-host { font-size: 0.78rem; color: var(--muted); }
-  .printer-row .printer-actions { display: flex; gap: 6px; flex-shrink: 0; }
-  .printer-row .printer-actions button {
-    background: transparent; border: 1px solid var(--border); border-radius: 6px;
-    padding: 4px 9px; font-size: 0.75rem; cursor: pointer; color: var(--text);
-  }
-  .printer-row .printer-actions button:hover { background: var(--bg); }
-  .printer-row .printer-actions button.delete-btn { color: var(--bad); border-color: var(--bad); }
-  .printer-row .printer-actions button.delete-btn:hover { background: var(--bad); color: white; }
-  .printer-add-row { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
-  .printer-add-row input {
-    padding: 7px 9px; border-radius: 6px; border: 1px solid var(--border);
-    background: var(--bg); color: var(--text); font-size: 0.85rem;
-  }
-  .queue-banner {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
-    background: var(--card); border: 1px solid var(--border); border-left: 4px solid #d97706;
-    border-radius: 10px; padding: 12px 16px; margin: 0 auto 14px; max-width: 1300px;
-  }
-  .queue-banner[hidden] { display: none; }
-  .queue-banner.paused { border-left-color: var(--bad); }
-  .queue-banner-text { flex: 1 1 200px; min-width: 0; }
-  .queue-banner-thumb { width: 56px; height: 56px; border-radius: 8px; object-fit: contain; background: var(--bg); flex-shrink: 0; }
-  .queue-banner-thumb[hidden] { display: none; }
-  .queue-banner-text strong { display: block; }
-  .queue-banner-text span { color: var(--muted); font-size: 0.88rem; overflow-wrap: anywhere; }
-  .queue-banner-btn {
-    flex: 0 1 240px; min-height: 48px; border: none; border-radius: 10px; padding: 0 18px;
-    background: var(--good); color: white; font-size: 1rem; font-weight: 700; cursor: pointer;
-  }
-  .queue-banner.paused .queue-banner-btn { background: var(--accent); }
-  .queue-banner-btn:disabled { opacity: 0.6; cursor: default; }
-  @media (max-width: 760px) { .queue-banner-btn { flex: 1 1 100%; } }
-  /* Camera calibration of the plate check: the printer is busy and must not be touched. */
-  .queue-banner.calibrating { border-left-color: var(--accent); }
-  .queue-banner.calibrating .queue-banner-btn { background: var(--bad); }
-  .calib-spinner {
-    width: 28px; height: 28px; flex-shrink: 0; border-radius: 50%;
-    border: 3px solid var(--border); border-top-color: var(--accent); animation: calib-spin 1s linear infinite;
-  }
-  @keyframes calib-spin { to { transform: rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .calib-spinner { animation: none; } }
-
-  /* --- Responsive (issue #5) ---
-     The desktop layout is three fixed 420px/1fr/420px columns. Below that width the columns
-     reflow: two columns on tablets, one on phones, with the camera keeping a 16:9 box instead
-     of stretching to match the tallest column. Touch targets grow to ~44px on phones. */
-  @media (max-width: 1250px) {
-    .layout { grid-template-columns: 1fr 1fr; }
-    .col-right { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-    .col-right .card { margin-bottom: 0; }
-  }
-  @media (max-width: 760px) {
-    body { padding: 12px; }
-    .tab-bar {
-      grid-template-columns: 1fr auto; gap: 8px; margin: -12px -12px 14px; padding: 8px 10px 0;
-      position: sticky; top: 0; z-index: 50;
-    }
-    .tab-links { grid-column: 1 / -1; grid-row: 2; }
-    .tab-links a { padding: 12px 14px; }
-    .tab-actions { align-items: flex-end; flex-direction: column; gap: 0; }
-    .theme-toggle, .printer-manage-btn { width: 44px; height: 44px; }
-    .printer-select { min-height: 44px; max-width: 130px; }
-    h1 { font-size: 1.15rem; }
-    .sub { margin-bottom: 12px; }
-
-    .layout, .col-right { grid-template-columns: 1fr; display: flex; flex-direction: column; gap: 12px; }
-    .col-left .card:last-child, .col-mid .card:last-child, .col-right .card:last-child { margin-bottom: 0; }
-    .col-left, .col-mid { gap: 0; }
-    .col-mid .camera-frame { flex: none; aspect-ratio: 16 / 9; }
-    .card { padding: 14px; }
-    .card-header-row { height: auto; min-height: 28px; flex-wrap: wrap; gap: 8px; }
-
-    .reconnect-btn, .toggle-btn, .apply-btn, .speed-btn, .file-tab, .file-print-btn, .file-delete-btn,
-    .file-preview-btn, .camera-source-switch button, .printer-row .printer-actions button {
-      min-height: 44px; padding: 0 12px; font-size: 0.85rem;
-    }
-    .reconnect-btn { margin-bottom: 0; }
-    .camera-source-switch { margin-bottom: 0; }
-
-    .control-row { flex-wrap: wrap; }
-    .control-row input[type="number"] { min-height: 44px; width: 90px; }
-    .control-row input[type="range"] { min-width: 140px; }
-
-    .file-list { max-height: 360px; }
-    .file-row { flex-wrap: wrap; }
-    .file-info { flex: 1 1 100%; }
-    .file-actions { flex: 1 1 100%; justify-content: flex-end; }
-    .upload-row { flex-wrap: wrap; }
-    .upload-row input[type="file"] { flex: 1 1 100%; }
-
-    .modal-backdrop { padding: 12px; }
-    .modal-close { top: 4px; right: 4px; width: 44px; height: 44px; }
-    .printer-add-row input { min-height: 44px; font-size: 1rem; }
-  }
-  @media (max-width: 400px) {
-    .stats-grid { grid-template-columns: 1fr 1fr; }
-    .spool-grid { gap: 8px; }
-  }
-</style>
+<link rel="stylesheet" href="dashboard.css">
 </head>
 <body>
   <nav class="tab-bar">
-    <div style="display:flex; align-items:center; gap:8px;">
+    <div class="nav-tools">
       <button class="theme-toggle" id="themeToggle" onclick="cycleTheme()" title="Theme: Auto"></button>
-      <select class="printer-select" id="printerSelect" onchange="switchPrinter(this.value)"></select>
-      <button class="printer-manage-btn" onclick="openPrinterModal()" title="Manage printers">&#9881;</button>
+      <select class="printer-select" id="printerSelect" onchange="switchPrinter(this.value)" aria-label="Printer"></select>
+      <button class="printer-manage-btn" onclick="openPrinterModal()" title="Manage printers" aria-label="Manage printers"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
     </div>
     <div class="tab-links">
       <a href="/" class="active">Home</a>
@@ -494,10 +38,7 @@
     <div class="tab-actions">
     </div>
   </nav>
-  <div class="header-row">
-    <h1 id="printerTitle">Kobra LAN Monitor</h1>
-    <p class="sub">Live status via local MQTT</p>
-  </div>
+<main>
 
   <!-- Shown while the camera calibration moves the plate: the printer is busy. -->
   <div class="queue-banner calibrating" id="calibBanner" role="status" aria-live="polite" hidden>
@@ -519,76 +60,63 @@
     <button class="queue-banner-btn" id="queueBannerBtn"></button>
   </div>
 
-  <div class="layout">
-    <div class="col-left">
-      <div class="card">
-        <div class="status-row">
-          <div class="dot" id="connDot"></div>
-          <span id="connText">Connecting...</span>
-        </div>
-
-        <span class="state-badge" id="stateBadge">Unknown</span>
-        <div class="status-main-row">
-          <div class="filename" id="filename"></div>
-          <img class="print-thumb" id="printThumb" hidden>
-        </div>
-
-        <div class="progress-wrap">
-          <div class="progress-bar-bg"><div class="progress-bar-fill" id="progressFill"></div></div>
-          <div class="progress-label">
-            <span id="layerText">Layer -- / --</span>
-            <span id="progressPct">--%</span>
-          </div>
-        </div>
-
-        <div class="print-actions" id="printActions" hidden>
-          <button type="button" class="toggle-btn" id="pauseBtn" onclick="togglePause()">Pause</button>
-          <button type="button" class="stop-btn" id="stopBtn" onclick="stopPrint()">Stop</button>
-          <span class="control-status" id="pauseStatus" role="status"></span>
-        </div>
-
-        <div class="stats-grid">
-          <div class="stat">
-            <div class="label">Remaining</div>
-            <div class="value" id="remainTime">--</div>
-          </div>
-          <div class="stat">
-            <div class="label">Elapsed</div>
-            <div class="value" id="elapsedTime">--</div>
-          </div>
-          <div class="stat">
-            <div class="label">Est. completion</div>
-            <div class="value" id="estCompletion">--</div>
-          </div>
-          <div class="stat">
-            <div class="label">Nozzle</div>
-            <div class="value" id="nozzleTemp">--</div>
-          </div>
-          <div class="stat">
-            <div class="label">Bed</div>
-            <div class="value" id="bedTemp">--</div>
-          </div>
-          <div class="stat">
-            <div class="label">Fan</div>
-            <div class="value" id="fanSpeed">--</div>
-          </div>
-          <div class="stat">
-            <div class="label">Light</div>
-            <div class="value" id="lightStatus">--</div>
-          </div>
-          <div class="stat">
-            <div class="label">Last update</div>
-            <div class="value" id="lastUpdate">--</div>
-          </div>
-        </div>
-
-        <div class="error-box" id="errorBox"></div>
+  <section class="stage" id="stage" data-active="false" aria-label="Current print">
+    <div class="camera">
+      <div class="camera-frame">
+        <img id="cameraImg" alt="Live camera picture" hidden>
+        <span class="placeholder" id="cameraPlaceholder">Camera stopped.</span>
       </div>
-
-      <div class="card" id="materialCard" hidden>
-        <div class="card-header-row">
-          <h2>Material (ACE)</h2>
+      <div class="camera-btns">
+        <div class="camera-source-switch" id="cameraSourceSwitch" hidden>
+          <button id="camSourceOnboard" onclick="setCameraSource('onboard')">Onboard</button>
+          <button id="camSourceNetwork" onclick="setCameraSource('network')">Network</button>
         </div>
+        <button class="reconnect-btn" id="camRotateBtn" onclick="rotateCameraStream()">Rotate</button>
+        <button class="reconnect-btn" id="camStartBtn" onclick="startCameraStream()">Start camera</button>
+        <button class="reconnect-btn stop" id="camStopBtn" onclick="stopCameraStream()" hidden>Stop camera</button>
+      </div>
+    </div>
+
+    <!-- Rises with the print, in the colour of the loaded filament. -->
+    <div class="gauge" id="gauge" role="progressbar" aria-label="Print progress" aria-valuemin="0" aria-valuemax="100">
+      <div class="gauge-fill"></div>
+      <span class="gauge-label" id="progressPct"></span>
+    </div>
+
+    <div class="readout">
+      <div class="readout-top">
+        <span class="state-badge" id="stateBadge">Unknown</span>
+        <span class="connection"><span class="dot" id="connDot"></span><span id="connText">Connecting…</span></span>
+      </div>
+      <div>
+        <h1 class="headline" id="headline">Connecting to the printer</h1>
+        <p class="subline" id="subline"></p>
+      </div>
+      <div class="print-file">
+        <img class="print-thumb" id="printThumb" alt="" hidden>
+        <div class="filename" id="filename"></div>
+      </div>
+      <div class="print-actions" id="printActions" hidden>
+        <button type="button" class="toggle-btn" id="pauseBtn" onclick="togglePause()">Pause</button>
+        <button type="button" class="stop-btn" id="stopBtn" onclick="stopPrint()">Stop</button>
+        <span class="control-status" id="pauseStatus" role="status"></span>
+      </div>
+      <div class="drying-now" id="dryingNow"></div>
+      <div class="error-box" id="errorBox"></div>
+      <dl class="readings">
+        <div><dt>Nozzle</dt><dd id="nozzleTemp">--</dd></div>
+        <div><dt>Bed</dt><dd id="bedTemp">--</dd></div>
+        <div><dt>Fan</dt><dd id="fanSpeed">--</dd></div>
+        <div><dt>Light</dt><dd id="lightStatus">--</dd></div>
+        <div class="wide"><dt>Printing time</dt><dd id="elapsedTime">--</dd></div>
+        <div class="wide"><dt>Last update</dt><dd id="lastUpdate">--</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <div class="work">
+    <section class="panel" id="materialCard" hidden>
+      <div class="panel-head"><h2>Filament</h2></div>
         <div id="aceUnits"></div>
         <template id="aceUnitTemplate">
           <section class="ace-unit">
@@ -598,19 +126,19 @@
             </div>
             <div class="spool-grid" data-ace-slots></div>
             <form class="drying-form" novalidate>
-              <div class="control-row">
-                <label>Material
+              <div class="drying-fields">
+                <label>Dry for
                   <select name="preset"><option value="">Custom</option></select>
                 </label>
-                <label>Drying temp (°C)
+                <label>Temperature (°C)
                   <input name="temperature" type="number" min="35" max="55" step="1" value="50" required>
                 </label>
-                <label>Drying time (h)
+                <label>Time (hours)
                   <input name="hours" type="number" min="1" max="24" step="any" value="8" required>
                 </label>
               </div>
               <div class="drying-hint" data-drying-hint></div>
-              <div class="control-row">
+              <div class="drying-go">
                 <button type="submit" class="toggle-btn">Start drying</button>
                 <span class="drying-status" data-drying-status></span>
               </div>
@@ -618,47 +146,22 @@
             </form>
           </section>
         </template>
-      </div>
-    </div>
+    </section>
 
-    <div class="col-mid">
-      <div class="card">
-        <div class="card-header-row">
-          <h2>Camera</h2>
-          <div class="camera-btns">
-            <div class="camera-source-switch" id="cameraSourceSwitch" hidden>
-              <button id="camSourceOnboard" onclick="setCameraSource('onboard')">Onboard</button>
-              <button id="camSourceNetwork" onclick="setCameraSource('network')">Network</button>
-            </div>
-            <button class="reconnect-btn" id="camRotateBtn" onclick="rotateCameraStream()" title="Rotate 90°">⟳</button>
-            <button class="reconnect-btn" id="camStartBtn" onclick="startCameraStream()">Start</button>
-            <button class="reconnect-btn stop" id="camStopBtn" onclick="stopCameraStream()" hidden>Stop</button>
-          </div>
-        </div>
-        <div class="camera-frame">
-          <img id="cameraImg" hidden>
-          <span class="placeholder" id="cameraPlaceholder">Camera stopped.</span>
-        </div>
-      </div>
-    </div>
-
-    <div class="col-right">
-      <div class="card">
-        <div class="card-header-row">
-          <h2>Controls</h2>
-        </div>
+    <section class="panel">
+      <div class="panel-head"><h2>Controls</h2></div>
         <div class="control-row">
           <span class="control-label">Light</span>
           <button class="toggle-btn" id="lightToggleBtn" onclick="toggleLight()">--</button>
         </div>
         <div class="control-row">
-          <span class="control-label">Nozzle °C</span>
-          <input type="number" id="nozzleSetInput" min="0" max="300" placeholder="target">
+          <label class="control-label" for="nozzleSetInput">Nozzle</label>
+          <input type="number" id="nozzleSetInput" min="0" max="300" placeholder="°C">
           <button class="apply-btn" onclick="applyTemp('nozzle')">Set</button>
         </div>
         <div class="control-row">
-          <span class="control-label">Bed °C</span>
-          <input type="number" id="bedSetInput" min="0" max="120" placeholder="target">
+          <label class="control-label" for="bedSetInput">Bed</label>
+          <input type="number" id="bedSetInput" min="0" max="120" placeholder="°C">
           <button class="apply-btn" onclick="applyTemp('bed')">Set</button>
         </div>
         <div class="control-row">
@@ -674,28 +177,29 @@
           <button class="speed-btn" onclick="applySpeed(3)">Sport</button>
         </div>
         <div class="control-status" id="controlStatus"></div>
+      <details class="motion">
+        <summary>Move the nozzle and plate</summary>
         <fieldset class="motion-controls" id="motionControls" aria-describedby="motionStatus" disabled>
-          <legend>Movement</legend>
           <div class="motion-pad">
             <div class="dpad" role="group" aria-label="Move X and Y">
-              <button type="button" class="apply-btn dpad-up" data-axis="y" data-direction="1" aria-label="Move Y positive" title="Y+"><span aria-hidden="true">▲</span><small>Y+</small></button>
-              <button type="button" class="apply-btn dpad-left" data-axis="x" data-direction="-1" aria-label="Move X negative" title="X−"><span aria-hidden="true">◀</span><small>X−</small></button>
+              <button type="button" class="apply-btn dpad-up" data-axis="y" data-direction="1" aria-label="Move Y positive" title="Y+"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg><small>Y+</small></button>
+              <button type="button" class="apply-btn dpad-left" data-axis="x" data-direction="-1" aria-label="Move X negative" title="X−"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><small>X−</small></button>
               <button type="button" class="apply-btn dpad-home" data-axis="all" aria-label="Home X, Y and Z" title="Home X, Y and Z">
                 <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h5v-6h3v6h5V9.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>
                 <small>Home</small></button>
-              <button type="button" class="apply-btn dpad-right" data-axis="x" data-direction="1" aria-label="Move X positive" title="X+"><span aria-hidden="true">▶</span><small>X+</small></button>
-              <button type="button" class="apply-btn dpad-down" data-axis="y" data-direction="-1" aria-label="Move Y negative" title="Y−"><span aria-hidden="true">▼</span><small>Y−</small></button>
+              <button type="button" class="apply-btn dpad-right" data-axis="x" data-direction="1" aria-label="Move X positive" title="X+"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><small>X+</small></button>
+              <button type="button" class="apply-btn dpad-down" data-axis="y" data-direction="-1" aria-label="Move Y negative" title="Y−"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg><small>Y−</small></button>
             </div>
             <div class="zpad" role="group" aria-label="Move Z">
               <!-- The plate moves, not the nozzle: Z+ lowers the plate, so the arrows show the plate's direction. -->
-              <button type="button" class="apply-btn" data-axis="z" data-direction="-1" aria-label="Move the plate up (Z−)" title="Plate up (Z−)"><span aria-hidden="true">▲</span><small>Z−</small></button>
+              <button type="button" class="apply-btn" data-axis="z" data-direction="-1" aria-label="Move the plate up (Z−)" title="Plate up (Z−)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg><small>Z−</small></button>
               <span class="zpad-label" aria-hidden="true">Plate</span>
-              <button type="button" class="apply-btn" data-axis="z" data-direction="1" aria-label="Move the plate down (Z+)" title="Plate down (Z+)"><span aria-hidden="true">▼</span><small>Z+</small></button>
+              <button type="button" class="apply-btn" data-axis="z" data-direction="1" aria-label="Move the plate down (Z+)" title="Plate down (Z+)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg><small>Z+</small></button>
             </div>
           </div>
           <div class="control-row">
             <label class="control-label" for="motionStep">Step size</label>
-            <select class="printer-select" id="motionStep">
+            <select id="motionStep">
               <option value="1">1 mm</option>
               <option value="5">5 mm</option>
               <option value="10">10 mm</option>
@@ -703,13 +207,14 @@
           </div>
         </fieldset>
         <div class="control-status" id="motionStatus" role="status">Movement requires a connected, idle printer.</div>
-      </div>
+      </details>
+    </section>
 
-      <div class="card">
-        <div class="card-header-row">
-          <h2>Files</h2>
-          <button class="reconnect-btn" onclick="loadFiles()">Refresh</button>
-        </div>
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Files on the printer</h2>
+        <button class="reconnect-btn" onclick="loadFiles()">Refresh</button>
+      </div>
         <div class="upload-row">
           <input type="file" id="uploadInput" accept=".gcode,.3mf,.gco,.gc">
           <button class="apply-btn" onclick="uploadFile()">Upload</button>
@@ -722,9 +227,9 @@
         <div class="file-breadcrumb" id="fileBreadcrumb" hidden></div>
         <div id="fileListStatus" class="file-list-status">Loading...</div>
         <div class="file-list" id="fileList"></div>
-      </div>
-    </div>
+    </section>
   </div>
+  </main>
 
   <div class="modal-backdrop" id="previewModal" hidden onclick="closePreviewModal(event)">
     <div class="modal-content">
@@ -763,7 +268,12 @@
     // Three-state theme model matching the Kobra Time Lapse desktop app (Auto/Light/Dark).
     // "auto" means no explicit choice -- the head script's absence of data-theme lets the
     // prefers-color-scheme media query drive it live, same as ThemeManager.cs's null override.
-    const THEME_ICONS = { auto: '\u{1F5A5}️', light: '☀️', dark: '\u{1F319}' };
+    const themeIcon = shape => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${shape}</svg>`;
+    const THEME_ICONS = {
+      auto: themeIcon('<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>'),
+      light: themeIcon('<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>'),
+      dark: themeIcon('<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>'),
+    };
     const THEME_LABELS = { auto: 'Auto', light: 'Light', dark: 'Dark' };
 
     function currentTheme() {
@@ -777,8 +287,9 @@
       const theme = currentTheme();
       const btn = document.getElementById('themeToggle');
       if (!btn) return;
-      btn.textContent = THEME_ICONS[theme];
+      btn.innerHTML = THEME_ICONS[theme];
       btn.title = `Theme: ${THEME_LABELS[theme]} (click to change)`;
+      btn.setAttribute('aria-label', btn.title);
     }
 
     function cycleTheme() {
@@ -858,6 +369,86 @@
       }
     });
 
+    const clockTime = date => date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+    // "21:47", with the day when that isn't today.
+    function readyAt(seconds) {
+      const date = new Date(Date.now() + seconds * 1000);
+      const day = date.toDateString() === new Date().toDateString() ? '' : `${date.toLocaleDateString([], { weekday: 'short' })} `;
+      return day + clockTime(date);
+    }
+
+    function temperatureText(now, target) {
+      if (now == null) return '--';
+      return target > 0 ? `${now} of ${target} °C` : `${now} °C`;
+    }
+
+    // The print in words, and the gauge that rises with it.
+    function renderPrint(s) {
+      const connected = s.connectionStatus === 'connected';
+      const active = ['printing', 'step', 'attention'].includes(s.stateTone);
+      const finished = active ? false : s.stateTone === 'good' && s.stateLabel === 'Finished';
+      const pct = active ? s.progress ?? 0 : finished ? 100 : 0;
+      const gauge = document.getElementById('gauge');
+      document.getElementById('stage').dataset.active = active || finished;
+      gauge.style.setProperty('--done', pct + '%');
+      gauge.setAttribute('aria-valuenow', pct);
+      document.getElementById('progressPct').textContent = active || finished ? pct + '%' : '';
+      const loaded = (s.aceBoxes ?? []).flatMap(box => (box.slots ?? []).filter(slot => slot.index === box.loadedSlot))[0];
+      if (loaded?.colorHex) gauge.style.setProperty('--filament', loaded.colorHex);
+      else gauge.style.removeProperty('--filament');
+
+      const knowsTime = active && s.remainTimeSeconds > 0;
+      document.getElementById('headline').textContent = !connected ? 'No connection to the printer'
+        : knowsTime ? `${formatDuration(s.remainTimeSeconds)} left`
+        : active ? s.stateLabel
+        : finished ? 'Print finished'
+        : s.stateTone === 'bad' ? 'The print failed'
+        : s.state === 'stopped' ? 'Print stopped'
+        : s.stateLabel ? 'Ready for the next print' : 'Waiting for the printer';
+      document.getElementById('subline').textContent = !connected ? 'Check that it is on and in LAN mode.' : active ? [
+        knowsTime ? `Done around ${readyAt(s.remainTimeSeconds)}` : '',
+        s.totalLayers > 0 ? `layer ${s.currLayer ?? 0} of ${s.totalLayers}` : '',
+      ].filter(Boolean).join(', ') : '';
+
+      const estimate = parseEstimatedSecondsFromFilename(s.filename);
+      document.getElementById('elapsedTime').textContent = !active ? '--'
+        : formatDuration(s.elapsedTimeSeconds) + (estimate != null ? ` of ${formatDuration(estimate)}` : '');
+    }
+
+    // Drying is easy to forget, so every ACE that is drying shows up next to the print.
+    function renderDryingNow(boxes, connected) {
+      const drying = connected ? boxes.filter(box => box.dryingOn === true) : [];
+      const container = document.getElementById('dryingNow');
+      while (container.children.length > drying.length) container.lastElementChild.remove();
+      for (const [i, box] of drying.entries()) {
+        let block = container.children[i];
+        if (!block) {
+          block = document.createElement('section');
+          block.className = 'drying-block';
+          block.innerHTML = `<header><h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4c-2 3 2 5 0 8s2 5 0 8M13 4c-2 3 2 5 0 8s2 5 0 8M19 4c-2 3 2 5 0 8s2 5 0 8"/></svg><span></span></h2>
+            <button type="button" class="btn">Stop drying</button></header>
+            <div class="drying-left"></div><div class="drying-track"><div></div></div><p></p>`;
+          block.querySelector('button').addEventListener('click', () => aceUnits.get(Number(block.dataset.box))?.form.requestSubmit());
+          container.append(block);
+        }
+        block.dataset.box = box.id;
+        const left = box.dryingRemainingMinutes;
+        const total = box.dryingDurationMinutes;
+        block.querySelector('h2 span').textContent = `ACE ${box.id + 1} is drying`;
+        block.querySelector('.drying-left').textContent = left != null ? `${formatDuration(left * 60)} left` : 'Time left unknown';
+        const track = block.querySelector('.drying-track');
+        track.hidden = left == null || !(total > 0);
+        if (!track.hidden) track.firstElementChild.style.width = `${Math.min(100, Math.max(0, 100 - left / total * 100))}%`;
+        block.querySelector('p').textContent = [
+          left != null ? `Ready at ${readyAt(left * 60)}` : '',
+          box.dryingTargetTemp > 0 ? `${box.temperature != null ? `${box.temperature} of ` : ''}${box.dryingTargetTemp} °C` : '',
+          box.humidity != null ? `${box.humidity}% humidity` : '',
+        ].filter(Boolean).join(', ');
+        block.querySelector('button').disabled = aceUnits.get(box.id)?.pending === true;
+      }
+    }
+
     async function poll() {
       try {
         const res = await fetch('/api/status', { cache: 'no-store' });
@@ -878,32 +469,18 @@
         document.getElementById('filename').textContent = s.filename || '';
         updatePrintThumb(s.filename);
 
-        const pct = s.progress ?? 0;
-        document.getElementById('progressFill').style.width = pct + '%';
-        document.getElementById('progressPct').textContent = pct + '%';
-        document.getElementById('layerText').textContent =
-          `Layer ${s.currLayer ?? '--'} / ${s.totalLayers ?? '--'}`;
-
-        const estSeconds = parseEstimatedSecondsFromFilename(s.filename);
-        document.getElementById('elapsedTime').textContent = estSeconds != null
-          ? `${formatDuration(s.elapsedTimeSeconds)} / ${formatDuration(estSeconds)}`
-          : formatDuration(s.elapsedTimeSeconds);
-        document.getElementById('remainTime').textContent = formatDuration(s.remainTimeSeconds);
-        document.getElementById('estCompletion').textContent =
-          s.remainTimeSeconds != null
-            ? new Date(Date.now() + s.remainTimeSeconds * 1000).toLocaleString('en-AU', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })
-            : '--';
+        renderPrint(s);
         document.getElementById('lastUpdate').textContent = s.lastUpdated
           ? new Date(s.lastUpdated).toLocaleTimeString()
           : '--';
         document.getElementById('nozzleTemp').textContent =
-          s.nozzleTemp != null ? `${s.nozzleTemp}°/${s.nozzleTargetTemp ?? '--'}°` : '--';
+          temperatureText(s.nozzleTemp, s.nozzleTargetTemp);
         document.getElementById('bedTemp').textContent =
-          s.bedTemp != null ? `${s.bedTemp}°/${s.bedTargetTemp ?? '--'}°` : '--';
+          temperatureText(s.bedTemp, s.bedTargetTemp);
         document.getElementById('fanSpeed').textContent =
           s.fanSpeedPct != null ? `${s.fanSpeedPct}%` : '--';
         document.getElementById('lightStatus').textContent =
-          s.lightOn == null ? '--' : (s.lightOn ? `On (${s.lightBrightness ?? '?'}%)` : 'Off');
+          s.lightOn == null ? '--' : (s.lightOn ? 'On' : 'Off');
 
         lastLightType = s.lightType ?? lastLightType;
         const toggleBtn = document.getElementById('lightToggleBtn');
@@ -915,14 +492,17 @@
         document.getElementById('errorBox').textContent = s.error || '';
 
         renderAceUnits(s.aceBoxes ?? [], s.connectionStatus === 'connected');
+        renderDryingNow(s.aceBoxes ?? [], s.connectionStatus === 'connected');
         // The printer reports its model on connecting: refresh the title then (#84).
         if (s.connectionStatus === 'connected' && lastConnectionStatus !== 'connected') loadPrinters();
         lastConnectionStatus = s.connectionStatus;
       } catch (err) {
-        document.getElementById('connText').textContent = 'Page cannot reach backend';
+        document.getElementById('connText').textContent = 'The app does not answer';
+        document.getElementById('connDot').className = 'dot error';
         motionAvailable = false;
         renderMotionControls();
         renderAceUnits([]);
+        renderDryingNow([], false);
       }
     }
 
@@ -1205,7 +785,7 @@
         unit.element.querySelector('[data-ace-temp]').textContent = [
           box.temperature == null ? '' : `${box.temperature} °C`,
           box.humidity == null ? '' : `${box.humidity}% humidity`,
-        ].filter(Boolean).join(' · ');
+        ].filter(Boolean).join(', ');
         const grid = unit.element.querySelector('[data-ace-slots]');
         grid.replaceChildren(...(box.slots ?? []).map(slot => renderAceSlot(slot, box.loadedSlot)));
         renderDrying(unit);
@@ -1215,7 +795,7 @@
     function renderAceSlot(slot, loadedSlot) {
       const element = document.createElement('div');
       element.className = 'spool' + (loadedSlot === slot.index ? ' active' : '');
-      element.innerHTML = '<div class="spool-active-marker"></div><div class="spool-icon"></div><div class="type"></div><div class="index"></div>';
+      element.innerHTML = '<div class="spool-icon"></div><div class="type"></div><div class="index"></div>';
       const icon = element.querySelector('.spool-icon');
       icon.style.setProperty('--spool-color', slot.colorHex);
       if (slot.remainingPercent != null) {
@@ -1223,7 +803,7 @@
         icon.title = 'Filament remaining';
       }
       element.querySelector('.type').textContent = slot.type || '--';
-      element.querySelector('.index').textContent = slot.index + 1;
+      element.querySelector('.index').textContent = loadedSlot === slot.index ? `${slot.index + 1}, loaded` : `Slot ${slot.index + 1}`;
       return element;
     }
 
@@ -1292,17 +872,13 @@
       form.elements.temperature.max = box.maxDryingTemp ?? 55;
       form.hidden = box.dryingOn == null;
       button.textContent = on ? 'Stop drying' : 'Start drying';
-      button.classList.toggle('on', on);
+      button.classList.toggle('on', !on);
+      form.dataset.drying = on;
       button.disabled = !available;
       form.elements.temperature.disabled = form.elements.hours.disabled = !available || on;
       if (dryingPresets.length) renderDryingPreset(aceUnits.get(box.id));
-      form.querySelector('[data-drying-status]').textContent = on
-        ? [
-            box.dryingTargetTemp > 0 ? `Target ${box.dryingTargetTemp} °C` : 'Drying',
-            box.dryingRemainingMinutes != null ? `${formatDuration(box.dryingRemainingMinutes * 60)} left` : '',
-            box.dryingDurationMinutes > 0 ? `${formatDuration(box.dryingDurationMinutes * 60)} total` : '',
-          ].filter(Boolean).join(' · ')
-        : '';
+      form.querySelector('[data-drying-status]').textContent = on && box.dryingRemainingMinutes != null
+        ? `Ready at ${readyAt(box.dryingRemainingMinutes * 60)}` : '';
     }
 
     async function toggleDrying(event, boxId, unit) {
@@ -1407,7 +983,6 @@
     // The model the printer reports (#84), else the name it was saved under.
     function renderPrinterTitle(printer) {
       const title = printer?.model || printer?.name || 'Kobra LAN Monitor';
-      document.getElementById('printerTitle').textContent = title;
       document.title = printer ? `${title} - Kobra LAN Monitor` : 'Kobra LAN Monitor';
     }
 
@@ -1638,8 +1213,8 @@
         for (const f of files) {
           const row = document.createElement('div');
           row.className = 'file-row' + (f.isDirectory ? ' dir' : '');
-          const meta = f.isDirectory ? '' : [formatBytes(f.sizeBytes), f.modifiedAt ? new Date(f.modifiedAt).toLocaleString('en-AU') : null]
-            .filter(Boolean).join(' · ');
+          const meta = f.isDirectory ? '' : [formatBytes(f.sizeBytes), f.modifiedAt ? new Date(f.modifiedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : null]
+            .filter(Boolean).join(', ');
           row.innerHTML = `
             <div class="file-info">
               <div class="file-name">${f.fileName}</div>
@@ -1736,7 +1311,7 @@
         const copy = next.copies > 1 ? ` (copy ${next.copiesDone + 1}/${next.copies})` : '';
         const more = queued.length > 1 ? `, then ${queued.length - 1} more` : '';
         const est = next.metadata?.estimatedSeconds;
-        const time = est != null ? ` · about ${est >= 3600 ? Math.floor(est / 3600) + 'h ' : ''}${Math.max(1, Math.round((est % 3600) / 60))} min` : '';
+        const time = est != null ? `, about ${est >= 3600 ? Math.floor(est / 3600) + 'h ' : ''}${Math.max(1, Math.round((est % 3600) / 60))} min` : '';
         banner.className = 'queue-banner';
         title.textContent = 'Clear the build plate to start the next print';
         hint.textContent = `Next: ${next.fileName}${copy}${time}${more}`;
@@ -1791,7 +1366,7 @@
         `${calibration.pictures} pictures`,
         `${minutes} min`,
         'Do not touch the printer. The queue waits until it is done.',
-      ].filter(Boolean).join(' · ');
+      ].filter(Boolean).join(', ');
     }
     document.getElementById('calibBannerStop').addEventListener('click', async event => {
       if (!confirm('Stop the calibration? The plate stays where it is; the pictures of an earlier calibration are kept.')) return;

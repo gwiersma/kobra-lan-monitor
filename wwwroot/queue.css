@@ -1,17 +1,17 @@
 /* Queue page styles (moved out of queue.html, #62). */
 :root {
-  --bg: #f4f5f7; --card: #ffffff; --text: #1a1a1a; --muted: #666666; --border: #dddddd;
-  --accent: #2563eb; --good: #16a34a; --bad: #dc2626; --warn: #b45309;
+  --bg: #e3e9e6; --card: #f8faf9; --text: #16211f; --muted: #4b5b57; --border: #c3ceca;
+  --accent: #0a6468; --on-accent: #ffffff; --good: #1b7340; --bad: #b3261e; --warn: #b45309;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #16181d; --card: #21242b; --text: #f0f0f0; --muted: #9aa0aa; --border: #33363e;
-    --accent: #5b9bff; --good: #4ade80; --bad: #f87171; --warn: #fbbf24;
+    --bg: #18211f; --card: #212c2a; --text: #e6eeeb; --muted: #a3b4af; --border: #3b4a47;
+    --accent: #72c9c5; --on-accent: #0c2020; --good: #74d394; --bad: #ff9289; --warn: #fbbf24;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #16181d; --card: #21242b; --text: #f0f0f0; --muted: #9aa0aa; --border: #33363e;
-  --accent: #5b9bff; --good: #4ade80; --bad: #f87171; --warn: #fbbf24;
+  --bg: #18211f; --card: #212c2a; --text: #e6eeeb; --muted: #a3b4af; --border: #3b4a47;
+  --accent: #72c9c5; --on-accent: #0c2020; --good: #74d394; --bad: #ff9289; --warn: #fbbf24;
 }
 * { box-sizing: border-box; }
 /* Form controls don't inherit the page font by default (they showed a serif face). */
@@ -51,7 +51,7 @@ h1 { font-size: 1.3rem; margin: 0 0 2px; }
 .plate-text .plate-settings-link { display: block; margin-top: 6px; font-size: 0.85rem; color: var(--accent); }
 
 button.primary, label.primary {
-  background: var(--accent); color: white; border: none; border-radius: 10px;
+  background: var(--accent); color: var(--on-accent); border: none; border-radius: 10px;
   padding: 0 18px; min-height: 48px; font-size: 1rem; font-weight: 700; cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center; text-align: center;
 }
