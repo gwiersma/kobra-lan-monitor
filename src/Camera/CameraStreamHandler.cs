@@ -36,7 +36,24 @@ public static class CameraStreamHandler
     internal static string[] InputOptions(bool networkCamera) => networkCamera ? [] :
         ["-fflags", "nobuffer", "-flags", "low_delay", "-probesize", "500000", "-analyzeduration", "500000"];
 
-    public static async Task StreamAsync(HttpContext ctx, AppSettings appSettings, IConfiguration config, MqttMonitorService mqtt, ILogger logger)
+    /// <summary>
+    /// What ffmpeg does with the picture. As JPEGs for an img tag, or as H.264 in MPEG-TS for programs that play
+    /// video, such as Home Assistant: browsers can't show JPEGs over WebRTC. The printer's camera already is
+    /// H.264, so that goes through untouched unless it has to be rotated. A network camera can be H.265, which
+    /// most browsers don't play, so that is always encoded.
+    /// </summary>
+    internal static string[] OutputOptions(bool video, bool networkCamera, int rotationDeg)
+    {
+        var filter = TransposeFilter(rotationDeg);
+        string[] rotate = filter == null ? [] : ["-vf", filter];
+        if (!video) return [.. rotate, "-f", "mjpeg", "-q:v", "5", "-r", "10", "pipe:1"];
+        string[] codec = filter == null && !networkCamera
+            ? ["-c:v", "copy"]
+            : ["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-pix_fmt", "yuv420p", "-force_key_frames", "expr:gte(t,n_forced)"];
+        return ["-an", .. rotate, .. codec, "-f", "mpegts", "-muxdelay", "0", "-muxpreload", "0", "-flush_packets", "1", "pipe:1"];
+    }
+
+    public static async Task StreamAsync(HttpContext ctx, AppSettings appSettings, IConfiguration config, MqttMonitorService mqtt, ILogger logger, bool video = false)
     {
         var printer = appSettings.ActivePrinter;
         if (printer == null || string.IsNullOrEmpty(printer.Host))
@@ -102,20 +119,7 @@ public static class CameraStreamHandler
         // 90 degrees, not degrees-as-a-number, hence the explicit map rather than passing
         // rotationDeg straight through: 1=90 CW, 2=90 CCW, and 180 is just two 90s stacked
         // (transpose has no native 180 mode of its own).
-        var transposeFilter = TransposeFilter(printer.CameraRotationDeg);
-        if (transposeFilter != null)
-        {
-            psi.ArgumentList.Add("-vf");
-            psi.ArgumentList.Add(transposeFilter);
-        }
-
-        psi.ArgumentList.Add("-f");
-        psi.ArgumentList.Add("mjpeg");
-        psi.ArgumentList.Add("-q:v");
-        psi.ArgumentList.Add("5");
-        psi.ArgumentList.Add("-r");
-        psi.ArgumentList.Add("10");
-        psi.ArgumentList.Add("pipe:1");
+        foreach (var option in OutputOptions(video, useNetworkCamera, printer.CameraRotationDeg)) psi.ArgumentList.Add(option);
 
         using var process = Process.Start(psi);
         if (process == null)
@@ -149,12 +153,24 @@ public static class CameraStreamHandler
         }, ct);
 
         Interlocked.Increment(ref _viewers);
-        ctx.Response.ContentType = $"multipart/x-mixed-replace; boundary={Boundary}";
+        ctx.Response.ContentType = video ? "video/mp2t" : $"multipart/x-mixed-replace; boundary={Boundary}";
         ctx.Response.Headers.CacheControl = "no-cache";
 
         try
         {
             var stdout = process.StandardOutput.BaseStream;
+            if (video)
+            {
+                var chunk = new byte[16 * 1024];
+                int read;
+                while ((read = await stdout.ReadAsync(chunk, ct)) > 0)
+                {
+                    await ctx.Response.Body.WriteAsync(chunk.AsMemory(0, read), ct);
+                    await ctx.Response.Body.FlushAsync(ct);
+                }
+                return;
+            }
+
             var buffer = new List<byte>(64 * 1024);
             var readBuf = new byte[16 * 1024];
 

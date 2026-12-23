@@ -184,7 +184,8 @@ public static class ApiAuth
             || path.StartsWithSegments("/server", StringComparison.OrdinalIgnoreCase)
             || path.StartsWithSegments("/printer", StringComparison.OrdinalIgnoreCase)) return Kind.Slicer;
         if (path.StartsWithSegments("/api/v1", StringComparison.OrdinalIgnoreCase)) return Kind.Api;
-        if (path.Equals("/api/stream.mjpg", StringComparison.OrdinalIgnoreCase)) return Kind.Stream;
+        if (path.Equals("/api/stream.mjpg", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/api/stream.ts", StringComparison.OrdinalIgnoreCase)) return Kind.Stream;
         return Kind.None;
     }
 
