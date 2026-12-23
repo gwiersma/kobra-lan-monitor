@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Report a security problem
+    url: https://github.com/gwiersma/kobracharmer/security/advisories/new
+    about: Privately, so nobody can misuse it before there is a fix.
   - name: Read the documentation
     url: https://github.com/gwiersma/kobracharmer#readme
     about: Installing, the queue, slicers and Home Assistant are explained there.
