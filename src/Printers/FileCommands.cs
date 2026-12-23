@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 public record PrinterFile(string FileName, string Path, long? SizeBytes, DateTimeOffset? ModifiedAt, bool IsDirectory);
 

@@ -33,7 +33,7 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: "10.0.x"
-      - run: dotnet test tests/KobraLanMonitor.Tests
+      - run: dotnet test tests/Kobracharmer.Tests
       - name: Slicer profile tests (Python)
         run: python3 -m unittest discover -s tests/python -v
 
@@ -70,7 +70,7 @@ jobs:
             type=raw,value=develop,enable=${{ github.ref == 'refs/heads/develop' }}
             type=sha,enable=${{ github.ref == 'refs/heads/develop' }}
           labels: |
-            org.opencontainers.image.title=Kobra LAN Monitor
+            org.opencontainers.image.title=Kobracharmer
             org.opencontainers.image.description=Self-hosted dashboard and print queue for Anycubic Kobra 3 printers over the local LAN protocol
             org.opencontainers.image.licenses=MIT
 

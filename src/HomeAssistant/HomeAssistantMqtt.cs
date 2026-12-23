@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 using MQTTnet;
 using MQTTnet.Protocol;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>Connection to the user's own MQTT broker (e.g. Home Assistant's Mosquitto add-on).
 /// This is a second MQTT connection, separate from the mTLS one to the printer.</summary>
@@ -16,7 +16,7 @@ public class HomeAssistantSettings
     public string? Password { get; set; }
     public bool UseTls { get; set; }
     public string DiscoveryPrefix { get; set; } = "homeassistant";
-    public string BaseTopic { get; set; } = "kobra_lan_monitor";
+    public string BaseTopic { get; set; } = "kobracharmer";
 
     /// <summary>The saved settings with HomeAssistant__* environment variables on top.</summary>
     public static (HomeAssistantSettings Settings, IReadOnlySet<string> FromEnvironment) Resolve(HomeAssistantSettings saved, IConfiguration config)
@@ -46,7 +46,7 @@ public class HomeAssistantSettings
 
 /// <summary>
 /// Builds the Home Assistant MQTT Discovery configs and handles commands. Pure: no MQTT here.
-/// Topics (base = BaseTopic, default "kobra_lan_monitor"):
+/// Topics (base = BaseTopic, default "kobracharmer"):
 /// - {base}/status: "online"/"offline" for the app itself (retained, LWT)
 /// - {base}/{printerId}/availability: "online" while that printer is the active, connected one
 /// - {base}/{printerId}/state: JSON, the same shape as GET /api/v1/status (retained)
@@ -116,6 +116,10 @@ public static class HaDiscovery
         yield return new("binary_sensor", "plate_clear", "Plate clear", Binary("value_json.queue.plateClear", icon: "mdi:checkbox-blank-outline"));
         yield return new("binary_sensor", "plate_needs_clearing", "Plate needs clearing", Binary("value_json.queue.waitingForPlate", "problem"));
 
+        var shortage = Binary("value_json.queue.filamentShortage", "problem");
+        shortage["json_attributes_template"] = "{{ {'message': value_json.queue.filamentShortage} | tojson }}";
+        yield return new("binary_sensor", "filament_short", "Not enough filament", shortage);
+
         yield return new("button", "pause", "Pause print", new JsonObject { ["icon"] = "mdi:pause" });
         yield return new("button", "resume", "Resume print", new JsonObject { ["icon"] = "mdi:play" });
         yield return new("button", "stop", "Stop print", new JsonObject { ["icon"] = "mdi:stop" });
@@ -145,7 +149,7 @@ public static class HaDiscovery
             var slot = $"{{% set s = ({ace}.slots if {ace} else []) | selectattr('slot', 'eq', {n}) | first %}}";
             var config = Sensor(slot + "{{ (s.type or 'empty') if s else none }}", icon: "mdi:printer-3d-nozzle-outline");
             config["json_attributes_template"] = slot
-                + "{{ {'color': s.color, 'remaining_percent': s.remainingPercent, 'ready': s.ready} | tojson if s else '{}' }}";
+                + "{{ {'color': s.color, 'remaining_percent': s.remainingPercent, 'remaining_grams': s.remainingGrams, 'ready': s.ready} | tojson if s else '{}' }}";
             yield return new("sensor", $"ace_slot_{n}", $"ACE slot {n}", config);
             yield return new("sensor", $"ace_slot_{n}_remaining", $"ACE slot {n} remaining",
                 Sensor(slot + "{{ s.remainingPercent if s and s.remainingPercent is not none else none }}", "%",
@@ -253,7 +257,7 @@ public static class HaDiscovery
             c["unique_id"] = $"{nodeId}_{e.Key}";
             c["object_id"] = $"{Slug(printer.Name)}_{e.Key}";
             c["device"] = device.DeepClone();
-            c["origin"] = new JsonObject { ["name"] = "Kobra LAN Monitor", ["url"] = "https://github.com/gwiersma/kobra-lan-monitor" };
+            c["origin"] = new JsonObject { ["name"] = "Kobracharmer", ["url"] = "https://github.com/gwiersma/kobracharmer" };
 
             var availability = new JsonArray(new JsonObject { ["topic"] = AppStatusTopic(s) });
             if (NeedsPrinter.Contains(e.Key)) availability.Add(new JsonObject { ["topic"] = AvailabilityTopic(s, printer.Id) });
@@ -453,7 +457,7 @@ public class HomeAssistantMqttService(
         using var client = new MqttClientFactory().CreateMqttClient();
         var builder = new MqttClientOptionsBuilder()
             .WithTcpServer(s.Host, s.Port)
-            .WithClientId("kobra-lan-monitor-" + Environment.MachineName.ToLowerInvariant())
+            .WithClientId("kobracharmer-" + Environment.MachineName.ToLowerInvariant())
             .WithCleanSession()
             .WithTimeout(TimeSpan.FromSeconds(10))
             .WithKeepAlivePeriod(TimeSpan.FromSeconds(30))

@@ -1,4 +1,4 @@
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>The camera check of the build plate (#81) for the queue page and the dashboard.</summary>
 internal static class PlateEndpoints

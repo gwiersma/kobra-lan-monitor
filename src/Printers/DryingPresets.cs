@@ -1,4 +1,4 @@
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>
 /// Drying settings per material for the ACE dryer (#80): starting values the user can still change.

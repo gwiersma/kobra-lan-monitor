@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.IO.Compression;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>
 /// Renders a thumbnail from the extrusion moves in G-code (#26), for files without an embedded

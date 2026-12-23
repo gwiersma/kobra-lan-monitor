@@ -3,7 +3,7 @@
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 ARG TARGETARCH
 WORKDIR /src
-COPY KobraLanMonitor.csproj .
+COPY Kobracharmer.csproj .
 RUN dotnet restore -a $TARGETARCH --os linux-musl
 COPY . .
 RUN dotnet publish -c Release -a $TARGETARCH --os linux-musl --self-contained false -o /app --no-restore
@@ -38,4 +38,4 @@ EXPOSE 8899
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD curl -fsS http://localhost:8899/healthz || exit 1
 
-ENTRYPOINT ["dotnet", "KobraLanMonitor.dll"]
+ENTRYPOINT ["dotnet", "Kobracharmer.dll"]

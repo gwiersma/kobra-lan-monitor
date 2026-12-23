@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 internal sealed record ProjectPlate(int Number, string Name);
 internal sealed record SliceProject(string? PrinterModel, ProjectPlate[] Plates);

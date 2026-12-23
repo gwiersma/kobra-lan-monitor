@@ -1,4 +1,4 @@
-using KobraLanMonitor;
+using Kobracharmer;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -7,13 +7,20 @@ builder.WebHost.UseUrls($"http://0.0.0.0:{httpPort}");
 
 var appSettings = AppSettings.Load();
 builder.Services.AddSingleton(appSettings);
-builder.Services.AddSingleton<PrinterState>();
+var spools = new SpoolBook(AppSettings.DataDirectory);
+builder.Services.AddSingleton(spools);
+builder.Services.AddSingleton(new PrinterState
+{
+    Spools = boxes => appSettings.ActivePrinterId is { } id ? spools.Apply(id, boxes) : boxes,
+});
 builder.Services.AddSingleton<MqttMonitorService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<MqttMonitorService>());
 builder.Services.AddSingleton<PrintQueueService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<PrintQueueService>());
 builder.Services.AddSingleton<PrintStatisticsService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<PrintStatisticsService>());
+builder.Services.AddSingleton(new ClimateHistory(AppSettings.DataDirectory));
+builder.Services.AddHostedService<ClimateHistoryService>();
 builder.Services.AddSingleton<PlateCheckService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<PlateCheckService>());
 builder.Services.AddSingleton<SlicerClient>();
@@ -67,5 +74,7 @@ app.MapOctoPrintEndpoints();
 app.MapMoonrakerEndpoints();
 app.MapPlateEndpoints();
 app.MapStatisticsEndpoints();
+app.MapClimateEndpoints();
+app.MapSpoolEndpoints();
 
 app.Run();

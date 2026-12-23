@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>
 /// Lifetime print statistics of one printer (#115), kept apart from the queue so removing finished
@@ -38,6 +38,14 @@ public class ActivePrint
     public int MaxElapsedSeconds { get; set; }
     public double[]? GramsPerFilament { get; set; }
     public string[]? FilamentTypes { get; set; }
+    /// <summary>Which ACE slot feeds which filament, for taking the print off the spools.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<SlotAssignment>? Slots { get; set; }
+
+    /// <summary>Grams this print took per slot. A failed print used roughly its progress share.</summary>
+    public IEnumerable<(int Box, int Slot, double Grams)> UsedPerSlot(bool ok) => (Slots ?? [])
+        .Where(item => GramsPerFilament != null && item.Filament < GramsPerFilament.Length)
+        .Select(item => (item.Box, item.Slot, GramsPerFilament![item.Filament] * (ok ? 1.0 : MaxProgress / 100.0)));
 }
 
 /// <summary>The printer as the statistics see it, plus the G-code metadata of the matching queue job.</summary>

@@ -1,4 +1,4 @@
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 public readonly record struct PlateZonePoint(double X, double Y);
 

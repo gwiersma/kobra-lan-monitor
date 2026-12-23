@@ -4,7 +4,7 @@ using System.Text.Json;
 using MQTTnet;
 using MQTTnet.Formatter;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 public class MqttMonitorService(PrinterState state, AppSettings appSettings, IConfiguration config, ILogger<MqttMonitorService> logger)
     : BackgroundService
@@ -18,6 +18,11 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
     private volatile IMqttClient? _currentClient;
     private volatile string? _queryTopicBase;
     private volatile string? _connectedPrinterId;
+    private bool _stopWarned;
+    private volatile PrintStartRefusal? _startRefusal;
+
+    /// <summary>The printer's refusal of the last start command, or null while it hasn't refused it.</summary>
+    internal PrintStartRefusal? StartRefusal => _startRefusal;
     private volatile string? _printCommandTopic;
     private volatile string? _fileCommandTopic;
     private volatile string? _webFileCommandTopic;
@@ -62,6 +67,8 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
     /// Sends a print-control command. Pause/resume are confirmed via live capture of Slicer Next's own
     /// MQTT traffic; "stop" is confirmed against the documented Kobra 3 MQTT command reference
     /// (rvanderp3/kobra-connect docs/mqtt-commands.md) -- not a guess (an earlier "end" inference was wrong).
+    /// Like Anycubic Slicer Next (its workbench, 2.0.0.7) it names the print it is about. With "-1" an S1 Max
+    /// stopped but kept the task open, and refused every new print until it was turned off (23/12/2026).
     /// Returns false if there's no live connection to send it through -- callers must treat that as a
     /// real failure, not a silent no-op, especially for the emergency stop button.
     /// </summary>
@@ -75,13 +82,14 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
             return false;
         }
 
+        var taskId = state.TaskId ?? "-1";
         var payload = new
         {
             type = "print",
             action,
             timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             msgid = Guid.NewGuid().ToString(),
-            data = new { taskid = "-1" },
+            data = new { taskid = taskId },
         };
 
         var message = new MqttApplicationMessageBuilder()
@@ -89,8 +97,10 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
             .WithPayload(JsonSerializer.Serialize(payload))
             .Build();
 
-        logger.LogInformation("Sending print command: {Action}", action);
+        logger.LogInformation("Sending print command: {Action} (task {TaskId})", action, taskId);
         await client.PublishAsync(message, ct);
+        // Every stop from this app comes through here: dashboard, API and Home Assistant.
+        if (action == "stop") state.StopRequested(DateTimeOffset.UtcNow);
         return true;
     }
 
@@ -144,6 +154,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
         logger.LogInformation("Starting print: {FileName}{Mapping}{Options}", fileName,
             amsSettings == null ? "" : " with ACE mapping " + JsonSerializer.Serialize(amsSettings),
             taskSettings == null ? "" : " with task settings " + JsonSerializer.Serialize(taskSettings));
+        _startRefusal = null;   // before publishing: the answer can come back right away
         await client.PublishAsync(message, ct);
         return true;
     }
@@ -264,6 +275,26 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
         return true;
     }
 
+    /// <summary>Sets the material and colour of an ACE slot, as the printer's own screen does.</summary>
+    public async Task<bool> SendSlotInfoAsync(int boxId, int slot, string type, string colorHex, CancellationToken ct)
+    {
+        var client = _currentClient;
+        var topic = _multiColorBoxCommandTopic;
+        if (client is not { IsConnected: true } || topic == null) return false;
+        var rgb = Convert.FromHexString(colorHex.TrimStart('#'));
+        var payload = new
+        {
+            type = "multiColorBox",
+            action = "setInfo",
+            timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            msgid = Guid.NewGuid().ToString(),
+            data = new { multi_color_box = new[] { new { id = boxId, slots = new[] { new { index = slot, type, color = rgb.Select(part => (int)part).ToArray() } } } } },
+        };
+        logger.LogInformation("Setting ACE {BoxId} slot {Slot} to {Type} {Color}", boxId, slot, type, colorHex);
+        await client.PublishAsync(new MqttApplicationMessageBuilder().WithTopic(topic).WithPayload(JsonSerializer.Serialize(payload)).Build(), ct);
+        return true;
+    }
+
     /// <summary>
     /// Updates live print settings (nozzle/bed target temp, fan speed, print speed mode, z
     /// compensation) -- only the fields present in <paramref name="settings"/> are changed on the
@@ -359,12 +390,8 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
     }
 
     /// <summary>
-    /// Sends a query on an arbitrary type/action pair and awaits the matching response by msgid, the
-    /// same pending-request plumbing <see cref="SendFileCommandAsync"/> uses. General-purpose --
-    /// backs the Advanced page's disable-steppers/position/feed-filament/unwind-filament/export-video
-    /// features, each a real command found as a literal string in gkapi's own binary (not guessed),
-    /// with per-feature confidence (wire-confirmed/live-verified/guess) tracked in the UI itself
-    /// rather than here. Reusable for any other real type/action pair found later.
+    /// Sends a query on any type/action pair and waits for the answer with the same msgid, like
+    /// <see cref="SendFileCommandAsync"/>. Used for the toolhead position.
     /// </summary>
     public Task<JsonElement?> SendGenericQueryAsync(string type, string action, object? data, CancellationToken ct)
         => SendRequestAsync(type, action, data, ct);
@@ -446,43 +473,6 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
             _pendingByType.TryRemove(new KeyValuePair<string, TaskCompletionSource<JsonElement>>(type, tcs));
             Interlocked.CompareExchange(ref _pendingMove, null, tcs);
         }
-    }
-
-    /// <summary>
-    /// Fires a type/action command without waiting for any reply. Real-world testing (14/09/2026)
-    /// showed steppers-off and ACE Pro feed/unwind commands genuinely execute against the printer --
-    /// browsing videos and the version check kept working through the same MQTT session -- but never
-    /// produce a msgid-matched response the way file/video queries reliably do, so waiting for one via
-    /// SendGenericQueryAsync always timed out and reported a false "no connection" failure. Same
-    /// fire-and-forget shape as SendLightControlAsync/SendPrintCommandAsync, which were never affected.
-    /// </summary>
-    public async Task<bool> SendGenericCommandAsync(string type, string action, object? data, CancellationToken ct)
-    {
-        var client = _currentClient;
-        var topicBase = _queryTopicBase;
-        if (client is not { IsConnected: true } || topicBase == null)
-        {
-            logger.LogWarning("Cannot send {Type}:{Action} -- no live MQTT connection", type, action);
-            return false;
-        }
-
-        var payload = new
-        {
-            type,
-            action,
-            timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-            msgid = Guid.NewGuid().ToString(),
-            data,
-        };
-
-        var message = new MqttApplicationMessageBuilder()
-            .WithTopic($"{topicBase}/{type}")
-            .WithPayload(JsonSerializer.Serialize(payload))
-            .Build();
-
-        logger.LogInformation("Sending {Type}:{Action}", type, action);
-        await client.PublishAsync(message, ct);
-        return true;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -632,8 +622,9 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
 
                 logger.LogInformation("MQTT <- {Topic} ({Type})", topic, reportType);
                 // The raw payload, for when a report is parsed wrong (#83): enable with
-                // Logging__LogLevel__KobraLanMonitor.MqttMonitorService=Debug.
+                // Logging__LogLevel__Kobracharmer.MqttMonitorService=Debug.
                 logger.LogDebug("MQTT payload {Type}: {Payload}", reportType, payloadText);
+                if (reportType == "print") OnPrintReport(doc.RootElement);
                 if (!ct.IsCancellationRequested) state.ApplyMessage(reportType, doc.RootElement);
             }
             catch (Exception ex)
@@ -694,6 +685,11 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
                 break;
             }
 
+            var stopUnconfirmed = state.StopStatusAt(DateTimeOffset.UtcNow) == "unconfirmed";
+            if (stopUnconfirmed && !_stopWarned)
+                logger.LogWarning("The printer has not confirmed the stop command and still reports '{State}'", state.State);
+            _stopWarned = stopUnconfirmed;
+
             foreach (var queryType in QueryTypes)
             {
                 await PublishQueryAsync(client, queryTopicBase, queryType, ct);
@@ -710,6 +706,17 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
         }
 
         state.ConnectionStatus = "disconnected";
+    }
+
+    // Always logged with code and message: this is the only place the printer says why a print didn't start.
+    private void OnPrintReport(JsonElement report)
+    {
+        var refusal = PrintStartRefusal.From(report);
+        if (refusal != null) _startRefusal = refusal;
+        logger.Log(refusal != null ? LogLevel.Warning : LogLevel.Information,
+            "Print report: action={Action} state={State} code={Code} msg={Message}",
+            PrintStartRefusal.Text(report, "action"), PrintStartRefusal.Text(report, "state"),
+            PrintStartRefusal.Text(report, "code"), PrintStartRefusal.Text(report, "msg"));
     }
 
     /// <summary>

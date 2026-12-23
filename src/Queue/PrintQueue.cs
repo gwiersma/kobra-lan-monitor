@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 [JsonConverter(typeof(JsonStringEnumConverter<QueueJobStatus>))]
 public enum QueueJobStatus
@@ -49,6 +49,10 @@ public class QueueJob
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PrePrintDryingCycle? PrePrintDrying { get; set; }
 
+    /// <summary>The user wants this copy printed although the spool looks too short for it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool LowFilamentAccepted { get; set; }
+
     [JsonIgnore]
     public bool IsPending => Status is QueueJobStatus.Queued or QueueJobStatus.Held;
 
@@ -75,7 +79,54 @@ public static class PrinterStates
     {
         "printing", "paused", "pausing", "resuming", "stopping", "preheating", "downloading",
         "checking", "busy", "auto_leveling", "leveling", "updating",
+        // The steps of a print as Anycubic Slicer Next (2.0.0.7) lists them. "nozzle_purging" was seen live
+        // (23/12/2026). Its "drying" is left out: that may also be the ACE drying without a print.
+        "slicing", "vibrating", "flow_calibrating", "fod", "waiting", "hotbed_heating", "hotbed_cooling",
+        "hotbed_cooling_off", "nozzle_heating", "nozzle_cooling", "nozzle_cooling_off", "ace_filament_feeding",
+        "extfilbox_filament_feeding", "filament_cutting", "ace_filament_unfeeding", "extfilbox_filament_unfeeding",
+        "nozzle_purging", "auto_refill", "frequency_sweeping", "nozzle_wiping", "z_offset_calibrating",
     };
+
+    // Only where the printer's own word doesn't read well with the underscores taken out.
+    private static readonly Dictionary<string, string> Labels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["free"] = "Ready", ["idle"] = "Ready", ["standby"] = "Ready",
+        ["finish"] = "Finished", ["done"] = "Finished", ["complete"] = "Finished", ["completed"] = "Finished",
+        ["stoped"] = "Stopped", ["canceled"] = "Cancelled",
+        ["checking"] = "Checking file", ["leveling"] = "Auto leveling",
+        ["vibrating"] = "Vibration compensation", ["frequency_sweeping"] = "Vibration compensation",
+        ["flow_calibrating"] = "Calibrating flow", ["z_offset_calibrating"] = "Calibrating Z offset",
+        ["fod"] = "Checking for objects", ["waiting"] = "Waiting for confirmation",
+        ["drying"] = "Drying filament",
+        ["hotbed_heating"] = "Heating bed", ["hotbed_cooling"] = "Cooling bed", ["hotbed_cooling_off"] = "Cooling bed",
+        ["nozzle_heating"] = "Heating nozzle", ["nozzle_cooling"] = "Cooling nozzle", ["nozzle_cooling_off"] = "Cooling nozzle",
+        ["nozzle_purging"] = "Purging nozzle", ["nozzle_wiping"] = "Wiping nozzle",
+        ["ace_filament_feeding"] = "Loading filament", ["extfilbox_filament_feeding"] = "Loading filament",
+        ["ace_filament_unfeeding"] = "Unloading filament", ["extfilbox_filament_unfeeding"] = "Unloading filament",
+        ["filament_cutting"] = "Cutting filament", ["auto_refill"] = "Switching to refill spool",
+    };
+
+    /// <summary>Which colour the state gets: "printing", "step", "attention", "good", "bad" or "none".</summary>
+    public static string Tone(string? state) => state?.ToLowerInvariant() switch
+    {
+        null => "none",
+        "printing" => "printing",
+        "paused" or "pausing" or "resuming" or "stopping" or "waiting" => "attention",
+        "failed" => "bad",
+        "drying" => "step",
+        var s when PlainIdle.Contains(s) || FinishedOk.Contains(s) => "good",
+        var s when IsBusy(s) => "step",
+        _ => "none",
+    };
+
+    /// <summary>The state as people read it. The API and Home Assistant keep the printer's own word.</summary>
+    public static string? Label(string? state)
+    {
+        if (string.IsNullOrWhiteSpace(state)) return null;
+        if (Labels.TryGetValue(state, out var label)) return label;
+        var words = state.Trim().Replace('_', ' ').ToLowerInvariant();
+        return char.ToUpperInvariant(words[0]) + words[1..];
+    }
 
     public static readonly HashSet<string> FinishedOk = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -91,6 +142,10 @@ public static class PrinterStates
     {
         "free", "idle", "ready", "standby",
     };
+
+    /// <summary>The firmware spells it "stoped"; the rest of the app and its users see "stopped".</summary>
+    public static string? FixSpelling(string? state) =>
+        string.Equals(state, "stoped", StringComparison.OrdinalIgnoreCase) ? "stopped" : state;
 
     public static bool IsBusy(string? state) => state != null && Busy.Contains(state);
 
@@ -153,7 +208,12 @@ public class PrintQueue
 
     public void Pause(string printerId) => _paused.Add(printerId);
 
-    public void Resume(string printerId) => _paused.Remove(printerId);
+    public void Resume(string printerId)
+    {
+        _paused.Remove(printerId);
+        // A waiting job only has an error when the printer refused it (StartRefused): that's dealt with now.
+        foreach (var job in _jobs.Where(j => j.PrinterId == printerId && j.IsPending)) job.Error = null;
+    }
 
     /// <summary>
     /// Moves a pending (queued or held) job one place up or down among that printer's pending
@@ -297,6 +357,7 @@ public class PrintQueue
     /// <summary>Called by the service after the upload + start command went out.</summary>
     public void MarkStartSent(QueueJob job, DateTimeOffset now)
     {
+        job.LowFilamentAccepted = false; // the next copy asks again
         job.PrePrintDrying = null;
         job.Status = QueueJobStatus.Starting;
         job.StartedAt ??= now; // first copy's start, so the duration covers every copy
@@ -312,6 +373,27 @@ public class PrintQueue
         job.FinishedAt = now;
         // Something went wrong: stop here until the user has looked at it.
         _paused.Add(job.PrinterId);
+    }
+
+    /// <summary>
+    /// The printer refused the start command. When it still holds an old task the job itself is fine:
+    /// it keeps its place in line. Any other refusal fails the job. Either way the queue pauses.
+    /// Returns false when the job wasn't waiting for the printer to start.
+    /// </summary>
+    public bool StartRefused(QueueJob job, PrintStartRefusal refusal, DateTimeOffset now)
+    {
+        if (job.Status != QueueJobStatus.Starting) return false;
+        if (!refusal.IsTaskExists)
+        {
+            MarkFailed(job, refusal.Describe(), now);
+            return true;
+        }
+        job.Status = QueueJobStatus.Queued;
+        job.PendingDryingBoxes = null;
+        job.Error = refusal.Describe();
+        if (job.CopiesDone == 0) job.StartedAt = null;   // it never started
+        _paused.Add(job.PrinterId);
+        return true;
     }
 
     private void MarkCopyCompleted(QueueJob job, DateTimeOffset now)
@@ -358,13 +440,18 @@ public class PrintQueue
                 }
                 if (state != null && PrinterStates.FinishedFailed.Contains(state))
                 {
-                    MarkFailed(job, $"Print ended as '{state}'", now);
+                    MarkFailed(job, state.ToLowerInvariant() switch
+                    {
+                        "failed" => "The printer reported that the print failed",
+                        "canceled" or "cancelled" => "The print was cancelled",
+                        _ => "The print was stopped",
+                    }, now);
                     return true;
                 }
                 if (state != null && PrinterStates.PlainIdle.Contains(state))
                 {
                     // We never saw how it ended (e.g. the app was down at the time).
-                    MarkFailed(job, "Print outcome unknown", now);
+                    MarkFailed(job, "The print ended without a result: it was stopped, or the app missed the end", now);
                     return true;
                 }
                 return false;

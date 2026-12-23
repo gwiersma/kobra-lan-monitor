@@ -3,139 +3,203 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Queue - Kobra LAN Monitor</title>
+<title>Queue - Kobracharmer</title>
 <link rel="icon" type="image/png" href="favicon.png">
-<script>
-  // Same theme key and before-first-paint trick as the Home and Advanced tabs.
-  (function () {
-    try {
-      var stored = localStorage.getItem('theme');
-      if (stored === 'light' || stored === 'dark') document.documentElement.setAttribute('data-theme', stored);
-    } catch (e) {}
-  })();
-</script>
+<script src="/shell.js"></script>
+<link rel="stylesheet" href="/shell.css">
 <link rel="stylesheet" href="/queue.css">
 </head>
 <body>
-<nav class="tab-bar">
-  <button class="theme-toggle" id="themeToggle" onclick="cycleTheme()" title="Theme"></button>
-  <div class="tab-links">
-    <a href="/">Home</a>
-    <a href="/queue.html" class="active">Queue</a>
-    <a href="/maintenance.html">Maintenance</a>
-    <a href="/options.html">Options</a>
-    <a href="/advanced.html">Advanced</a>
-  </div>
-  <div style="width:40px"></div>
-</nav>
+<nav class="rail"></nav>
 
-<main>
-  <h1>Print queue</h1>
-  <p class="sub" id="printerLine">Loading…</p>
+<main class="workspace">
+  <div class="page-top">
+  <header class="page-head">
+    <div>
+      <h1>Print queue</h1>
+      <p class="sub" id="printerLine">Loading…</p>
+    </div>
+    <dl class="queue-totals" id="queueTotals" hidden>
+      <div><dt>Time in line</dt><dd id="totalTime"></dd></div>
+      <div><dt>Filament</dt><dd id="totalWeight"></dd></div>
+      <div><dt>Prints</dt><dd id="totalPrints"></dd></div>
+      <div id="heldTotal" hidden><dt>On hold</dt><dd id="totalHeld"></dd></div>
+    </dl>
+    <div class="head-actions">
+      <button class="quiet danger" id="clearBtn" onclick="clearQueue()" hidden>Clear queue</button>
+      <button class="secondary" id="pauseBtn" onclick="setPaused(true)">Pause queue</button>
+    </div>
+  </header>
 
-  <div class="card paused-card" id="pausedCard" hidden>
+  <div class="paused-card" id="pausedCard" hidden>
     <div class="plate-text">
       <strong>Queue paused</strong>
       <span id="pausedHint">No new jobs start until you resume.</span>
     </div>
     <button class="primary" onclick="setPaused(false)">Resume queue</button>
   </div>
+  </div>
 
-  <div class="card plate" id="plateCard">
+  <section class="plate" id="plateCard">
     <div class="plate-text">
       <strong id="plateTitle">Is the build plate clear?</strong>
       <span id="plateHint">The next print only starts after you confirm the plate is empty.</span>
-      <a class="plate-settings-link" href="/options.html#camera">Camera check and calibration: Options tab</a>
+      <a class="plate-settings-link" href="/options.html#camera">Camera check settings</a>
     </div>
-    <button class="primary good" id="plateBtn" onclick="confirmPlate()">Plate is clear</button>
+    <button class="primary" id="plateBtn" onclick="confirmPlate()">Plate is clear</button>
     <div class="plate-camera" id="plateCamera" hidden>
       <img id="plateImage" alt="Camera picture of the build plate">
       <div class="plate-camera-text">
         <span class="plate-verdict" id="plateVerdict"></span>
         <span class="plate-detail" id="plateDetail"></span>
         <div class="plate-camera-actions">
-          <button class="secondary small" type="button" id="plateCheckBtn" onclick="plateCheck.check()">Check again</button>
+          <button class="secondary" type="button" id="plateCheckBtn" onclick="plateCheck.check()">Check again</button>
         </div>
       </div>
     </div>
-  </div>
-
-  <div class="card">
-    <div class="upload">
-      <label class="primary" for="fileInput" id="uploadLabel">Add G-code to queue</label>
-      <input type="file" id="fileInput" accept=".gcode,.gcode.3mf" multiple onchange="uploadFiles(this.files)">
-    </div>
-    <div class="msg" id="uploadMsg"></div>
-  </div>
-
-  <section class="card slicer" id="builtInSlicer" hidden>
-    <h2>Slice a model</h2>
-    <div id="sliceControls">
-      <p id="sliceBundle"></p>
-      <p id="sliceUpdate" role="status" hidden></p>
-      <p id="sliceMissing" role="status" hidden></p>
-      <div class="slice-form">
-        <div class="slice-choice" id="sliceChoice" hidden>
-          <label for="sliceMachine">Printer <select id="sliceMachine"></select></label>
-          <label for="sliceProcess">Process <select id="sliceProcess"></select></label>
-          <label for="sliceFilament">Filament <select id="sliceFilament"></select></label>
-        </div>
-        <label for="sliceProfile">Custom profile
-          <select id="sliceProfile"><option value="">Kobra 3 Max · 0.4 mm · 0.20 mm Standard · PLA</option></select>
-        </label>
-        <details class="slice-options" id="sliceOptions">
-          <summary>Options <span id="sliceOptionsSummary"></span></summary>
-          <p>Empty fields keep the value of the selected profile.</p>
-          <div class="option-presets">
-            <label for="sliceOptionPreset">Preset
-              <select id="sliceOptionPreset"><option value="">None</option></select>
-            </label>
-            <button class="secondary" type="button" id="deleteSliceOptionPreset" hidden>Delete preset</button>
-          </div>
-          <div class="option-grid">
-            <label>Layer height (mm) <input type="number" inputmode="decimal" step="0.01" min="0.04" max="1.2" data-option="layerHeight" data-profile="layer_height" data-kind="float"></label>
-            <label>Walls <input type="number" inputmode="numeric" step="1" min="0" max="20" data-option="wallLoops" data-profile="wall_loops" data-kind="int"></label>
-            <label>Top layers <input type="number" inputmode="numeric" step="1" min="0" max="100" data-option="topShellLayers" data-profile="top_shell_layers" data-kind="int"></label>
-            <label>Bottom layers <input type="number" inputmode="numeric" step="1" min="0" max="100" data-option="bottomShellLayers" data-profile="bottom_shell_layers" data-kind="int"></label>
-            <label>Infill density (%) <input type="number" inputmode="numeric" step="1" min="0" max="100" data-option="infillDensity" data-profile="sparse_infill_density" data-kind="percent"></label>
-            <label>Infill pattern <select data-option="infillPattern" data-profile="sparse_infill_pattern" data-kind="enum"><option value="">Profile</option><option value="rectilinear">Rectilinear</option><option value="alignedrectilinear">Aligned rectilinear</option><option value="grid">Grid</option><option value="line">Line</option><option value="cubic">Cubic</option><option value="triangles">Triangles</option><option value="tri-hexagon">Tri-hexagon</option><option value="gyroid">Gyroid</option><option value="honeycomb">Honeycomb</option><option value="3dhoneycomb">3D honeycomb</option><option value="adaptivecubic">Adaptive cubic</option><option value="lightning">Lightning</option><option value="concentric">Concentric</option><option value="crosshatch">Cross hatch</option><option value="supportcubic">Support cubic</option><option value="hilbertcurve">Hilbert curve</option><option value="archimedeanchords">Archimedean chords</option><option value="octagramspiral">Octagram spiral</option></select></label>
-            <label>Supports <select data-option="supports" data-profile="enable_support" data-kind="bool"><option value="">Profile</option><option value="true">On</option><option value="false">Off</option></select></label>
-            <label>Support type <select data-option="supportType" data-profile="support_type" data-kind="enum"><option value="">Profile</option><option value="normal(auto)">Normal</option><option value="tree(auto)">Tree</option></select></label>
-            <label>Supports from build plate only <select data-option="supportsOnBuildPlateOnly" data-profile="support_on_build_plate_only" data-kind="bool"><option value="">Profile</option><option value="true">Yes</option><option value="false">No</option></select></label>
-            <label>Brim <select data-option="brimType" data-profile="brim_type" data-kind="enum"><option value="">Profile</option><option value="auto_brim">Auto</option><option value="no_brim">No brim</option><option value="outer_only">Outer only</option><option value="inner_only">Inner only</option><option value="outer_and_inner">Outer and inner</option><option value="brim_ears">Brim ears</option></select></label>
-            <label>Brim width (mm) <input type="number" inputmode="decimal" step="0.5" min="0" max="50" data-option="brimWidth" data-profile="brim_width" data-kind="float"></label>
-          </div>
-          <div class="option-flags">
-            <label><input type="checkbox" id="sliceAutoArrange" checked> Auto-arrange on the plate</label>
-            <label><input type="checkbox" id="sliceAutoOrient"> Auto-orient for printing</label>
-          </div>
-          <div class="option-presets">
-            <label for="sliceOptionPresetName">Save these options as
-              <input id="sliceOptionPresetName" maxlength="80" placeholder="Preset name">
-            </label>
-            <button class="secondary" type="button" id="saveSliceOptionPreset">Save preset</button>
-            <button class="secondary" type="button" id="resetSliceOptions">Reset</button>
-          </div>
-          <div class="msg" id="sliceOptionsMessage" role="status"></div>
-        </details>
-        <button class="secondary" type="button" id="chooseSliceProfiles">Choose profiles</button>
-        <button class="secondary" type="button" id="editSliceProfile">Edit profile</button>
-        <button class="primary" type="button" id="chooseSliceFile">Choose model</button>
-        <input type="file" id="sliceFile" accept=".stl,.3mf,.step,.stp" hidden>
-      </div>
-      <form class="slice-form" id="sliceProject" hidden>
-        <label for="slicePlate">Plate
-          <select id="slicePlate"></select>
-        </label>
-        <label id="sliceConfirmModel" hidden>
-          <input type="checkbox" id="sliceModelConfirmed"> <span id="sliceModelWarning"></span>
-        </label>
-        <button class="primary" type="submit">Slice project</button>
-      </form>
-    </div>
-    <div class="msg" id="sliceMessage" role="status"></div>
-    <ul class="slice-jobs" id="sliceJobs" aria-live="polite"></ul>
   </section>
+
+  <section class="running-order" aria-labelledby="orderTitle">
+    <h2 id="orderTitle">Running order</h2>
+    <div class="now-outside" id="nowOutside" hidden></div>
+    <ol class="jobs" id="jobs"><li class="empty">Loading…</li></ol>
+  </section>
+
+  <aside class="add-work" aria-label="Add work">
+    <section class="add-part">
+      <h2>Add to the queue</h2>
+      <input type="file" id="fileInput" class="file-input" accept=".gcode,.gcode.3mf" multiple onchange="uploadFiles(this.files)">
+      <label class="drop" for="fileInput" id="dropZone">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+        <strong id="uploadLabel">Add G-code to queue</strong>
+        <span>Choose .gcode or .gcode.3mf files, or drop them anywhere on this page.</span>
+      </label>
+    </section>
+
+    <section class="slicer add-part" id="builtInSlicer" hidden>
+      <h2>Slice a model</h2>
+      <div id="sliceControls">
+        <p id="sliceBundle"></p>
+        <p id="sliceUpdate" role="status" hidden></p>
+        <p id="sliceMissing" role="status" hidden></p>
+        <div class="slice-form">
+          <div class="slice-choice" id="sliceChoice" hidden>
+            <label for="sliceMachine">Printer <select id="sliceMachine"></select></label>
+            <label for="sliceProcess">Process <select id="sliceProcess"></select></label>
+            <label for="sliceFilament">Filament <select id="sliceFilament"></select></label>
+          </div>
+          <label for="sliceProfile">Custom profile
+            <select id="sliceProfile"><option value="">Kobra 3 Max, 0.4 mm, 0.20 mm Standard, PLA</option></select>
+          </label>
+          <details class="slice-options" id="sliceOptions">
+            <summary>Options <span id="sliceOptionsSummary"></span></summary>
+            <p>Empty fields keep the value of the selected profile.</p>
+            <div class="option-presets">
+              <label for="sliceOptionPreset">Preset
+                <select id="sliceOptionPreset"><option value="">None</option></select>
+              </label>
+              <button class="secondary" type="button" id="deleteSliceOptionPreset" hidden>Delete preset</button>
+            </div>
+            <div class="option-grid">
+              <label>Layer height (mm) <input type="number" inputmode="decimal" step="0.01" min="0.04" max="1.2" data-option="layerHeight" data-profile="layer_height" data-kind="float"></label>
+              <label>Walls <input type="number" inputmode="numeric" step="1" min="0" max="20" data-option="wallLoops" data-profile="wall_loops" data-kind="int"></label>
+              <label>Top layers <input type="number" inputmode="numeric" step="1" min="0" max="100" data-option="topShellLayers" data-profile="top_shell_layers" data-kind="int"></label>
+              <label>Bottom layers <input type="number" inputmode="numeric" step="1" min="0" max="100" data-option="bottomShellLayers" data-profile="bottom_shell_layers" data-kind="int"></label>
+              <label>Infill density (%) <input type="number" inputmode="numeric" step="1" min="0" max="100" data-option="infillDensity" data-profile="sparse_infill_density" data-kind="percent"></label>
+              <label>Infill pattern <select data-option="infillPattern" data-profile="sparse_infill_pattern" data-kind="enum"><option value="">Profile</option><option value="rectilinear">Rectilinear</option><option value="alignedrectilinear">Aligned rectilinear</option><option value="grid">Grid</option><option value="line">Line</option><option value="cubic">Cubic</option><option value="triangles">Triangles</option><option value="tri-hexagon">Tri-hexagon</option><option value="gyroid">Gyroid</option><option value="honeycomb">Honeycomb</option><option value="3dhoneycomb">3D honeycomb</option><option value="adaptivecubic">Adaptive cubic</option><option value="lightning">Lightning</option><option value="concentric">Concentric</option><option value="crosshatch">Cross hatch</option><option value="supportcubic">Support cubic</option><option value="hilbertcurve">Hilbert curve</option><option value="archimedeanchords">Archimedean chords</option><option value="octagramspiral">Octagram spiral</option></select></label>
+              <label>Supports <select data-option="supports" data-profile="enable_support" data-kind="bool"><option value="">Profile</option><option value="true">On</option><option value="false">Off</option></select></label>
+              <label>Support type <select data-option="supportType" data-profile="support_type" data-kind="enum"><option value="">Profile</option><option value="normal(auto)">Normal</option><option value="tree(auto)">Tree</option></select></label>
+              <label>Supports from build plate only <select data-option="supportsOnBuildPlateOnly" data-profile="support_on_build_plate_only" data-kind="bool"><option value="">Profile</option><option value="true">Yes</option><option value="false">No</option></select></label>
+              <label>Brim <select data-option="brimType" data-profile="brim_type" data-kind="enum"><option value="">Profile</option><option value="auto_brim">Auto</option><option value="no_brim">No brim</option><option value="outer_only">Outer only</option><option value="inner_only">Inner only</option><option value="outer_and_inner">Outer and inner</option><option value="brim_ears">Brim ears</option></select></label>
+              <label>Brim width (mm) <input type="number" inputmode="decimal" step="0.5" min="0" max="50" data-option="brimWidth" data-profile="brim_width" data-kind="float"></label>
+            </div>
+            <div class="option-flags">
+              <label><input type="checkbox" id="sliceAutoArrange" checked> Auto-arrange on the plate</label>
+              <label><input type="checkbox" id="sliceAutoOrient"> Auto-orient for printing</label>
+            </div>
+            <div class="option-presets">
+              <label for="sliceOptionPresetName">Save these options as
+                <input id="sliceOptionPresetName" maxlength="80" placeholder="Preset name">
+              </label>
+              <button class="secondary" type="button" id="saveSliceOptionPreset">Save preset</button>
+              <button class="secondary" type="button" id="resetSliceOptions">Reset</button>
+            </div>
+            <div class="msg" id="sliceOptionsMessage" role="status"></div>
+          </details>
+          <button class="primary" type="button" id="chooseSliceFile">Choose model</button>
+          <input type="file" id="sliceFile" accept=".stl,.3mf,.step,.stp" hidden>
+          <div class="slice-profile-actions">
+            <button class="quiet" type="button" id="chooseSliceProfiles">Choose profiles</button>
+            <button class="quiet" type="button" id="editSliceProfile">Edit profile</button>
+          </div>
+        </div>
+        <form class="slice-form" id="sliceProject" hidden>
+          <label for="slicePlate">Plate
+            <select id="slicePlate"></select>
+          </label>
+          <label id="sliceConfirmModel" hidden>
+            <input type="checkbox" id="sliceModelConfirmed"> <span id="sliceModelWarning"></span>
+          </label>
+          <button class="primary" type="submit">Slice project</button>
+        </form>
+      </div>
+      <div class="msg" id="sliceMessage" role="status"></div>
+      <ul class="slice-jobs" id="sliceJobs" aria-live="polite"></ul>
+    </section>
+
+    <details class="slicer add-part">
+      <summary>Send from your slicer</summary>
+      <p>In OrcaSlicer: <b>Connection</b> (Wi-Fi icon next to the printer) → host type <b>Octo/Klipper</b>,
+        then fill in the address and API key below. <b>Upload</b> puts the job on hold here;
+        <b>Upload and Print</b> puts it in line (it still waits for a clear plate).
+        Anycubic Slicer Next has no such connection: export the G-code and add it here.</p>
+      <dl>
+        <dt>Hostname</dt><dd id="slicerHost"></dd>
+        <dt>API key</dt><dd id="slicerKey">…</dd>
+      </dl>
+      <p>OrcaSlicer 2.5+ with Printer Agent <b>Moonraker</b> also syncs the ACE slots. The printer only reports
+        the material, not the brand, so choose which presets the sync picks:</p>
+      <label class="brand-pick">ACE filaments in OrcaSlicer
+        <select id="orcaBrand" onchange="saveOrcaBrand(this.value)">
+          <option value="anycubic">Anycubic presets (Anycubic PETG, …)</option>
+          <option value="generic">Generic presets (Generic PETG, …)</option>
+        </select>
+      </label>
+      <div class="actions">
+        <button class="primary" id="keyBtn" onclick="generateKey()">Generate API key</button>
+        <button class="secondary" id="revokeBtn" onclick="revokeKey()" hidden>Disable slicer access</button>
+      </div>
+    </details>
+
+    <details class="slicer add-part">
+      <summary>Home Assistant and API</summary>
+      <p>Lets Home Assistant (or any script) read the status and control the printer and queue through
+        <code>/api/v1</code>. This token can stop prints, so keep it separate from the slicer key.
+        Send it as <code>Authorization: Bearer &lt;token&gt;</code>. See <a href="https://github.com/gwiersma/kobracharmer/blob/master/docs/api.md">the API guide</a> for a ready-made Home Assistant config.</p>
+      <dl>
+        <dt>Base URL</dt><dd id="apiBase"></dd>
+        <dt>API token</dt><dd id="apiToken">…</dd>
+      </dl>
+      <div class="actions">
+        <button class="primary" id="tokenBtn" onclick="generateToken()">Generate API token</button>
+        <button class="secondary" id="revokeTokenBtn" onclick="revokeToken()" hidden>Disable API access</button>
+      </div>
+    </details>
+  </aside>
+
+  <section class="past" aria-labelledby="historyTitle">
+    <div class="list-head">
+      <h2 id="historyTitle">History</h2>
+      <label class="history-filter">
+        <input id="showCompleted" type="checkbox" autocomplete="off" onchange="if (lastView) render(lastView)">
+        Show completed prints
+      </label>
+    </div>
+    <ul class="jobs" id="history"><li class="empty">No finished jobs yet.</li></ul>
+  </section>
+</main>
+
+<div class="msg toast" id="uploadMsg" role="status"></div>
 
   <dialog class="profile-editor ace-mapping" id="aceMapping" aria-labelledby="aceMappingTitle">
     <h2 id="aceMappingTitle">ACE slots</h2>
@@ -174,7 +238,7 @@
       <canvas id="layerCanvas" role="img" aria-label="G-code layers"></canvas>
       <canvas id="layerCanvas3d" role="img" aria-label="3D view of the print" hidden></canvas>
     </div>
-    <p class="hint layer-hint" id="layerHint" hidden>Drag to rotate · pinch or scroll to zoom · double-click to reset</p>
+    <p class="hint layer-hint" id="layerHint" hidden>Drag to rotate, pinch or scroll to zoom, double-click to reset</p>
     <p id="layerLabel" role="status"></p>
     <div class="layer-controls">
       <button class="secondary" type="button" id="layerDown" aria-label="Previous layer">−</button>
@@ -229,68 +293,6 @@
       </div>
     </form>
   </dialog>
-
-  <div class="card">
-    <div class="list-head">
-      <h2>Up next</h2>
-      <div class="head-actions">
-        <button class="secondary small" id="clearBtn" onclick="clearQueue()" hidden>Clear queue</button>
-        <button class="secondary small" id="pauseBtn" onclick="setPaused(true)">Pause queue</button>
-      </div>
-    </div>
-    <ul class="jobs" id="jobs"><li class="empty">Loading…</li></ul>
-  </div>
-
-  <div class="card">
-    <div class="list-head">
-      <h2>History</h2>
-      <label class="history-filter">
-        <input id="showCompleted" type="checkbox" autocomplete="off" onchange="if (lastView) render(lastView)">
-        Show completed prints
-      </label>
-    </div>
-    <ul class="jobs" id="history"><li class="empty">No finished jobs yet.</li></ul>
-  </div>
-
-  <div class="card slicer">
-    <h2>Send from your slicer</h2>
-    <p>In OrcaSlicer: <b>Connection</b> (Wi-Fi icon next to the printer) → host type <b>Octo/Klipper</b>,
-      then fill in the address and API key below. <b>Upload</b> puts the job on hold here;
-      <b>Upload and Print</b> puts it in line (it still waits for a clear plate).
-      Anycubic Slicer Next has no such connection: export the G-code and add it above.</p>
-    <dl>
-      <dt>Hostname</dt><dd id="slicerHost"></dd>
-      <dt>API key</dt><dd id="slicerKey">…</dd>
-    </dl>
-    <p>OrcaSlicer 2.5+ with Printer Agent <b>Moonraker</b> also syncs the ACE slots. The printer only reports
-      the material, not the brand, so choose which presets the sync picks:</p>
-    <label class="brand-pick">ACE filaments in OrcaSlicer
-      <select id="orcaBrand" onchange="saveOrcaBrand(this.value)">
-        <option value="anycubic">Anycubic presets (Anycubic PETG, …)</option>
-        <option value="generic">Generic presets (Generic PETG, …)</option>
-      </select>
-    </label>
-    <div class="actions">
-      <button class="primary" id="keyBtn" onclick="generateKey()">Generate API key</button>
-      <button class="secondary" id="revokeBtn" onclick="revokeKey()" hidden>Disable slicer access</button>
-    </div>
-  </div>
-
-  <div class="card slicer">
-    <h2>Home Assistant / API</h2>
-    <p>Lets Home Assistant (or any script) read the status and control the printer and queue through
-      <code>/api/v1</code>. This token can stop prints, so keep it separate from the slicer key.
-      Send it as <code>Authorization: Bearer &lt;token&gt;</code>. See the README for a ready-made Home Assistant config.</p>
-    <dl>
-      <dt>Base URL</dt><dd id="apiBase"></dd>
-      <dt>API token</dt><dd id="apiToken">…</dd>
-    </dl>
-    <div class="actions">
-      <button class="primary" id="tokenBtn" onclick="generateToken()">Generate API token</button>
-      <button class="secondary" id="revokeTokenBtn" onclick="revokeToken()" hidden>Disable API access</button>
-    </div>
-  </div>
-</main>
 
 <script src="/queue.js"></script>
 <script src="/plate-check.js"></script>

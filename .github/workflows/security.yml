@@ -39,7 +39,7 @@ jobs:
           dotnet-version: "10.0.x"
       # Restore writes obj/project.assets.json, which is what Trivy reads for NuGet packages
       # (transitive ones included). NuGet's own audit fails the restore on HIGH/CRITICAL too.
-      - run: dotnet restore tests/KobraLanMonitor.Tests
+      - run: dotnet restore tests/Kobracharmer.Tests
       - name: Scan the repository
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:

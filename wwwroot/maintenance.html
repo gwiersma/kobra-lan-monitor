@@ -3,147 +3,100 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Maintenance - Kobra LAN Monitor</title>
+<title>Upkeep - Kobracharmer</title>
 <link rel="icon" type="image/png" href="favicon.png">
-<script>
-  // Same theme key and before-first-paint trick as the other tabs.
-  (function () {
-    try {
-      var stored = localStorage.getItem('theme');
-      if (stored === 'light' || stored === 'dark') document.documentElement.setAttribute('data-theme', stored);
-    } catch (e) {}
-  })();
-</script>
-<link rel="stylesheet" href="/queue.css">
-<style>
-  .card h2 { font-size: 1rem; margin: 0 0 10px; }
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
-  .tile { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--bg); }
-  .tile .label { color: var(--muted); font-size: 0.8rem; }
-  .tile .value { font-size: 1.3rem; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
-  .tile .hint { color: var(--muted); font-size: 0.75rem; margin-top: 2px; }
-  .note { color: var(--muted); font-size: 0.85rem; margin: 10px 0 0; }
-  .note:empty { display: none; }
-  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
-  .row button { flex: 0 1 auto; }
-  .status { font-size: 0.85rem; color: var(--muted); }
-  .spools { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
-  .spool { display: flex; align-items: center; gap: 10px; border: 1px solid var(--border); border-radius: 10px; padding: 10px; background: var(--bg); }
-  .spool .dot { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border); flex: none; }
-  .spool .meter { height: 6px; border-radius: 3px; background: var(--border); margin-top: 4px; overflow: hidden; }
-  .spool .meter span { display: block; height: 100%; background: var(--accent); }
-  .spool .meta { flex: 1; min-width: 0; font-size: 0.85rem; }
-  .form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
-  .form label { display: grid; gap: 4px; font-size: 0.85rem; color: var(--muted); }
-  .form input, .form textarea {
-    color: var(--text); background: var(--bg); border: 1px solid var(--border);
-    border-radius: 6px; padding: 8px; width: 100%; font-size: 1rem;
-  }
-  .form textarea { min-height: 110px; font-family: ui-monospace, Consolas, monospace; }
-  .form .wide { grid-column: 1 / -1; }
-  details summary { cursor: pointer; font-weight: 600; }
-  details[open] summary { margin-bottom: 10px; }
-</style>
+<script src="/shell.js"></script>
+<link rel="stylesheet" href="/shell.css">
+<link rel="stylesheet" href="/settings.css">
 </head>
 <body>
-<nav class="tab-bar">
-  <button class="theme-toggle" id="themeToggle" onclick="cycleTheme()" title="Theme"></button>
-  <div class="tab-links">
-    <a href="/">Home</a>
-    <a href="/queue.html">Queue</a>
-    <a href="/maintenance.html" class="active">Maintenance</a>
-    <a href="/options.html">Options</a>
-    <a href="/advanced.html">Advanced</a>
-  </div>
-  <div style="width:40px"></div>
-</nav>
+<nav class="rail"></nav>
+<main class="upkeep">
+  <header>
+    <h1>Upkeep</h1>
+    <p id="printerLine">Loading…</p>
+  </header>
 
-<main>
-  <h1>Maintenance</h1>
-  <p class="sub" id="printerLine">Loading…</p>
+  <section class="panel care" aria-labelledby="spoolsTitle">
+    <h2 id="spoolsTitle">Filament left in the ACE</h2>
+    <div class="spools" id="spools"><span class="hint">Loading…</span></div>
+    <p class="hint">The percentage is what the printer reports for spools with a tag. A spool counts as 1 kg. On the Print page, click a spool to give another weight, or to fill in what is left on a spool without an amount.</p>
+  </section>
 
-  <div class="card">
-    <h2>Print statistics</h2>
-    <div class="tiles">
-      <div class="tile"><div class="label">Prints</div><div class="value" id="prints">–</div><div class="hint" id="printsHint"></div></div>
-      <div class="tile"><div class="label">Print time</div><div class="value" id="printTime">–</div></div>
-      <div class="tile"><div class="label">Filament used</div><div class="value" id="filament">–</div><div class="hint" id="filamentHint"></div></div>
-      <div class="tile"><div class="label">Filament cost</div><div class="value" id="cost">–</div><div class="hint" id="costHint"></div></div>
+  <section class="panel nozzle-panel" aria-labelledby="nozzleTitle">
+    <h2 id="nozzleTitle">Nozzle</h2>
+    <div class="nozzle-now">
+      <div>
+        <div class="value" id="nozzle">–</div>
+        <p>filament through this nozzle</p>
+      </div>
+      <button type="button" class="secondary" id="nozzleBtn" onclick="nozzleReplaced()">Nozzle replaced</button>
     </div>
-    <p class="note" id="statsNote"></p>
-  </div>
-
-  <div class="card">
-    <h2>Nozzle</h2>
-    <div class="tiles">
-      <div class="tile"><div class="label">Filament through this nozzle</div><div class="value" id="nozzle">–</div></div>
-      <div class="tile"><div class="label">Abrasive (CF/GF)</div><div class="value" id="abrasive">–</div><div class="hint" id="abrasiveHint"></div></div>
-      <div class="tile"><div class="label">Replaced</div><div class="value" id="replaced">–</div></div>
+    <div class="nozzle-split">
+      <div class="meter" id="abrasiveMeter" hidden><span></span></div>
+      <p>Abrasive (CF/GF): <b id="abrasive">–</b><span id="abrasiveHint"></span></p>
     </div>
-    <div class="row">
-      <button class="secondary" id="nozzleBtn" onclick="nozzleReplaced()">Nozzle replaced</button>
-      <span class="status" id="nozzleStatus"></span>
-    </div>
-  </div>
+    <p class="hint">Last replaced: <span id="replaced">–</span></p>
+    <p class="msg" id="nozzleStatus" role="status"></p>
+  </section>
 
-  <div class="card">
-    <h2>ACE spools</h2>
-    <div class="spools" id="spools"><span class="status">Loading…</span></div>
-    <p class="note">The percentage is what the printer reports for spools with an Anycubic RFID tag. Other spools show no amount.</p>
-  </div>
-
-  <div class="card">
-    <h2>Filament prices</h2>
-    <div class="form">
-      <label>Currency <input id="currency" maxlength="3" placeholder="EUR"></label>
-      <label>Price per kg (other types) <input id="defaultPrice" type="number" min="0" step="0.01" placeholder="none"></label>
-      <label class="wide">Per material, one per line: type and price per kg
-        <textarea id="typePrices" placeholder="PLA 20&#10;PETG 22.50&#10;PLA-CF 45"></textarea></label>
+  <section class="panel stats" aria-labelledby="statsTitle">
+    <h2 id="statsTitle">Print statistics</h2>
+    <div class="stats-body">
+      <div>
+        <p class="prints-value"><b class="value" id="prints">–</b> <span>prints</span></p>
+        <div class="outcome" id="outcome" aria-hidden="true" hidden><span class="ok"></span><span class="failed" id="outcomeFailed"></span></div>
+        <p class="outcome-key"><span id="printsOk"></span><span id="printsHint"></span></p>
+      </div>
+      <dl class="totals">
+        <div class="hours"><dt>Print time</dt><dd id="printTime">–</dd></div>
+        <div class="weight"><dt>Filament used</dt><dd id="filament">–</dd><dd class="hint" id="filamentHint"></dd></div>
+        <div><dt>Filament cost</dt><dd id="cost">–</dd><dd class="hint" id="costHint" hidden><button type="button" onclick="openPrices()">Set filament prices</button></dd></div>
+      </dl>
     </div>
-    <div class="row">
-      <button class="primary" onclick="savePrices()">Save prices</button>
-      <span class="status" id="priceStatus"></span>
-    </div>
-    <p class="note">New prices apply to prints that end from now on. Earlier costs stay as they were.</p>
-  </div>
+    <p class="hint" id="statsNote"></p>
+  </section>
 
-  <div class="card">
+  <div class="folded">
+    <details id="filament-prices">
+      <summary>Filament prices</summary>
+      <div class="fold-body">
+        <div class="form">
+          <label>Currency <input id="currency" maxlength="3" placeholder="EUR"></label>
+          <label>Price per kg (other types) <input id="defaultPrice" type="number" min="0" step="0.01" placeholder="none"></label>
+          <label class="wide">Per material, one per line: type and price per kg
+            <textarea id="typePrices" placeholder="PLA 20&#10;PETG 22.50&#10;PLA-CF 45"></textarea></label>
+        </div>
+        <p class="hint">New prices apply to prints that end from now on. Earlier costs stay as they were.</p>
+        <div class="actions">
+          <button type="button" class="primary" onclick="savePrices()">Save prices</button>
+          <span class="msg" id="priceStatus" role="status"></span>
+        </div>
+      </div>
+    </details>
     <details>
       <summary>Starting values</summary>
-      <p class="sub">Carry over totals from before, for example the last Anycubic cloud values. Empty fields stay as they are.</p>
-      <div class="form">
-        <label>Prints <input id="setPrints" type="number" min="0" step="1"></label>
-        <label>Failed prints <input id="setFailed" type="number" min="0" step="1"></label>
-        <label>Print time (h) <input id="setHours" type="number" min="0" step="0.1"></label>
-        <label>Filament used (g) <input id="setGrams" type="number" min="0" step="1"></label>
-        <label>Filament cost <input id="setCost" type="number" min="0" step="0.01"></label>
-        <label>Through nozzle (g) <input id="setNozzle" type="number" min="0" step="1"></label>
-        <label>Abrasive through nozzle (g) <input id="setAbrasive" type="number" min="0" step="1"></label>
-      </div>
-      <div class="row">
-        <button class="primary" onclick="saveTotals()">Save starting values</button>
-        <span class="status" id="totalsStatus"></span>
+      <div class="fold-body">
+        <p class="hint">Carry over totals from before, for example the last Anycubic cloud values. Empty fields stay as they are.</p>
+        <div class="form">
+          <label>Prints <input id="setPrints" type="number" min="0" step="1"></label>
+          <label>Failed prints <input id="setFailed" type="number" min="0" step="1"></label>
+          <label>Print time (h) <input id="setHours" type="number" min="0" step="0.1"></label>
+          <label>Filament used (g) <input id="setGrams" type="number" min="0" step="1"></label>
+          <label>Filament cost <input id="setCost" type="number" min="0" step="0.01"></label>
+          <label>Through nozzle (g) <input id="setNozzle" type="number" min="0" step="1"></label>
+          <label>Abrasive through nozzle (g) <input id="setAbrasive" type="number" min="0" step="1"></label>
+        </div>
+        <div class="actions">
+          <button type="button" class="primary" onclick="saveTotals()">Save starting values</button>
+          <span class="msg" id="totalsStatus" role="status"></span>
+        </div>
       </div>
     </details>
   </div>
 </main>
 
 <script>
-const THEME_ICONS = { auto: '\u{1F5A5}️', light: '☀️', dark: '\u{1F319}' };
-function currentTheme() {
-  try { const s = localStorage.getItem('theme'); return (s === 'light' || s === 'dark') ? s : 'auto'; }
-  catch (e) { return 'auto'; }
-}
-function renderThemeToggle() { document.getElementById('themeToggle').textContent = THEME_ICONS[currentTheme()]; }
-function cycleTheme() {
-  const next = { auto: 'light', light: 'dark', dark: 'auto' }[currentTheme()];
-  try { next === 'auto' ? localStorage.removeItem('theme') : localStorage.setItem('theme', next); } catch (e) {}
-  if (next === 'auto') document.documentElement.removeAttribute('data-theme');
-  else document.documentElement.setAttribute('data-theme', next);
-  renderThemeToggle();
-}
-renderThemeToggle();
-
 const $ = id => document.getElementById(id);
 const number = (value, digits = 0) => Number(value).toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits });
 function weight(grams) { return grams >= 1000 ? `${number(grams / 1000, 2)} kg` : `${number(grams)} g`; }
@@ -156,6 +109,7 @@ function hours(seconds) {
   return h > 0 ? `${number(h)} h ${m} min` : `${m} min`;
 }
 
+const LOW_PERCENT = 20;
 let prices = null;
 
 async function loadStats() {
@@ -164,16 +118,22 @@ async function loadStats() {
   const s = await res.json();
   $('prints').textContent = number(s.prints);
   $('printsHint').textContent = s.printsFailed ? `${number(s.printsFailed)} failed or cancelled` : '';
+  $('printsOk').textContent = s.prints ? `${number(s.prints - s.printsFailed)} finished` : '';
+  $('outcome').hidden = !s.prints;
+  $('outcomeFailed').hidden = !s.printsFailed;
+  $('outcomeFailed').style.width = `${s.prints ? 100 * s.printsFailed / s.prints : 0}%`;
   $('printTime').textContent = hours(s.printSeconds);
   $('filament').textContent = weight(s.filamentGrams);
   $('filamentHint').textContent = s.printsWithoutFilamentData
     ? `${number(s.printsWithoutFilamentData)} print(s) without filament data` : '';
   $('cost').textContent = money(s.filamentCost, s.currency);
-  $('costHint').textContent = prices && prices.defaultPerKg == null && Object.keys(prices.perKg || {}).length === 0
-    ? 'Set prices below' : '';
+  $('costHint').hidden = !(prices && prices.defaultPerKg == null && Object.keys(prices.perKg || {}).length === 0);
   $('nozzle').textContent = weight(s.nozzleGrams);
   $('abrasive').textContent = weight(s.nozzleAbrasiveGrams);
-  $('abrasiveHint').textContent = s.nozzleGrams > 0 ? `${number(100 * s.nozzleAbrasiveGrams / s.nozzleGrams)}% of it` : '';
+  const abrasivePercent = s.nozzleGrams > 0 ? 100 * s.nozzleAbrasiveGrams / s.nozzleGrams : 0;
+  $('abrasiveHint').textContent = s.nozzleGrams > 0 ? `, ${number(abrasivePercent)}% of it` : '';
+  $('abrasiveMeter').hidden = !(s.nozzleGrams > 0);
+  $('abrasiveMeter').firstElementChild.style.width = `${abrasivePercent}%`;
   $('replaced').textContent = s.nozzleReplacedAt ? new Date(s.nozzleReplacedAt).toLocaleDateString() : 'Not recorded';
   $('statsNote').textContent = (s.printInProgress ? 'A print is running; it counts when it ends. ' : '')
     + 'Counts every print the monitor sees end, also ones started from the printer screen. Filament amounts come from queue jobs; a failed or cancelled print counts its share up to where it stopped.';
@@ -182,27 +142,38 @@ async function loadStats() {
 async function loadPrinter() {
   const list = await fetch('/api/printers', { cache: 'no-store' }).then(r => r.ok ? r.json() : []).catch(() => []);
   const active = list.find(p => p.active);
-  $('printerLine').textContent = active ? `${active.name} · statistics, nozzle and spools` : 'No printer set up yet.';
+  $('printerLine').textContent = active ? active.name : 'No printer set up yet.';
 }
 
 async function loadSpools() {
   const status = await fetch('/api/status', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
   const boxes = status?.aceBoxes ?? [];
   const container = $('spools');
-  if (boxes.length === 0) { container.innerHTML = '<span class="status">No ACE connected.</span>'; return; }
-  container.replaceChildren(...boxes.flatMap(box => (box.slots ?? []).map(slot => {
+  if (boxes.length === 0) { container.innerHTML = '<span class="hint">No ACE connected.</span>'; return; }
+  const slots = boxes.flatMap(box => (box.slots ?? []).map(slot => ({ box, slot })));
+  // Spools that are almost empty go first and stand out.
+  const percentLeft = slot => slot.remainingPercent ?? (slot.type && slot.leftGrams != null ? Math.round(slot.leftGrams / slot.spoolGrams * 100) : null);
+  const low = ({ slot }) => percentLeft(slot) != null && percentLeft(slot) <= LOW_PERCENT;
+  const byAmount = (a, b) => percentLeft(a.slot) - percentLeft(b.slot);
+  container.replaceChildren(...[...slots.filter(low).sort(byAmount), ...slots.filter(s => !low(s))].map(entry => {
+    const { box, slot } = entry;
     const element = document.createElement('div');
-    element.className = 'spool';
-    element.innerHTML = '<div class="dot"></div><div class="meta"><div class="name"></div><div class="amount status"></div><div class="meter" hidden><span></span></div></div>';
-    element.querySelector('.dot').style.background = slot.colorHex;
-    element.querySelector('.name').textContent = `${boxes.length > 1 ? `ACE ${box.id + 1} · ` : ''}Slot ${slot.index + 1} · ${slot.type || 'empty'}`;
-    if (slot.remainingPercent != null) {
-      element.querySelector('.amount').textContent = `${slot.remainingPercent}% left`;
+    element.className = low(entry) ? 'spool low' : 'spool';
+    element.innerHTML = '<div class="dot"></div><div><div class="name"></div><div class="where"></div></div><div class="meter" hidden><span></span></div><div class="left"></div>';
+    if (slot.type) element.querySelector('.dot').style.background = slot.colorHex;
+    element.querySelector('.name').textContent = slot.type || 'Empty';
+    element.querySelector('.where').textContent = (boxes.length > 1 ? `ACE ${box.id + 1}, slot ${slot.index + 1}` : `Slot ${slot.index + 1}`)
+      + (low(entry) ? ', almost empty' : '');
+    if (percentLeft(slot) != null) {
+      element.querySelector('.left').textContent = `${percentLeft(slot)}%, about ${slot.remainingGrams} g`;
       element.querySelector('.meter').hidden = false;
-      element.querySelector('.meter span').style.width = `${slot.remainingPercent}%`;
-    } else element.querySelector('.amount').textContent = slot.type ? 'Amount unknown' : '';
+      element.querySelector('.meter span').style.width = `${percentLeft(slot)}%`;
+    } else {
+      element.classList.add('unknown');
+      element.querySelector('.left').textContent = slot.type ? 'Amount unknown' : '';
+    }
     return element;
-  })));
+  }));
 }
 
 async function loadPrices() {
@@ -259,6 +230,11 @@ async function saveTotals() {
     for (const id of ['setPrints', 'setFailed', 'setHours', 'setGrams', 'setCost', 'setNozzle', 'setAbrasive']) $(id).value = '';
     loadStats();
   }
+}
+
+function openPrices() {
+  $('filament-prices').open = true;
+  $('defaultPrice').focus();
 }
 
 loadPrinter();

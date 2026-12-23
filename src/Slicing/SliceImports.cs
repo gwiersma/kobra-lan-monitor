@@ -1,7 +1,7 @@
 using System.IO.Compression;
 using System.Text.Json;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>What the slicer sidecar reports for an exported OrcaSlicer preset (POST /imports/check).</summary>
 internal record ImportCheck(string Kind, string Name, string Base, string[] Compatible, string[] Ignored,

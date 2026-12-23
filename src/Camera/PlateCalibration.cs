@@ -1,4 +1,4 @@
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 public enum AxisMoveOutcome { Done, Declined, NoReply }
 

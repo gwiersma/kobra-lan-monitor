@@ -1,4 +1,4 @@
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>The OctoPrint-compatible upload that slicers use.</summary>
 internal static class OctoPrintEndpoints
@@ -17,7 +17,7 @@ internal static class OctoPrintEndpoints
         {
             api = "0.1",
             server = "1.10.0",
-            text = "OctoPrint 1.10.0 (Kobra LAN Monitor)",
+            text = "OctoPrint 1.10.0 (Kobracharmer)",
         }));
 
         app.MapPost("/api/files/local", async (HttpRequest req, PrintQueueService queue, ILoggerFactory lf, CancellationToken ct) =>

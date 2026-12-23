@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>
 /// The machine-access key used by slicers (OctoPrint-style X-Api-Key). Only a SHA-256 hash is

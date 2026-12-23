@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>What the slicer wrote about a print, shown in the queue. Every field is optional.</summary>
 public record GcodeMetadata

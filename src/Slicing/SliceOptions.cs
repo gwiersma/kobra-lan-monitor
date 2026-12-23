@@ -1,4 +1,4 @@
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>
 /// Slice options on top of the chosen profile (#24). Null means "keep the profile's value". The slicer

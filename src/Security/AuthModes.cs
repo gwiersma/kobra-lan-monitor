@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>How people log in to the web UI. Machine access (slicer key, API token) is separate
 /// and works the same in every mode, see <see cref="ApiAuth"/>.</summary>

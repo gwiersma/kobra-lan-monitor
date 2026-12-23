@@ -1,4 +1,4 @@
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>The detection zone at every calibrated height: drawn once at ZoneZ, then followed with
 /// the plate through the calibration pictures. Heights maps tenths of a mm to the zone there,

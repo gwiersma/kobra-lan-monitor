@@ -3,109 +3,108 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Options - Kobra LAN Monitor</title>
+<title>Settings - Kobracharmer</title>
 <link rel="icon" type="image/png" href="favicon.png">
-<script>
-  // Same theme key and before-first-paint trick as the other tabs.
-  (function () {
-    try {
-      var stored = localStorage.getItem('theme');
-      if (stored === 'light' || stored === 'dark') document.documentElement.setAttribute('data-theme', stored);
-    } catch (e) {}
-  })();
-</script>
-<link rel="stylesheet" href="/queue.css">
-<style>
-  .card h2 { font-size: 1rem; margin: 0 0 10px; }
-  .card h3 { font-size: 0.95rem; margin: 0 0 8px; }
-  .hint { color: var(--muted); font-size: 0.85rem; margin: 0 0 10px; }
-  .hint.warn { color: var(--warn); }
-  .hint:empty { display: none; }
-  .steps { padding-left: 1.2em; margin: 0 0 10px; }
-  .steps li { margin: 4px 0; }
-  .opt label { display: block; margin: 8px 0; }
-  .opt label.check { display: flex; gap: 8px; align-items: center; }
-  .opt input[type=range] { width: 100%; }
-  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
-  .msg { font-size: 0.85rem; color: var(--muted); margin-top: 8px; }
-  .msg:empty { display: none; }
-  .plate-zone-image { max-width: 640px; }
-  .plate-settings ul.hint { padding-left: 1.2em; }
-</style>
+<script src="/shell.js"></script>
+<link rel="stylesheet" href="/shell.css">
+<link rel="stylesheet" href="/settings.css">
 </head>
 <body>
-<nav class="tab-bar">
-  <button class="theme-toggle" id="themeToggle" onclick="cycleTheme()" title="Theme"></button>
-  <div class="tab-links">
-    <a href="/">Home</a>
-    <a href="/queue.html">Queue</a>
-    <a href="/maintenance.html">Maintenance</a>
-    <a href="/options.html" class="active">Options</a>
-    <a href="/advanced.html">Advanced</a>
-  </div>
-  <div style="width:40px"></div>
-</nav>
-
-<main>
-  <h1>Options</h1>
-  <p class="sub" id="printerLine">Camera check of the build plate</p>
-
-  <div class="card opt" id="camera">
-    <h2>Camera check of the build plate</h2>
-    <p class="hint">After every print the app reads the height of the plate (Z), takes a camera picture and compares it
-      with the calibration picture of the empty plate nearest that height. Only the detection area counts. It only
-      advises: you still press <b>Plate is clear</b>, unless you turn on continuing automatically.</p>
-    <ol class="steps hint">
-      <li><b>Calibrate</b> once: a picture of the empty plate at every millimetre of its height.</li>
-      <li><b>Draw the detection area</b> around the plate on one picture. It moves along with the plate to every height.</li>
-      <li>Turn the check on.</li>
-    </ol>
-    <form id="plateSettingsForm" onsubmit="return false">
-      <label class="check"><input type="checkbox" name="enabled"> Check the plate with the camera</label>
-      <label class="check"><input type="checkbox" name="autoConfirm"> Continue automatically when the camera sees an empty plate</label>
-      <p class="hint warn">Only turn that on once the check has been right for a while: a thin or transparent part can look empty.</p>
-      <label>Sensitivity <span id="plateSensitivityValue"></span>
-        <input type="range" name="sensitivity" min="1" max="10" step="1"></label>
-      <div class="row">
-        <button type="button" class="primary small" id="plateSave">Save</button>
+<nav class="rail"></nav>
+<main class="settings">
+  <h1>Settings</h1>
+  <nav class="sections" aria-label="Settings sections">
+    <div><p class="sections-name">Printing</p><ul>
+      <li><a href="/options.html#camera" aria-current="true">Plate camera</a></li>
+    </ul></div>
+    <div><p class="sections-name">App</p><ul>
+      <li><a href="/advanced.html#appearance">Appearance</a></li>
+      <li><a href="/advanced.html#login-settings">Login and security</a></li>
+      <li><a href="/advanced.html#home-assistant">Home Assistant</a></li>
+    </ul></div>
+    <div><p class="sections-name">Printer</p><ul>
+      <li><a href="/advanced.html#diagnostics">Diagnostics</a></li>
+    </ul></div>
+  </nav>
+  <div class="content">
+    <section class="section" id="camera" aria-labelledby="cameraTitle">
+      <div class="section-head">
+        <h2 id="cameraTitle">Plate camera</h2>
+        <p>After every print the app reads the height of the plate (Z), takes a camera picture and compares it with the
+          calibration picture of the empty plate nearest that height. Only the detection area counts. It only advises:
+          you still press <b>Plate is clear</b>, unless you turn on continuing automatically.</p>
+        <p>First time? <a href="#calibration">Calibrate</a>, then <a href="#detection-area">draw the detection area</a>,
+          then turn the check on.</p>
       </div>
-      <div class="msg" id="plateSettingsMsg" role="status"></div>
-    </form>
+      <form class="panel" id="plateSettingsForm" onsubmit="return false">
+        <div class="setting compact">
+          <label class="setting-name" for="plateEnabled">Check the plate with the camera</label>
+          <input class="switch" type="checkbox" name="enabled" id="plateEnabled">
+        </div>
+        <div class="setting compact">
+          <div class="setting-text">
+            <label class="setting-name" for="plateAutoConfirm">Continue automatically when the camera sees an empty plate</label>
+            <p class="hint warn" id="plateAutoHint">Only turn that on once the check has been right for a while: a thin or transparent part can look empty.</p>
+          </div>
+          <input class="switch" type="checkbox" name="autoConfirm" id="plateAutoConfirm" aria-describedby="plateAutoHint">
+        </div>
+        <div class="setting">
+          <label class="setting-name" for="plateSensitivity">Sensitivity</label>
+          <div class="sensitivity">
+            <input type="range" name="sensitivity" id="plateSensitivity" min="1" max="10" step="1">
+            <output id="plateSensitivityValue" for="plateSensitivity"></output>
+          </div>
+        </div>
+        <div class="panel-foot">
+          <button type="button" class="primary" id="plateSave">Save</button>
+          <div class="msg" id="plateSettingsMsg" role="status"></div>
+        </div>
+      </form>
+
+      <div class="group" id="calibration">
+        <h3>1. Calibration</h3>
+        <p class="hint">Needed once: a picture of the empty plate at every millimetre of its height.</p>
+        <div class="panel">
+          <div class="setting compact">
+            <p class="hint" id="plateCalibrationText" aria-live="polite">Loading…</p>
+            <div class="setting-side">
+              <button type="button" class="secondary" id="plateCalibrate">Calibrate camera…</button>
+              <button type="button" class="secondary danger" id="plateCalibrateStop" hidden>Stop calibration</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="group" id="detection-area">
+        <h3>2. Detection area</h3>
+        <p class="hint">The camera also sees the print head and the sides of the printer. Mark the plate: only changes
+          inside the area count. Pick a picture with the slider, choose <b>Draw area</b> and tap around the plate. You draw
+          it once: when you save, the app follows the plate through the pictures to every other height, so the area moves
+          along with it. Slide through the heights to check.</p>
+        <div class="panel">
+          <div class="extra">
+            <div class="plate-zone-image" id="plateZoneImage" hidden>
+              <img id="plateReferenceImage" alt="The empty build plate">
+              <canvas id="plateZoneCanvas" width="640" height="480" aria-label="Detection area on the picture of the empty plate"></canvas>
+            </div>
+            <p class="hint" id="plateReferenceText"></p>
+            <label class="plate-height" id="plateZoneHeightLabel" hidden><span id="plateZoneHeightText"></span>
+              <input type="range" id="plateZoneHeight" min="0" max="0" step="1" value="0"></label>
+            <p class="hint" id="plateZoneHint" aria-live="polite"></p>
+            <div class="actions">
+              <button type="button" class="primary" id="plateSaveZone">Save area</button>
+              <button type="button" class="secondary" id="plateDrawZone" disabled>Draw area</button>
+              <button type="button" class="secondary" id="plateUndoPoint" hidden>Undo point</button>
+              <button type="button" class="secondary" id="plateWholePicture" hidden>Whole picture</button>
+            </div>
+            <div class="msg" id="plateZoneMsg" role="status"></div>
+          </div>
+        </div>
+      </div>
+    </section>
   </div>
 
-  <div class="card opt">
-    <h2>1. Calibration</h2>
-    <p class="hint" id="plateCalibrationText" aria-live="polite">Loading…</p>
-    <div class="row">
-      <button type="button" class="primary small" id="plateCalibrate">Calibrate camera…</button>
-      <button type="button" class="secondary small" id="plateCalibrateStop" hidden>Stop calibration</button>
-    </div>
-  </div>
-
-  <div class="card opt">
-    <h2>2. Detection area</h2>
-    <p class="hint">The camera also sees the print head and the sides of the printer. Mark the plate: only changes
-      inside the area count. Pick a picture with the slider, choose <b>Draw area</b> and tap around the plate. You draw
-      it once: when you save, the app follows the plate through the pictures to every other height, so the area moves
-      along with it. Slide through the heights to check.</p>
-    <div class="plate-zone-image" id="plateZoneImage" hidden>
-      <img id="plateReferenceImage" alt="The empty build plate">
-      <canvas id="plateZoneCanvas" width="640" height="480" aria-label="Detection area on the picture of the empty plate"></canvas>
-    </div>
-    <p class="hint" id="plateReferenceText"></p>
-    <label id="plateZoneHeightLabel" hidden><span id="plateZoneHeightText"></span>
-      <input type="range" id="plateZoneHeight" min="0" max="0" step="1" value="0"></label>
-    <div class="row">
-      <button type="button" class="secondary small" id="plateDrawZone" disabled>Draw area</button>
-      <button type="button" class="secondary small" id="plateUndoPoint" hidden>Undo point</button>
-      <button type="button" class="secondary small" id="plateWholePicture" hidden>Whole picture</button>
-      <button type="button" class="primary small" id="plateSaveZone">Save area</button>
-    </div>
-    <p class="hint" id="plateZoneHint" aria-live="polite"></p>
-    <div class="msg" id="plateZoneMsg" role="status"></div>
-  </div>
-
-  <dialog class="plate-settings" id="plateCalibrateDialog">
+  <dialog id="plateCalibrateDialog">
     <form method="dialog">
       <h2>Calibrate the camera</h2>
       <p class="hint warn"><b>The printer moves the build plate over its whole height:</b> up to 2 mm below the nozzle,
@@ -121,30 +120,14 @@
       <label class="check"><input type="checkbox" id="plateCalibrateConfirm"> I checked: the plate and everything on,
         above and under it is clear</label>
       <div class="dialog-actions">
-        <button value="cancel" class="secondary small">Cancel</button>
-        <button type="button" class="primary small" id="plateCalibrateStart" disabled>Start calibration</button>
+        <button value="cancel" class="secondary">Cancel</button>
+        <button type="button" class="primary" id="plateCalibrateStart" disabled>Start calibration</button>
       </div>
       <div class="msg" id="plateCalibrateMsg"></div>
     </form>
   </dialog>
 </main>
 
-<script>
-const THEME_ICONS = { auto: '\u{1F5A5}️', light: '☀️', dark: '\u{1F319}' };
-function currentTheme() {
-  try { const s = localStorage.getItem('theme'); return (s === 'light' || s === 'dark') ? s : 'auto'; }
-  catch (e) { return 'auto'; }
-}
-function renderThemeToggle() { document.getElementById('themeToggle').textContent = THEME_ICONS[currentTheme()]; }
-function cycleTheme() {
-  const next = { auto: 'light', light: 'dark', dark: 'auto' }[currentTheme()];
-  try { next === 'auto' ? localStorage.removeItem('theme') : localStorage.setItem('theme', next); } catch (e) {}
-  if (next === 'auto') document.documentElement.removeAttribute('data-theme');
-  else document.documentElement.setAttribute('data-theme', next);
-  renderThemeToggle();
-}
-renderThemeToggle();
-</script>
 <script src="/plate-options.js"></script>
 <script src="/auth.js"></script>
 </body>

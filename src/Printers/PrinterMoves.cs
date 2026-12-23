@@ -1,4 +1,4 @@
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>Manual movement, for the dashboard and Home Assistant alike: one move at a time, only
 /// on the active, idle printer, and never during the camera calibration.</summary>

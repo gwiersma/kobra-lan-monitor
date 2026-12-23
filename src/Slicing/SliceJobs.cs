@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading.Channels;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 internal record SliceJob(Guid Id, string PrinterId, string FileName, string Status, string? Error = null, string? Warning = null,
     string[]? QueueJobIds = null);

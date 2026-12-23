@@ -6,8 +6,8 @@ window.aceMapping = (() => {
   let jobId = null;
   let data = null;
 
-  const slotLabel = slot => `ACE ${slot.box + 1} · slot ${slot.slot + 1} · ${slot.type || 'empty'}`
-    + (slot.remaining != null && slot.type ? ` · ${slot.remaining}%` : '');
+  const slotLabel = slot => `ACE ${slot.box + 1}, slot ${slot.slot + 1}, ${slot.type || 'empty'}`
+    + (slot.remaining != null && slot.type ? `, ${slot.remaining}%, about ${slot.remainingGrams} g` : '');
 
   async function request(url, options) {
     const response = await fetch(url, { cache: 'no-store', ...options });
@@ -35,7 +35,7 @@ window.aceMapping = (() => {
       const swatch = document.createElement('span');
       swatch.className = 'swatch';
       swatch.style.background = filament.colour || 'transparent';
-      head.append(swatch, `Filament ${filament.filament + 1} · ${filament.type || 'unknown'}${filament.grams ? ` · ${filament.grams.toFixed(1)} g` : ''}`);
+      head.append(swatch, `Filament ${filament.filament + 1}, ${filament.type || 'unknown'}${filament.grams ? `, ${filament.grams.toFixed(1)} g` : ''}`);
 
       const select = document.createElement('select');
       select.dataset.filament = filament.filament;
@@ -50,7 +50,7 @@ window.aceMapping = (() => {
         const value = `${filament.assignment.box}:${filament.assignment.slot}`;
         // A saved slot the printer doesn't report right now stays visible, so saving again keeps it.
         if (![...select.options].some(option => option.value === value))
-          select.append(new Option(`ACE ${filament.assignment.box + 1} · slot ${filament.assignment.slot + 1} (not reported)`, value));
+          select.append(new Option(`ACE ${filament.assignment.box + 1}, slot ${filament.assignment.slot + 1} (not reported)`, value));
         select.value = value;
       }
       row.append(head, select);

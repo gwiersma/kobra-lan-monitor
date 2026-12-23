@@ -1,4 +1,4 @@
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>
 /// Stable, token-authenticated API for home automation (Home Assistant's `rest`, `rest_command`
@@ -41,7 +41,7 @@ public static class ApiV1
         string? DryingPreset,
         IReadOnlyList<AceSlotStatus> Slots);
 
-    public record AceSlotStatus(int Slot, string Type, string Color, int? RemainingPercent, bool Ready);
+    public record AceSlotStatus(int Slot, string Type, string Color, int? RemainingPercent, bool Ready, int? RemainingGrams = null);
 
     public record QueueStatus(
         int Waiting,
@@ -50,7 +50,9 @@ public static class ApiV1
         string? CurrentJob,
         bool PlateClear,
         bool Paused,
-        bool WaitingForPlate);
+        bool WaitingForPlate,
+        // Why the next job doesn't start: its spool holds too little filament.
+        string? FilamentShortage = null);
 
     public record TemperatureRequest(int? Nozzle, int? Bed);
     public record LightRequest(bool On);
@@ -67,7 +69,8 @@ public static class ApiV1
             PlateClear: q.PlateClear,
             Paused: q.Paused,
             // The same condition the dashboard banner uses: this is the "go clear the plate" signal.
-            WaitingForPlate: q.PrinterIdle && !q.PlateClear && !q.Paused && waiting.Count > 0);
+            WaitingForPlate: q.PrinterIdle && !q.PlateClear && !q.Paused && waiting.Count > 0,
+            FilamentShortage: waiting.FirstOrDefault() is { } next ? q.FilamentShortages?.GetValueOrDefault(next.Id) : null);
 
         return new StatusResponse(
             Connected: s.ConnectionStatus == "connected",
@@ -103,7 +106,7 @@ public static class ApiV1
         DryingRemainingMinutes: box.DryingRemainingMinutes,
         DryingPreset: box.SuggestedDryingPreset,
         Slots: (box.Slots ?? []).OrderBy(slot => slot.Index)
-            .Select(slot => new AceSlotStatus(slot.Index + 1, slot.Type, slot.ColorHex, slot.RemainingPercent, slot.Usable && slot.Type != ""))
+            .Select(slot => new AceSlotStatus(slot.Index + 1, slot.Type, slot.ColorHex, slot.RemainingPercent, slot.Usable && slot.Type != "", slot.RemainingGrams))
             .ToArray());
 
     // Limits match what the printer itself accepts in Slicer Next; anything outside is refused

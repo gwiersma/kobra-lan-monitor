@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 internal sealed record SlicerPrinterModel(string Host, string Id, string Name);
 
@@ -33,6 +33,12 @@ public class PrinterState
 
     private IReadOnlyList<AceBox> _aceBoxes = [];
 
+    // Per drying ACE unit: the last known time left, and when that was. Reported is the printer's own
+    // remain_time, or null when the countdown runs from the start of the cycle.
+    private readonly Dictionary<int, (int? Reported, int Minutes, DateTimeOffset At)> _dryingLeft = [];
+
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+
     // The real OTA check-for-updates exchange (confirmed 13/09/2026 via Rinkhals' own working
     // check_updates.py, github.com/jbatonnet/Rinkhals): gkapi auto-publishes reportVersion on
     // every cloud connect, and the server's actual answer arrives asynchronously on a plain
@@ -41,8 +47,6 @@ public class PrinterState
     // active request. The real field shape of a genuine "update available" reply is unconfirmed
     // (Rinkhals' own reference script doesn't interpret it either, just surfaces it raw), so this
     // stays a raw JsonElement rather than typed fields until a real one is actually observed.
-    public JsonElement? LatestOtaData { get; set; }
-    public DateTimeOffset? LatestOtaAt { get; set; }
 
     public DateTimeOffset? LastUpdated { get; set; }
 
@@ -53,6 +57,89 @@ public class PrinterState
     public Dictionary<string, JsonElement> RawByTopic { get; } = new();
 
     public Dictionary<string, JsonElement> Raw => RawByTopic;
+
+    /// <summary>
+    /// The file of a print task the printer still holds while it says it is free itself, or null. The
+    /// printer may refuse every new print because of it (code 10101), until it is turned off and on.
+    /// </summary>
+    [JsonIgnore]
+    public string? StuckTask { get; private set; }
+
+    // A stopped print can also stay "printing" forever: on an S1 Max (23/12/2026) the printer said free,
+    // with every heater off, while the project still said printing at 2%. Unlike preheating this needs a
+    // few reports in a row without any progress, so a print that is just starting or ending is never
+    // taken for a stopped one.
+    internal const int StoppedPrintReports = 5;
+    internal static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(30);
+    // Once the printer says "stopping" it has the command; finishing took an S1 Max 78 s (23/12/2026).
+    internal static readonly TimeSpan StoppingTimeout = TimeSpan.FromMinutes(3);
+    // Busy states where a real print may well have its heaters off; only a leftover after our own stop.
+    private static readonly HashSet<string> LeftoverOnlyAfterStop = new(StringComparer.OrdinalIgnoreCase)
+        { "paused", "pausing", "resuming", "downloading", "updating" };
+    private int _leftoverReports;
+    private (string? File, int? Progress, int? Layer, int? Elapsed) _leftoverPrint;
+    private DateTimeOffset? _stopRequestedAt;
+
+    /// <summary>
+    /// The printer's number for the current print ("task_id" in the project, "taskid" in print reports),
+    /// or null while it isn't known. Prints started over the LAN have negative numbers, e.g. -72.
+    /// </summary>
+    [JsonIgnore]
+    public string? TaskId { get; private set; }
+
+    private static string? ReadTaskId(JsonElement data, string name)
+    {
+        if (!data.TryGetProperty(name, out var value) || value.ValueKind is not (JsonValueKind.String or JsonValueKind.Number)) return null;
+        var id = value.ToString().Trim();
+        return id is "" or "0" or "-1" ? null : id;
+    }
+
+    /// <summary>A stop command went out. It only counts as done once the printer isn't busy any more.</summary>
+    internal void StopRequested(DateTimeOffset now)
+    {
+        lock (_lock)
+            if (PrinterStates.IsBusy(State)) _stopRequestedAt = now;
+    }
+
+    /// <summary>"waiting" or "unconfirmed" (still busy after 30 s, or after 3 min of "stopping") after a stop, else null.</summary>
+    internal string? StopStatusAt(DateTimeOffset now)
+    {
+        lock (_lock)
+        {
+            if (_stopRequestedAt is not { } at) return null;
+            var stopping = string.Equals(State, "stopping", StringComparison.OrdinalIgnoreCase);
+            return now - at > (stopping ? StoppingTimeout : StopTimeout) ? "unconfirmed" : "waiting";
+        }
+    }
+
+    // What the printer is doing, from its own state and that of its project. The project is more precise
+    // while a print runs, but it can outlive the print; then the printer's own state wins.
+    private string? ResolveState(string? printerStatus, JsonElement project, string? projectStatus)
+    {
+        StuckTask = null;
+        var hasProject = project.ValueKind == JsonValueKind.Object;
+        var claimed = hasProject ? projectStatus ?? State : State;
+        var printerFree = printerStatus != null && PrinterStates.PlainIdle.Contains(printerStatus);
+        var print = (Filename, Progress, CurrLayer, ElapsedTimeSeconds);
+        var unchanged = print == _leftoverPrint;
+        _leftoverPrint = print;
+
+        // No "project" at all says nothing about the print; an explicit null says there is none.
+        var leftover = printerFree && PrinterStates.IsBusy(claimed) && (hasProject
+            ? NozzleTargetTemp == 0 && BedTargetTemp == 0 &&
+              (_stopRequestedAt != null || !LeftoverOnlyAfterStop.Contains(claimed!))
+            : project.ValueKind == JsonValueKind.Null);
+        _leftoverReports = !leftover ? 0 : unchanged ? _leftoverReports + 1 : 1;
+
+        // After a print is stopped during preheating, the project can stay "preheating" (seen live
+        // 08/12/2026). With no heater on it is not preheating, so that needs no further reports.
+        var stoppedPreheat = leftover && hasProject && string.Equals(claimed, "preheating", StringComparison.OrdinalIgnoreCase);
+        if (!stoppedPreheat && _leftoverReports < StoppedPrintReports) return claimed;
+
+        // Still worth a warning: the task can make the printer refuse new prints.
+        if (hasProject) StuckTask = string.IsNullOrEmpty(Filename) ? "unknown file" : Filename;
+        return printerStatus;
+    }
 
     private readonly Lock _lock = new();
     private DateTimeOffset? _idleForMotionAt;
@@ -83,6 +170,11 @@ public class PrinterState
         {
             ConnectionStatus = "connecting";
             _idleForMotionAt = null;
+            StuckTask = null;
+            TaskId = null;
+            _leftoverReports = 0;
+            _leftoverPrint = default;
+            _stopRequestedAt = null;
             Error = null;
             State = null;
             Progress = null;
@@ -101,10 +193,9 @@ public class PrinterState
             LightType = null;
             PrintSpeedMode = null;
             _aceBoxes = [];
+            _dryingLeft.Clear();
             PrinterVersion = null;
             SlicerPrinterModel = null;
-            LatestOtaData = null;
-            LatestOtaAt = null;
             LastUpdated = null;
             FileUploadUrl = null;
             RawByTopic.Clear();
@@ -143,10 +234,11 @@ public class PrinterState
                     var printerStatus = ReadString(data, "state");
                     data.TryGetProperty("project", out var project);
                     string? projectStatus = null;
+                    if (project.ValueKind != JsonValueKind.Undefined)
+                        TaskId = project.ValueKind == JsonValueKind.Object ? ReadTaskId(project, "task_id") ?? ReadTaskId(project, "taskid") : null;
                     if (project.ValueKind == JsonValueKind.Object)
                     {
-                        projectStatus = ReadString(project, "state");
-                        if (projectStatus != null) State = projectStatus;
+                        projectStatus = PrinterStates.FixSpelling(ReadString(project, "state"));
                         if (project.TryGetProperty("progress", out var p) && p.TryGetInt32(out var progress))
                             Progress = progress;
                         if (project.TryGetProperty("curr_layer", out var cl) && cl.TryGetInt32(out var currLayer))
@@ -169,14 +261,11 @@ public class PrinterState
                             Filename = fn.GetString();
                     }
 
-                    // After a print is stopped during preheating, the printer can keep reporting that
-                    // project as "preheating" while it says "free" itself (seen live 08/12/2026). With
-                    // no heater on it is not preheating: the printer's own state wins. A real preheat
-                    // has a target temperature, so it stays busy.
-                    if (string.Equals(State, "preheating", StringComparison.OrdinalIgnoreCase) &&
-                        printerStatus != null && PrinterStates.PlainIdle.Contains(printerStatus) &&
-                        NozzleTargetTemp == 0 && BedTargetTemp == 0)
-                        State = projectStatus = printerStatus;
+                    // Set once: other threads read State without the lock, so it must never pass through
+                    // a value that is corrected right after.
+                    State = ResolveState(printerStatus, project, projectStatus);
+                    if (StuckTask != null) projectStatus = State;
+                    if (!PrinterStates.IsBusy(State)) _stopRequestedAt = null;
 
                     if (project.ValueKind != JsonValueKind.Undefined)
                     {
@@ -186,6 +275,11 @@ public class PrinterState
                     }
                     else if (printerStatus != null)
                         _idleForMotionAt = PrinterStates.PlainIdle.Contains(printerStatus) ? LastUpdated : null;
+                    break;
+
+                case "print":
+                    // A new print's number is here before it is in the next info report. A refused start has -1.
+                    TaskId = ReadTaskId(data, "taskid") ?? TaskId;
                     break;
 
                 case "tempature":
@@ -222,20 +316,21 @@ public class PrinterState
                     }
                     break;
 
-                case "ota":
-                    // Passive-only: this fires whenever gkapi's own reportVersion publish, or (if
-                    // gkapi relays it locally) the real cloud server's reply, crosses this broker --
-                    // never in response to anything Kobra LAN Monitor itself sends.
-                    LatestOtaData = data.Clone();
-                    LatestOtaAt = DateTimeOffset.UtcNow;
-                    break;
-
                 case "multiColorBox":
                     if (data.TryGetProperty("multi_color_box", out var boxes) && boxes.ValueKind == JsonValueKind.Array)
                         ApplyAceReport(boxes, ReadString(payload, "action"));
                     break;
             }
         }
+    }
+
+    /// <summary>Fills in the weights the user gave for the spools (SpoolBook).</summary>
+    public Func<IReadOnlyList<AceBox>, IReadOnlyList<AceBox>>? Spools { get; set; }
+
+    /// <summary>Shows changed spool weights right away instead of with the next report.</summary>
+    public void RefreshSpools()
+    {
+        lock (_lock) _aceBoxes = Spools?.Invoke(_aceBoxes) ?? _aceBoxes;
     }
 
     // getInfo lists every attached box. Command reports can describe only the targeted unit.
@@ -259,25 +354,57 @@ public class PrinterState
             var drying = box.TryGetProperty("drying_status", out var dryingStatus)
                 && dryingStatus.ValueKind == JsonValueKind.Object;
             var running = drying ? ReadInt(dryingStatus, "status") : null;
+            var dryingOn = running.HasValue ? running.Value != 0 : previous?.DryingOn;
+            var duration = drying && dryingStatus.TryGetProperty("duration", out _)
+                ? ReadInt(dryingStatus, "duration") : previous?.DryingDurationMinutes;
             updated[id.Value] = new AceBox(
                 id.Value,
                 ReadInt(box, "temp") ?? previous?.Temperature,
                 ReadInt(box, "loaded_slot") ?? previous?.LoadedSlot,
                 box.TryGetProperty("slots", out var slots) && slots.ValueKind == JsonValueKind.Array
                     ? ReadSlots(slots) : previous?.Slots,
-                running.HasValue ? running.Value != 0 : previous?.DryingOn,
+                dryingOn,
                 (drying ? ReadInt(dryingStatus, "target_temp") : null) ?? previous?.DryingTargetTemp,
-                drying && dryingStatus.TryGetProperty("duration", out _)
-                    ? ReadInt(dryingStatus, "duration") : previous?.DryingDurationMinutes,
+                duration,
                 ReadString(box, "mcu_version") ?? ReadString(box, "firmware_version") ?? ReadString(box, "version")
                     ?? previous?.Version,
                 ReadInt(box, "humidity") is int humidity and >= 0 and <= 100 ? humidity : previous?.Humidity,
-                drying && dryingStatus.TryGetProperty("remain_time", out _)
-                    ? ReadInt(dryingStatus, "remain_time") : previous?.DryingRemainingMinutes,
+                DryingMinutesLeft(id.Value, dryingOn, duration, drying ? ReadInt(dryingStatus, "remain_time") : null,
+                    known.GetValueOrDefault(id.Value)),
                 ReadInt(box, "auto_feed") is int autoFeed ? autoFeed != 0 : previous?.AutoFeed,
                 ReadInt(box, "model_id") ?? previous?.ModelId);
         }
-        _aceBoxes = updated.Values.OrderBy(box => box.Id).ToArray();
+        IReadOnlyList<AceBox> reported = updated.Values.OrderBy(box => box.Id).ToArray();
+        _aceBoxes = Spools?.Invoke(reported) ?? reported;
+        foreach (var gone in _dryingLeft.Keys.Where(id => !updated.ContainsKey(id)).ToArray()) _dryingLeft.Remove(gone);
+    }
+
+    /// <summary>
+    /// The drying time left. The printer's own remain_time wins whenever it changes; in between, or when
+    /// the printer sends none, it counts down here. A cycle can start anywhere (this app, the printer's
+    /// screen), so its start is read from the reports. Null when the app didn't see the cycle start and
+    /// the printer doesn't say how long is left.
+    /// </summary>
+    private int? DryingMinutesLeft(int id, bool? on, int? duration, int? reported, AceBox? before)
+    {
+        if (on != true)
+        {
+            _dryingLeft.Remove(id);
+            return null;
+        }
+        var now = Clock.GetUtcNow();
+        var started = before?.DryingOn == false;
+        var changed = before?.DryingOn == true && before.DryingDurationMinutes != duration;
+        if (reported is > 0)
+        {
+            if (started || !_dryingLeft.TryGetValue(id, out var last) || last.Reported != reported)
+                _dryingLeft[id] = (reported, reported.Value, now);
+        }
+        else if ((started || changed) && duration is > 0)
+            _dryingLeft[id] = (null, duration.Value, now);
+
+        return _dryingLeft.TryGetValue(id, out var left)
+            ? Math.Max(0, left.Minutes - (int)(now - left.At).TotalMinutes) : null;
     }
 
     private static List<FilamentSlot> ReadSlots(JsonElement slots)
@@ -300,7 +427,8 @@ public class PrinterState
             var remaining = ReadInt(slot, "consumables_percent") is int percent and >= 0 and <= 100
                 && (percent > 0 || !untracked) ? percent
                 : ReadInt(slot, "weight") is int weight and >= 0 and <= 100 ? weight : (int?)null;
-            result.Add(new FilamentSlot(index, ReadString(slot, "type") ?? "", colorHex, ReadInt(slot, "status"), remaining));
+            result.Add(new FilamentSlot(index, ReadString(slot, "type") ?? "", colorHex, ReadInt(slot, "status"), remaining)
+                { EditStatus = ReadInt(slot, "edit_status") });
         }
         return result;
     }
@@ -332,9 +460,8 @@ public class PrinterState
                 FanSpeedPct, LightOn, LightBrightness, LightType, PrintSpeedMode, primaryAce?.Slots, primaryAce?.Temperature, primaryAce?.LoadedSlot,
                 primaryAce?.DryingOn, primaryAce?.DryingTargetTemp, primaryAce?.DryingDurationMinutes,
                 PrinterVersion, primaryAce?.Version,
-                LatestOtaData, LatestOtaAt,
                 LastUpdated, RawByTopic.ToDictionary(kv => kv.Key, kv => kv.Value), _aceBoxes)
-                { CanMove = CanMove };
+                { CanMove = CanMove, StopStatus = StopStatusAt(DateTimeOffset.UtcNow) };
         }
     }
 }
@@ -366,13 +493,17 @@ public record PrinterStateSnapshot(
     int? DryingDurationMinutes,
     string? PrinterVersion,
     string? AceProVersion,
-    JsonElement? LatestOtaData,
-    DateTimeOffset? LatestOtaAt,
     DateTimeOffset? LastUpdated,
     Dictionary<string, JsonElement> Raw,
     IReadOnlyList<AceBox> AceBoxes)
 {
     public bool CanMove { get; init; }
+
+    /// <summary>After a stop from this app: "waiting", or "unconfirmed" when that takes too long.</summary>
+    public string? StopStatus { get; init; }
+    /// <summary>The state in readable words, for the dashboard.</summary>
+    public string? StateLabel => PrinterStates.Label(State);
+    public string StateTone => PrinterStates.Tone(State);
 }
 
 // Status 5 means loaded and ready (community captures: Rinkhals, Kobralink, kobracontrol).
@@ -384,6 +515,16 @@ public record FilamentSlot(int Index, string Type, string ColorHex, int? Status 
     public const int Ready = 5;
     /// <summary>False only when the printer reports a status other than ready.</summary>
     public bool Usable => Status is null or Ready;
+    /// <summary>Where type and colour come from: 0 read from a tag, 1 entered by hand, 2 the slot is empty.</summary>
+    public int? EditStatus { get; init; }
+    public bool FromTag => EditStatus == 0 && !IsEmpty;
+    public bool IsEmpty => EditStatus == 2 || string.IsNullOrWhiteSpace(Type);
+    /// <summary>Filament on this spool when full: 1 kg unless the user said otherwise.</summary>
+    public int SpoolGrams { get; init; } = AceMapping.SpoolGrams;
+    /// <summary>What the user says is left on a spool the printer has no amount for, minus later prints.</summary>
+    public double? LeftGrams { get; init; }
+    /// <summary>An estimate: the reported share of a full spool, or what the user entered.</summary>
+    public int? RemainingGrams => RemainingPercent * SpoolGrams / 100 ?? (LeftGrams is double left ? (int)Math.Round(left) : null);
 }
 
 
@@ -398,7 +539,7 @@ public record AceBox(
     string? Version,
     /// <summary>Relative humidity inside the unit in %, as the ACE reports it (#87).</summary>
     int? Humidity = null,
-    /// <summary>Drying time left in minutes ("drying_status.remain_time", same unit as "duration").</summary>
+    /// <summary>Drying time left in minutes: "drying_status.remain_time" (same unit as "duration"), counted down in between.</summary>
     int? DryingRemainingMinutes = null,
     /// <summary>Run-out refill: the ACE switches to a matching spool when one runs out ("auto_feed").</summary>
     bool? AutoFeed = null,

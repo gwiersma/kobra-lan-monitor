@@ -1,4 +1,4 @@
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>Printer profiles (add, edit, remove, activate), camera settings and the live status.</summary>
 internal static class PrinterEndpoints

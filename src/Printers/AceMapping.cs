@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>One filament of the G-code (0-based, as T0, T1, ...) printed from one ACE slot.</summary>
 public record SlotAssignment(int Filament, int Box, int Slot);
@@ -22,7 +22,7 @@ public record FilamentMapping(int Filament, string? Type, string? Colour, double
 /// </summary>
 public static class AceMapping
 {
-    /// <summary>The ACE reports what is left as a percentage; grams assume a standard 1 kg spool (#58).</summary>
+    /// <summary>The ACE reports what is left as a percentage; grams assume a 1 kg spool until the user gives another weight (#58, SpoolBook).</summary>
     public const int SpoolGrams = 1000;
 
     /// <summary>The filaments the G-code uses: those with usage above zero, or all of them without usage data.</summary>
@@ -91,10 +91,9 @@ public static class AceMapping
     /// </summary>
     public static string? LowFilament(SlotAssignment assignment, FilamentSlot slot, double? grams)
     {
-        if (slot.RemainingPercent is not int percent || grams is not double needed || needed <= 0) return null;
-        var left = percent * SpoolGrams / 100.0;
+        if (slot.RemainingGrams is not int left || grams is not double needed || needed <= 0) return null;
         return left >= needed ? null
-            : $"ACE {assignment.Box + 1} slot {assignment.Slot + 1} has about {percent}% left (~{left:0} g on a 1 kg spool); this print needs {needed:0} g.";
+            : $"ACE {assignment.Box + 1} slot {assignment.Slot + 1} has about {(slot.RemainingPercent is int percent ? $"{percent}% left (~{left} g on a {(slot.SpoolGrams == SpoolGrams ? "1 kg" : $"{slot.SpoolGrams} g")} spool)" : $"{left} g left")}; this print needs {needed:0} g.";
     }
 
     /// <summary>
@@ -106,6 +105,51 @@ public static class AceMapping
         var mapping = saved ?? (IsMultiColour(metadata) ? Suggest(metadata, boxes) : null);
         if (mapping == null || boxes.Count == 0) return [];
         return Describe(metadata, mapping, boxes).Select(item => item.Warning).OfType<string>().ToArray();
+    }
+
+    /// <summary>
+    /// The slots a print takes its filament from: the saved mapping, the suggestion for a multi-colour
+    /// print, or the loaded slot for a single-colour one. Null when that isn't known.
+    /// </summary>
+    public static List<SlotAssignment>? FeedingSlots(GcodeMetadata? metadata, List<SlotAssignment>? saved, IReadOnlyList<AceBox> boxes)
+    {
+        if (saved != null) return saved;
+        var used = UsedFilaments(metadata);
+        if (used.Length > 1) return Suggest(metadata, boxes);
+        return used.Length == 1 && boxes.FirstOrDefault(box => box.LoadedSlot >= 0) is { LoadedSlot: int loaded } feeding
+            ? [new SlotAssignment(used[0], feeding.Id, loaded)] : null;
+    }
+
+    /// <summary>
+    /// Why this print would run out of filament, or null. Checks the slots the print will use: the saved
+    /// mapping, the suggestion for a multi-colour print, or the loaded slot for a single-colour one.
+    /// A slot without a reported remainder never counts as short. With the ACE's run-out refill on, other
+    /// spools of the same material and colour count too.
+    /// </summary>
+    public static string? Shortage(GcodeMetadata? metadata, List<SlotAssignment>? saved, IReadOnlyList<AceBox> boxes)
+    {
+        var used = UsedFilaments(metadata);
+        if (metadata == null || used.Length == 0) return null;
+        var mapping = FeedingSlots(metadata, saved, boxes);
+
+        foreach (var use in (mapping ?? []).GroupBy(item => (item.Box, item.Slot)))
+        {
+            var needed = use.Sum(item => item.Filament < metadata.FilamentGramsPerFilament.Count
+                ? metadata.FilamentGramsPerFilament[item.Filament]
+                : used.Length == 1 ? metadata.FilamentGrams ?? 0 : 0);
+            if (needed <= 0 || Find(boxes, use.First()) is not { RemainingGrams: int left } slot) continue;
+            var box = boxes.First(item => item.Id == use.Key.Box);
+            var refills = box.AutoFeed == true
+                ? (box.Slots ?? []).Where(other => other.Index != slot.Index && other.Usable
+                    && other.Type == slot.Type && other.ColorHex == slot.ColorHex).ToArray()
+                : [];
+            if (refills.Any(other => other.RemainingGrams == null)) continue;
+            var total = left + refills.Sum(other => other.RemainingGrams ?? 0);
+            if (total < needed)
+                return $"ACE {use.Key.Box + 1} slot {use.Key.Slot + 1} has about {left} g left"
+                    + (refills.Length > 0 ? $" ({total} g with the matching spools)" : "") + $", this print needs {needed:0} g.";
+        }
+        return null;
     }
 
     /// <summary>Checks a mapping someone chose: known filaments, each once, slots that exist.</summary>
