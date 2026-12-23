@@ -41,15 +41,15 @@
       "enabled": false
     },
     {
-      "description": "Keep the .NET SDK and runtime images on the same version, in one PR",
-      "matchDatasources": [
-        "docker"
-      ],
+      "description": "Images, SDK and packages of the same .NET release in one PR",
       "matchPackageNames": [
         "mcr.microsoft.com/dotnet/sdk",
-        "mcr.microsoft.com/dotnet/aspnet"
+        "mcr.microsoft.com/dotnet/aspnet",
+        "dotnet-sdk",
+        "Microsoft.AspNetCore.**",
+        "Microsoft.Bcl.**"
       ],
-      "groupName": ".NET container images"
+      "groupName": ".NET"
     },
     {
       "description": ".NET major upgrades (e.g. 10 -> 11) change TargetFramework too, so they need a human",
@@ -82,7 +82,10 @@
       "matchManagers": [
         "github-actions"
       ],
-      "groupName": "GitHub Actions"
+      "groupName": "GitHub Actions",
+      "matchDepTypes": [
+        "action"
+      ]
     },
     {
       "description": "MQTTnet talks to the printer: majors need a live test against real hardware",
@@ -110,17 +113,6 @@
       "groupName": "MQTTnet"
     },
     {
-      "description": "Microsoft packages of the same .NET release in one PR",
-      "matchManagers": [
-        "nuget"
-      ],
-      "matchPackageNames": [
-        "Microsoft.AspNetCore.**",
-        "Microsoft.Bcl.**"
-      ],
-      "groupName": ".NET packages"
-    },
-    {
       "description": "The slicer image needs the Ubuntu that OrcaSlicer builds its AppImage for",
       "matchDatasources": [
         "docker"
@@ -140,6 +132,13 @@
         "docker"
       ],
       "minimumReleaseAgeBehaviour": "timestamp-optional"
+    }
+  ],
+  "logLevelRemap": [
+    {
+      "description": "Expected for images without a release date (last package rule). As a warning it would hide real problems on the dashboard.",
+      "matchMessage": "/^Some (release|upgrade)\\(s\\) did not have a releaseTimestamp/",
+      "newLogLevel": "info"
     }
   ]
 }
