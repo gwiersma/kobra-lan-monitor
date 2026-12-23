@@ -70,6 +70,15 @@ The same tests run on every pull request, together with a security scan. Both mu
 | `wwwroot` | the pages: plain HTML, CSS and JavaScript, without a build step |
 | `tests` | tests, with the simulated printer |
 
+## Texts and translations
+
+The pages are written in English. `wwwroot/lang/<language>.json` holds the translations, with the English text as the key and `{0}`, `{1}` where a number or a name goes. `wwwroot/i18n.js` applies them.
+
+- New or changed text? Write it in plain English and add it to **every** file in `wwwroot/lang`. A test fails when one is missing. Not sure of a language? Say so in the pull request.
+- To see what is not translated: type `untranslated = new Set()` in the browser's console, use the page, and look at `untranslated`.
+- A new language: add its file, and its name in `src/Web/Languages.cs`.
+- Never read a text back from the page in code: it can be in another language.
+
 ## After you send it
 
 This is done in spare time, so an answer can take a while. You may get questions or requests for changes. If a pull request is silent for a month, it can be closed; you can always reopen it.

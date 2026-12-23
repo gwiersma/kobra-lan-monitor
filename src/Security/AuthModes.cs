@@ -162,6 +162,7 @@ public static class AuthGate
     public static bool IsPublic(PathString path) =>
         path.StartsWithSegments("/setup") || path.StartsWithSegments("/login")
         || path.StartsWithSegments("/healthz") || path.StartsWithSegments("/signin-oidc")
+        || path.StartsWithSegments("/language.js")   // the texts of the login page
         || path.StartsWithSegments("/signout-callback-oidc") || path.StartsWithSegments("/access-denied");
 
     /// <param name="cookieMethod">The <see cref="AuthClaims.Method"/> of a valid session cookie, or null.</param>

@@ -44,3 +44,8 @@
   .steps li:not([aria-current]) .name { display: none; }
   .tasks a { display: inline-flex; align-items: center; min-height: 44px; }
 }
+
+.languages { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin: 16px 0; }
+.languages label { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 14px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+.languages label:has(:checked) { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.languages input { width: 18px; height: 18px; accent-color: var(--accent); }

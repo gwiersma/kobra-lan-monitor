@@ -205,10 +205,11 @@
   // The size has to fit too: a file with the same name can come from elsewhere. The copy on the printer
   // is a little larger when the app added a preview picture to it.
   let model = null;
+  let previewLoading = false;
 
   // Without a picture from the printer, the queue's own picture of that print.
   function queuePicture() {
-    if (!model || !$('previewImg').hidden || !$('previewText').textContent || $('previewText').textContent === 'Loading preview…') return;
+    if (!model || !$('previewImg').hidden || !$('previewText').textContent || previewLoading) return;
     const shown = model;
     const picture = new Image();
     picture.onload = () => { if (model === shown) showPreview(picture.src); };
@@ -255,6 +256,7 @@
     if (src) img.src = src;
     else img.removeAttribute('src');
     $('previewText').textContent = text;
+    previewLoading = text === 'Loading preview…';
   }
 
   async function previewFile(f) {
@@ -348,7 +350,7 @@
     const result = await cleanup.open({
       title: 'Clean up files',
       place: `${target === 'usb' ? 'USB drive' : 'Local storage'} of ${printerName || 'the printer'}${path === '/' ? '' : `, folder ${path}`}. Folders are left alone.`,
-      from: 'the printer',
+      question: count => `Delete ${count} from the printer? This cannot be undone.`,
       items: files.filter(f => !f.isDirectory).map(f => ({ name: f.fileName, size: f.sizeBytes, date: f.modifiedAt,
         locked: inUse.some(name => isJobFile(f.fileName, name)) ? 'current print, stays' : '' })),
       remove: item => act('/api/files/delete', { ...place, fileName: item.name }, `Could not delete ${item.name}.`),

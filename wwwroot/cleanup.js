@@ -1,5 +1,5 @@
 // Delete many files at once, for the Files and Queue pages.
-// cleanup.open({ title, place, printer, items: [{ name, size, date, locked }], remove }) lets the user pick by age and
+// cleanup.open({ title, place, question, items: [{ name, size, date, locked }], remove }) lets the user pick by age and
 // calls remove(item) for each; that returns an error text or null. Resolves to { deleted, error }, or null when cancelled.
 window.cleanup = (() => {
   document.body.insertAdjacentHTML('beforeend', `<dialog class="cleanup" id="cleanupDialog" aria-labelledby="cleanupTitle">
@@ -67,7 +67,7 @@ window.cleanup = (() => {
 
   async function deleteTicked() {
     const items = ticked();
-    if (!items.length || !confirm(`Delete ${count(items.length)} from ${options.from}? This cannot be undone.`)) return;
+    if (!items.length || !confirm(options.question(count(items.length)))) return;
     busy = true;
     renderButtons();
     const deleted = [];

@@ -23,6 +23,7 @@
     </ul></div>
     <div><p class="sections-name">App</p><ul>
       <li><a href="/advanced.html#appearance">Appearance</a></li>
+      <li><a href="/advanced.html#language">Language</a></li>
       <li><a href="/advanced.html#login-settings" aria-current="true">Login and security</a></li>
       <li><a href="/advanced.html#home-assistant">Home Assistant</a></li>
       <li><a href="/wizard.html">Setup guide</a></li>
@@ -180,6 +181,20 @@
       </div>
     </section>
 
+    <section class="section" id="language" aria-labelledby="languageTitle">
+      <div class="section-head">
+        <h2 id="languageTitle">Language</h2>
+        <p>The language of the app, for everyone who uses it. Home Assistant keeps the English names.</p>
+      </div>
+      <div class="panel">
+        <div class="setting">
+          <label class="setting-name" for="languageSelect">Language</label>
+          <select id="languageSelect" translate="no"></select>
+        </div>
+        <p class="msg" id="languageMsg" role="status"></p>
+      </div>
+    </section>
+
     <section class="section" id="diagnostics" aria-labelledby="diagnosticsTitle">
       <div class="section-head"><h2 id="diagnosticsTitle">Diagnostics</h2></div>
       <div class="panel">
@@ -242,6 +257,16 @@ function showSection() {
 }
 window.addEventListener('hashchange', showSection);
 showSection();
+
+const languageSelect = document.getElementById('languageSelect');
+fetch('/api/settings/language', { cache: 'no-store' }).then(r => r.json()).then(({ language, languages }) => {
+  languageSelect.replaceChildren(...languages.map(l => new Option(l.name, l.id, false, l.id === language)));
+}).catch(() => {});
+languageSelect.addEventListener('change', async () => {
+  const res = await fetch('/api/settings/language', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ language: languageSelect.value }) }).catch(() => null);
+  if (res?.ok) location.reload();
+  else document.getElementById('languageMsg').textContent = 'Could not save the language.';
+});
 
 function showAppearance() {
   const { theme, scheme, schemes } = window.appearance;
