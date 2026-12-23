@@ -1,0 +1,41 @@
+name: Idea
+description: Something the app should be able to do, or do better.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you run into?
+      description: The situation, and what you do about it now. This matters more than the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+    validations:
+      required: true
+  - type: textarea
+    id: safety
+    attributes:
+      label: Can it go wrong while nobody is watching?
+      description: Only if it starts, stops, moves, heats or deletes something. What should happen when the printer does not answer?
+  - type: textarea
+    id: source
+    attributes:
+      label: Do you know that the printer can do this?
+      description: For example a captured message, or another project that does it. "I don't know" is fine.
+  - type: dropdown
+    id: help
+    attributes:
+      label: Would you help?
+      options: ["I can only suggest it", "I can test it on my printer", "I would like to build it"]
+    validations:
+      required: true
+  - type: checkboxes
+    id: check
+    attributes:
+      label: Before you send it
+      options:
+        - label: I looked for an existing issue.
+          required: true
