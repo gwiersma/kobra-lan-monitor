@@ -7,6 +7,7 @@ The menu on the left (at the bottom on a phone) leads to **Print**, **Queue**, *
 - **Pause and Stop:** **Pause** turns into **Resume** while paused (it shows *Pausing…* / *Resuming…* in between), and **Stop** ends the print after a confirmation.
 - **Camera:** a live MJPEG stream with its own Start/Stop. You can use a separate network (RTSP) camera per printer instead of the onboard one, and rotate the picture by 90/180/270°. The onboard video sometimes drops when several apps have the camera open, which a separate camera avoids.
 - **Controls:** light on/off, nozzle and bed temperature, fan speed and print speed mode (Silent, Standard, Sport), also mid-print. The light can't be dimmed; the printer only supports on/off. Open *Move the nozzle and plate* to move them while the printer is idle.
+- **ACE climate:** humidity and temperature inside the ACE, with what they mean: up to 25% is dry, up to 40% is fine for most filament, above that the page says it is *Time to dry*.
 - **Filament:** what each ACE slot holds and how much is left, with an estimate in grams for a 1 kg spool. The printer only reports this for spools with an Anycubic RFID tag. See [ACE Pro](ace.md).
 - **Up next:** the first jobs in the [queue](queue.md).
 - **Queue banner:** when the queue waits for the plate, a **Plate is clear** button appears on the dashboard too.

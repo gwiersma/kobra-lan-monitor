@@ -96,7 +96,20 @@
         <section class="ace-unit">
           <div class="ace-unit-heading">
             <h2 data-ace-name></h2>
-            <span class="box-info" data-ace-temp></span>
+            <span class="ace-verdict" data-ace-verdict></span>
+          </div>
+          <div class="ace-climate">
+            <div class="climate" data-ace-humidity title="Air inside the ACE. Up to 25% is dry, up to 40% is fine for most filament, above that it takes up moisture.">
+              <svg viewBox="0 0 24 32" aria-hidden="true"><defs><clipPath><path d="M12 2.5C8 9 3 14.500 3 20a9 9 0 0 0 18 0c0-5.500-5-11-9-17.500z"/></clipPath></defs>
+                <rect class="level" x="0" width="24" height="32"/><path class="outline" d="M12 2.5C8 9 3 14.500 3 20a9 9 0 0 0 18 0c0-5.500-5-11-9-17.500z"/></svg>
+              <div><strong></strong><span></span></div>
+              <div class="scale" aria-hidden="true"><i></i></div>
+            </div>
+            <div class="climate" data-ace-temperature>
+              <svg viewBox="0 0 24 32" aria-hidden="true"><path class="outline" d="M8.500 19V6.500a3.500 3.500 0 0 1 7 0V19a6 6 0 1 1-7 0z"/>
+                <circle class="level" cx="12" cy="24" r="3.600"/><rect class="level" x="10.300" width="3.400" rx="1.700"/></svg>
+              <div><strong></strong><span></span></div>
+            </div>
           </div>
           <div class="spool-grid" data-ace-slots></div>
           <form class="drying-form" novalidate>
@@ -123,7 +136,7 @@
     </section>
 
     <section class="upnext">
-      <div class="side-head"><h2>Up next</h2><a href="/queue.html">Open queue</a></div>
+      <div class="side-head"><h2>Up next</h2><a class="btn" href="/queue.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Open queue</a></div>
       <ol id="upNextList" hidden></ol>
       <p class="upnext-note" id="upNextNote">Loading the queue…</p>
     </section>
@@ -769,15 +782,55 @@
         unit.connected = connected;
         unit.box = box;
         unit.element.querySelector('[data-ace-name]').textContent = `ACE ${box.id + 1}`;
-        // Temperature and humidity inside the unit (#87), also while it isn't drying.
-        unit.element.querySelector('[data-ace-temp]').textContent = box.dryingOn === true ? '' : [
-          box.temperature == null ? '' : `${box.temperature} °C`,
-          box.humidity == null ? '' : `${box.humidity}% humidity`,
-        ].filter(Boolean).join(', ');
+        renderAceClimate(unit.element, box, connected);
         const grid = unit.element.querySelector('[data-ace-slots]');
         grid.replaceChildren(...(box.slots ?? []).map(slot => renderAceSlot(slot, box.loadedSlot)));
         renderDrying(unit);
       }
+    }
+
+    // What the climate inside the ACE means, in an icon, a number and a few words (#87).
+    function renderAceClimate(element, box, connected) {
+      const { temperature, humidity } = box;
+      const drying = box.dryingOn === true;
+      const target = drying && box.dryingTargetTemp > 0 ? box.dryingTargetTemp : null;
+
+      const air = element.querySelector('[data-ace-humidity]');
+      const airState = humidity == null ? 'unknown' : humidity <= 25 ? 'good' : humidity <= 40 ? 'fair' : 'bad';
+      air.dataset.state = airState;
+      air.querySelector('strong').textContent = humidity == null ? '--' : `${humidity}%`;
+      air.querySelector('div span').textContent = { unknown: 'Humidity unknown', good: 'Dry air', fair: 'Fine', bad: 'Humid' }[airState];
+      const clip = air.querySelector('clipPath');
+      clip.id = `aceDrop${box.id}`;
+      const level = air.querySelector('.level');
+      level.setAttribute('clip-path', `url(#${clip.id})`);
+      level.setAttribute('y', 29 - (humidity ?? 0) / 100 * 26.5);
+      air.querySelector('.scale').hidden = humidity == null;
+      air.querySelector('.scale i').style.left = `${humidity ?? 0}%`;
+
+      const heat = element.querySelector('[data-ace-temperature]');
+      heat.dataset.state = temperature == null ? 'unknown' : drying || temperature >= 35 ? 'hot' : 'calm';
+      heat.querySelector('strong').textContent = temperature == null ? '--' : `${temperature} °C`;
+      heat.querySelector('div span').textContent = temperature == null ? 'Temperature unknown'
+        : target != null && temperature < target - 2 ? `Heating to ${target} °C`
+        : drying ? 'At temperature'
+        : temperature >= 35 ? 'Still warm' : 'Heater off';
+      const top = 22 - Math.min(1, Math.max(0, ((temperature ?? 15) - 15) / 50)) * 15;
+      const mercury = heat.querySelector('rect');
+      mercury.setAttribute('y', top);
+      mercury.setAttribute('height', 24 - top);
+
+      const verdict = element.querySelector('[data-ace-verdict]');
+      const [tone, words, shape] = !connected ? ['unknown', 'Not connected', '<path d="M6 12h12"/>']
+        : drying ? ['hot', 'Drying', '<path d="M7 4c-2 3 2 5 0 8s2 5 0 8M13 4c-2 3 2 5 0 8s2 5 0 8M19 4c-2 3 2 5 0 8s2 5 0 8"/>']
+        : airState === 'bad' ? ['bad', 'Time to dry', '<path d="M12 4 2.500 20h19zM12 10v4.500M12 17.300v.200"/>']
+        : airState === 'unknown' ? ['unknown', '', '']
+        : ['good', 'All good', '<path d="m5 12.500 4.500 4.500L19 7.500"/>'];
+      if (verdict.dataset.words !== words) {
+        verdict.dataset.words = words;
+        verdict.innerHTML = words && `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${shape}</svg>${words}`;
+      }
+      verdict.dataset.state = tone;
     }
 
     function renderAceSlot(slot, loadedSlot) {
