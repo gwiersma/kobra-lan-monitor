@@ -20,7 +20,11 @@ public record QueueView(
     DateTimeOffset? PlateWaitStarted = null,
     string? PlateBlockReason = null,
     // The file of an old task the printer still holds; it may refuse new prints because of it.
-    string? StuckTask = null);
+    string? StuckTask = null)
+{
+    /// <summary>The state in readable words, for the queue page.</summary>
+    public string? PrinterStateLabel => PrinterStates.Label(PrinterState);
+}
 
 /// <summary>
 /// Runs the print queue against the active printer: every few seconds (and right after the user

@@ -104,12 +104,17 @@
     display: inline-block;
     padding: 4px 12px;
     border-radius: 999px;
-    background: var(--accent);
+    /* White text, so these are dark enough for both themes. */
+    background: #5b6270;
     color: white;
     font-weight: 600;
-    text-transform: capitalize;
     font-size: 0.9rem;
   }
+  .state-badge[data-tone="printing"] { background: #2563eb; }
+  .state-badge[data-tone="step"] { background: #7c3aed; }
+  .state-badge[data-tone="attention"] { background: #b45309; }
+  .state-badge[data-tone="good"] { background: #15803d; }
+  .state-badge[data-tone="bad"] { background: #dc2626; }
   .filename { font-size: 0.9rem; color: var(--muted); margin-top: 4px; word-break: break-all; }
   .progress-wrap { margin: 12px 0; }
   .progress-bar-bg {
@@ -865,7 +870,10 @@
         dot.className = 'dot ' + s.connectionStatus;
         connText.textContent = s.connectionStatus.charAt(0).toUpperCase() + s.connectionStatus.slice(1);
 
-        document.getElementById('stateBadge').textContent = s.state || 'Unknown';
+        const badge = document.getElementById('stateBadge');
+        badge.textContent = s.stateLabel || 'Unknown';
+        badge.dataset.tone = s.stateTone;
+        badge.dataset.state = s.state || '';
         renderPauseButton(s.state, s.connectionStatus === 'connected', s.stopStatus);
         document.getElementById('filename').textContent = s.filename || '';
         updatePrintThumb(s.filename);
@@ -1095,7 +1103,7 @@
     }
 
     async function togglePause() {
-      const state = document.getElementById('stateBadge').textContent;
+      const state = document.getElementById('stateBadge').dataset.state;
       if (state !== 'printing' && state !== 'paused') return;
       const status = document.getElementById('pauseStatus');
       status.textContent = '';
