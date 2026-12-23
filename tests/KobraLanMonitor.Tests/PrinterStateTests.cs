@@ -41,6 +41,24 @@ public class PrinterStateTests
         Assert.Null(state.StuckTask);
     }
 
+    [Theory]
+    [InlineData("free", 0, true)]
+    [InlineData("busy", 0, false)]
+    [InlineData("free", 60, false)]
+    public void A_stopped_print_that_stays_printing_is_free_after_a_few_reports(string printer, int target, bool stopped)
+    {
+        // Live 23/12/2026: stopped at 2%, the project kept saying printing.
+        var state = Info(printer, "printing", target);
+        using var report = JsonDocument.Parse(InfoReport.Replace("PRINTER", printer).Replace("PROJECT", "printing"));
+        for (var i = 2; i < PrinterState.StoppedPrintReports; i++) state.ApplyMessage("info", report.RootElement);
+        Assert.Equal("printing", state.State);
+        Assert.Null(state.StuckTask);
+
+        state.ApplyMessage("info", report.RootElement);
+        Assert.Equal(stopped ? "free" : "printing", state.State);
+        Assert.Equal(stopped ? "vlinderstandaard_y15.gcode" : null, state.StuckTask);
+    }
+
     [Fact]
     public void Other_project_states_are_kept()
     {

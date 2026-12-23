@@ -67,6 +67,14 @@ public class PrinterState
     [JsonIgnore]
     public string? StuckTask { get; private set; }
 
+    // A stopped print can also stay "printing" forever: on an S1 Max (23/12/2026) the printer said free,
+    // with every heater off, while the project still said printing at 2%. Unlike preheating this needs a
+    // few reports in a row, so a print that is just starting or ending is never taken for a stopped one.
+    internal const int StoppedPrintReports = 5;
+    private static readonly HashSet<string> LeftoverStates = new(StringComparer.OrdinalIgnoreCase)
+        { "printing", "stopping", "leveling", "auto_leveling" };
+    private int _leftoverReports;
+
     private readonly Lock _lock = new();
     private DateTimeOffset? _idleForMotionAt;
 
@@ -97,6 +105,7 @@ public class PrinterState
             ConnectionStatus = "connecting";
             _idleForMotionAt = null;
             StuckTask = null;
+            _leftoverReports = 0;
             Error = null;
             State = null;
             Progress = null;
@@ -189,9 +198,12 @@ public class PrinterState
                     // no heater on it is not preheating: the printer's own state wins. A real preheat
                     // has a target temperature, so it stays busy.
                     StuckTask = null;
-                    if (string.Equals(State, "preheating", StringComparison.OrdinalIgnoreCase) &&
-                        printerStatus != null && PrinterStates.PlainIdle.Contains(printerStatus) &&
-                        NozzleTargetTemp == 0 && BedTargetTemp == 0)
+                    var free = printerStatus != null && PrinterStates.PlainIdle.Contains(printerStatus) &&
+                        NozzleTargetTemp == 0 && BedTargetTemp == 0;
+                    _leftoverReports = free && projectStatus != null && LeftoverStates.Contains(projectStatus)
+                        ? _leftoverReports + 1 : 0;
+                    if (free && (string.Equals(State, "preheating", StringComparison.OrdinalIgnoreCase) ||
+                        _leftoverReports >= StoppedPrintReports))
                     {
                         State = projectStatus = printerStatus;
                         // Still worth a warning: the task can make the printer refuse new prints.
