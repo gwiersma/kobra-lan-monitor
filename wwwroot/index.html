@@ -1278,7 +1278,8 @@
       form.querySelector('[data-drying-status]').textContent = on
         ? [
             box.dryingTargetTemp > 0 ? `Target ${box.dryingTargetTemp} °C` : 'Drying',
-            box.dryingDurationMinutes > 0 ? formatDuration(box.dryingDurationMinutes * 60) : '',
+            box.dryingRemainingMinutes != null ? `${formatDuration(box.dryingRemainingMinutes * 60)} left` : '',
+            box.dryingDurationMinutes > 0 ? `${formatDuration(box.dryingDurationMinutes * 60)} total` : '',
           ].filter(Boolean).join(' · ')
         : '';
     }

@@ -33,6 +33,12 @@ public class PrinterState
 
     private IReadOnlyList<AceBox> _aceBoxes = [];
 
+    // Per drying ACE unit: the last known time left, and when that was. Reported is the printer's own
+    // remain_time, or null when the countdown runs from the start of the cycle.
+    private readonly Dictionary<int, (int? Reported, int Minutes, DateTimeOffset At)> _dryingLeft = [];
+
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+
     // The real OTA check-for-updates exchange (confirmed 13/09/2026 via Rinkhals' own working
     // check_updates.py, github.com/jbatonnet/Rinkhals): gkapi auto-publishes reportVersion on
     // every cloud connect, and the server's actual answer arrives asynchronously on a plain
@@ -109,6 +115,7 @@ public class PrinterState
             LightType = null;
             PrintSpeedMode = null;
             _aceBoxes = [];
+            _dryingLeft.Clear();
             PrinterVersion = null;
             SlicerPrinterModel = null;
             LatestOtaData = null;
@@ -272,25 +279,56 @@ public class PrinterState
             var drying = box.TryGetProperty("drying_status", out var dryingStatus)
                 && dryingStatus.ValueKind == JsonValueKind.Object;
             var running = drying ? ReadInt(dryingStatus, "status") : null;
+            var dryingOn = running.HasValue ? running.Value != 0 : previous?.DryingOn;
+            var duration = drying && dryingStatus.TryGetProperty("duration", out _)
+                ? ReadInt(dryingStatus, "duration") : previous?.DryingDurationMinutes;
             updated[id.Value] = new AceBox(
                 id.Value,
                 ReadInt(box, "temp") ?? previous?.Temperature,
                 ReadInt(box, "loaded_slot") ?? previous?.LoadedSlot,
                 box.TryGetProperty("slots", out var slots) && slots.ValueKind == JsonValueKind.Array
                     ? ReadSlots(slots) : previous?.Slots,
-                running.HasValue ? running.Value != 0 : previous?.DryingOn,
+                dryingOn,
                 (drying ? ReadInt(dryingStatus, "target_temp") : null) ?? previous?.DryingTargetTemp,
-                drying && dryingStatus.TryGetProperty("duration", out _)
-                    ? ReadInt(dryingStatus, "duration") : previous?.DryingDurationMinutes,
+                duration,
                 ReadString(box, "mcu_version") ?? ReadString(box, "firmware_version") ?? ReadString(box, "version")
                     ?? previous?.Version,
                 ReadInt(box, "humidity") is int humidity and >= 0 and <= 100 ? humidity : previous?.Humidity,
-                drying && dryingStatus.TryGetProperty("remain_time", out _)
-                    ? ReadInt(dryingStatus, "remain_time") : previous?.DryingRemainingMinutes,
+                DryingMinutesLeft(id.Value, dryingOn, duration, drying ? ReadInt(dryingStatus, "remain_time") : null,
+                    known.GetValueOrDefault(id.Value)),
                 ReadInt(box, "auto_feed") is int autoFeed ? autoFeed != 0 : previous?.AutoFeed,
                 ReadInt(box, "model_id") ?? previous?.ModelId);
         }
         _aceBoxes = updated.Values.OrderBy(box => box.Id).ToArray();
+        foreach (var gone in _dryingLeft.Keys.Where(id => !updated.ContainsKey(id)).ToArray()) _dryingLeft.Remove(gone);
+    }
+
+    /// <summary>
+    /// The drying time left. The printer's own remain_time wins whenever it changes; in between, or when
+    /// the printer sends none, it counts down here. A cycle can start anywhere (this app, the printer's
+    /// screen), so its start is read from the reports. Null when the app didn't see the cycle start and
+    /// the printer doesn't say how long is left.
+    /// </summary>
+    private int? DryingMinutesLeft(int id, bool? on, int? duration, int? reported, AceBox? before)
+    {
+        if (on != true)
+        {
+            _dryingLeft.Remove(id);
+            return null;
+        }
+        var now = Clock.GetUtcNow();
+        var started = before?.DryingOn == false;
+        var changed = before?.DryingOn == true && before.DryingDurationMinutes != duration;
+        if (reported is > 0)
+        {
+            if (started || !_dryingLeft.TryGetValue(id, out var last) || last.Reported != reported)
+                _dryingLeft[id] = (reported, reported.Value, now);
+        }
+        else if ((started || changed) && duration is > 0)
+            _dryingLeft[id] = (null, duration.Value, now);
+
+        return _dryingLeft.TryGetValue(id, out var left)
+            ? Math.Max(0, left.Minutes - (int)(now - left.At).TotalMinutes) : null;
     }
 
     private static List<FilamentSlot> ReadSlots(JsonElement slots)
@@ -411,7 +449,7 @@ public record AceBox(
     string? Version,
     /// <summary>Relative humidity inside the unit in %, as the ACE reports it (#87).</summary>
     int? Humidity = null,
-    /// <summary>Drying time left in minutes ("drying_status.remain_time", same unit as "duration").</summary>
+    /// <summary>Drying time left in minutes: "drying_status.remain_time" (same unit as "duration"), counted down in between.</summary>
     int? DryingRemainingMinutes = null,
     /// <summary>Run-out refill: the ACE switches to a matching spool when one runs out ("auto_feed").</summary>
     bool? AutoFeed = null,
