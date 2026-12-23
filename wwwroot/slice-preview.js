@@ -1,5 +1,5 @@
 // Preview of sliced models before they're queued (#26).
-// Sliced jobs wait in the queue as "Held"; Add to queue releases them, Discard removes them.
+// Sliced jobs wait in the queue as "Held"; OK to print releases them, Discard removes them.
 // slicer.js calls window.slicePreview.render(job) for each finished slice job.
 (() => {
   const field = id => document.getElementById(id);
@@ -117,7 +117,7 @@
       return element;
     };
     if (job.status === 'Held') {
-      button('Add to queue', 'primary', async event => {
+      button('OK to print', 'primary', async event => {
         event.target.disabled = true;
         try { await request(`/api/queue/${encodeURIComponent(id)}/release`, { method: 'POST' }); }
         catch (error) { alert(error.message); }

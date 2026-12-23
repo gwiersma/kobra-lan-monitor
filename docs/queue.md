@@ -2,6 +2,37 @@
 
 The **Queue** page holds a list of print jobs per printer, like OctoPrint's queue. Jobs come from your browser (phone included), from your slicer, or from the built-in slicer. The app stores the G-code itself and only uploads a job to the printer when it's that job's turn.
 
+## From file to print
+
+A job goes through up to three steps. The first one depends on how you sent it:
+
+| How the job got here | Needs your OK first? |
+|---|---|
+| **Add G-code to queue** in the browser | No, it goes straight in line |
+| Slicer, **Upload and Print** (in OrcaSlicer with the Moonraker agent: **Print**) | No, it goes straight in line |
+| Slicer, **Upload** (with the agent: **Send**) | Yes |
+| The built-in slicer | Yes, so you can look at the result first |
+
+1. **Your OK.** A job that says *Needs your OK* never prints by itself. Press **OK to print** to put it in line, at the place where it stands in the list. The reason: with **Upload** you ask a slicer to send a file, not to print it.
+2. **Its turn.** Jobs in line print from top to bottom. The number in front of a job is its place.
+3. **An empty plate.** The next job starts once the printer is idle and the plate is confirmed clear: by you, or by the plate camera.
+
+So **OK to print** does not start the printer right away, unless the job is first in line, the printer is idle and the plate is already confirmed clear.
+
+**Do you want to skip the first step?** Choose **Upload and Print** in your slicer.
+
+### Which button does what
+
+| Button | What it does | What it does not do |
+|---|---|---|
+| **OK to print** | Puts this job in line | Skip the jobs before it, or the plate check |
+| **Plate is clear** | Says the plate is empty, so the next job can start | Start a job that still needs your OK |
+| **Pause after this print** / **Pause new prints** | Nothing new starts | Stop the print that is running |
+| **Continue queue** | Lets the queue go on after a pause | Confirm the plate |
+| **Clear queue** | Removes every job that has not started, after a question | Stop the print that is running |
+
+To stop a running print, use **Stop** on the Print page.
+
 ## The plate rule
 
 **By default, a print never starts until you confirm the build plate is clear.** The [plate camera](#camera-check-of-the-plate) can take over that confirmation once you have calibrated and tested it. Without it, after every print, and after the app restarts, the queue waits until you press **Plate is clear** (on the Queue page, the dashboard banner, in Home Assistant or through the API). Only then does the next job upload and start. A print you start outside the queue (file browser, Slicer Next) counts too: the queue waits until it's done and you've confirmed the plate.
@@ -37,11 +68,9 @@ The check analyses a 640 × 480 greyscale image to retain detail from thin objec
 ## Managing jobs
 
 - **Add:** **Add G-code to queue** takes `.gcode` and `.gcode.3mf` files (one job per plate).
-- **Needs your OK:** jobs from a slicer's plain *Upload* or the built-in slicer do not print by themselves. **OK to print** puts them in line.
 - **Order:** move waiting jobs up or down with the arrows.
 - **Copies:** print a job several times with − / +. Every copy needs its own **Plate is clear**.
 - **Start options** cover auto-leveling, resonance compensation, flow calibration, and ACE drying before or during printing. A job's **On** or **Off** choice overrides the monitor's printer defaults. If a job inherits a setting whose default is **Not sent**, the monitor omits that option from the start command and the printer decides. During-print drying starts once the printer reports that the job is printing. It uses the chosen material preset and duration, or selects them from the loaded ACE materials and preset times.
-- **Pause:** **Pause new prints** (**Pause after this print** while one is running) stops new jobs from starting; a running print continues. **Continue queue** undoes it. **Clear queue** removes every waiting and held job of the active printer after a confirmation.
 - **When something goes wrong:** if a print fails or is cancelled, or the upload or start fails, the job is marked failed and **the queue pauses**. Nothing else starts until you press **Continue queue**. **Retry** puts the failed job back at the front and keeps the copies that already printed.
 - **The printer still has an old print task:** after a print is stopped, the printer can keep that task without showing it, and then refuses every new print (code 10101). The app warns when it sees such a task. If the printer refuses a job, the job stays in line and the queue pauses. Turn the printer off and on, press **Continue queue**, and confirm the plate. The log has the code and message of every print report (`Print report: ...`).
 - **History:** failed jobs are shown by default; **Show completed prints** adds the successful ones with their time and duration. **Print again** queues one again. Deleting a job from history also deletes its stored G-code.
