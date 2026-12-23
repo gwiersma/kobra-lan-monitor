@@ -17,7 +17,7 @@ Run your Anycubic Kobra from the browser: watch the print, dry filament, and que
 - **Queue prints.** The next job starts only after you confirm that the plate is empty. A camera check can warn about objects left behind. [Queue guide](docs/queue.md)
 - **Print from your slicer.** Send jobs from OrcaSlicer, PrusaSlicer or Cura, and sync the ACE slots to OrcaSlicer. [Slicer guide](docs/slicers.md)
 - **Slice in the browser.** Upload STL, STEP or 3MF and slice with the built-in OrcaSlicer. [Built-in slicer](docs/built-in-slicer.md)
-- **Automate.** Home Assistant finds the printer through MQTT, and there is a REST API. [Home Assistant](docs/home-assistant.md), [API](docs/api.md)
+- **Automate.** Home Assistant finds the printer through MQTT and shows its camera live, and there is a REST API. [Home Assistant](docs/home-assistant.md), [API](docs/api.md)
 - **Make it yours.** Light or dark, six colour schemes or your own colour. It works on a phone too.
 
 <table>

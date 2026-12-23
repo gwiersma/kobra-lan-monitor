@@ -13,6 +13,7 @@ For scripts, or Home Assistant without MQTT: generate an API token on the **Queu
 | POST | `/api/v1/queue/plate-cleared` | Confirm the plate is empty, so the next queued job starts |
 | POST | `/api/v1/queue/pause` / `/resume` | Pause or resume the queue |
 | GET | `/api/stream.mjpg?token=<token>` | Camera as MJPEG (query token, because HA's MJPEG camera can't send headers) |
+| GET | `/api/stream.ts?token=<token>` | Camera as H.264 video (MPEG-TS), for Home Assistant's *Generic Camera*, go2rtc or VLC |
 
 Commands answer `200 {"ok":true}`; `503` means there's no live connection to the printer. `/status` returns flat JSON:
 

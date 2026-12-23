@@ -12,6 +12,9 @@ internal static class PrinterControlEndpoints
 
         app.MapGet("/api/stream.mjpg", (HttpContext ctx, MqttMonitorService mqtt, ILoggerFactory lf) =>
             CameraStreamHandler.StreamAsync(ctx, appSettings, app.Configuration, mqtt, lf.CreateLogger("CameraStream")));
+        // The same picture as H.264 video, for Home Assistant (WebRTC).
+        app.MapGet("/api/stream.ts", (HttpContext ctx, MqttMonitorService mqtt, ILoggerFactory lf) =>
+            CameraStreamHandler.StreamAsync(ctx, appSettings, app.Configuration, mqtt, lf.CreateLogger("CameraStream"), video: true));
 
         app.MapPost("/api/camera/stop", async (MqttMonitorService mqtt, CancellationToken ct) =>
         {

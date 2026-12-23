@@ -79,6 +79,7 @@ public class ApiAuthTests
     [InlineData("/api/v1/status", ApiAuth.Kind.Api)]
     [InlineData("/API/V1/print/stop", ApiAuth.Kind.Api)]
     [InlineData("/api/stream.mjpg", ApiAuth.Kind.Stream)]
+    [InlineData("/api/stream.ts", ApiAuth.Kind.Stream)]
     [InlineData("/api/v10/status", ApiAuth.Kind.None)]
     [InlineData("/api/queue", ApiAuth.Kind.None)]
     [InlineData("/api/files", ApiAuth.Kind.None)]
@@ -144,5 +145,7 @@ public class ApiAuthTests
         Assert.Equal((200, true), await Run("/api/stream.mjpg", settings));
         Assert.Equal((200, true), await Run("/api/stream.mjpg", settings, query: "api-token"));
         Assert.Equal((401, false), await Run("/api/stream.mjpg", settings, query: "wrong"));
+        Assert.Equal((200, true), await Run("/api/stream.ts", settings, query: "api-token"));
+        Assert.Equal((401, false), await Run("/api/stream.ts", settings, query: "wrong"));
     }
 }

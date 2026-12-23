@@ -31,7 +31,7 @@ Notes:
 
 Docker/Helm: `HomeAssistant__Enabled=true`, `HomeAssistant__Host`, `HomeAssistant__Port`, `HomeAssistant__Username`, `HomeAssistant__Password`, `HomeAssistant__UseTls`, `HomeAssistant__DiscoveryPrefix` (default `homeassistant`), `HomeAssistant__BaseTopic` (default `kobracharmer`). Environment variables win over the settings page. In Helm, put the plain values under `env:` and the password in `extraEnv` from a Secret.
 
-**Camera:** add an *MJPEG IP Camera* with the MJPEG URL `http://<kobra address>:8899/api/stream.mjpg?token=<API token>` (token from the Queue page; see below).
+**Camera:** add a *Generic Camera* with the stream source URL `http://<kobra address>:8899/api/stream.ts?token=<API token>` (token from the Queue page; see below). This is the printer's own H.264 video, which Home Assistant can show over WebRTC, so it starts fast and has little delay. Do not use `stream.mjpg` as the stream source: browsers can't play that over WebRTC, and Home Assistant falls back to something much slower. For an *MJPEG IP Camera*, `stream.mjpg` is the right URL.
 
 **Example automation:** a notification when the plate has to be cleared for the next job.
 
