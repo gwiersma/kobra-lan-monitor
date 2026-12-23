@@ -4,6 +4,8 @@
 
 Run your Anycubic Kobra from the browser: watch the print, dry filament, and queue the next job. Kobracharmer talks to the printer over your own network, with the same local protocol as Anycubic Slicer Next. It needs no cloud account and no Anycubic app.
 
+**[Use it at your own risk](#use-at-your-own-risk).** This is a hobby project, not made or endorsed by Anycubic.
+
 ![The Print page during a print, while the ACE dries filament](docs/images/dashboard.png)
 
 *Screenshots use sample data and a drawn camera picture.*
@@ -74,6 +76,16 @@ The printer must be reachable on your network in **LAN mode** (the connection Sl
 | [Upkeep](docs/maintenance.md) | Statistics, costs, nozzle, spools |
 | [Settings](docs/advanced.md) | Plate camera, login, Home Assistant, diagnostics |
 | [Security updates](docs/security.md) | Scans and rebuilt images |
+
+## Use at your own risk
+
+Kobracharmer controls a machine with hot parts, moving parts and heaters, over a protocol that Anycubic has not documented. It can contain mistakes, and it can stop working or behave differently after a firmware update.
+
+- **You use it at your own risk.** The software comes as is, without any warranty. As far as the law allows, the authors and contributors are not liable for any damage or loss from using it, such as failed prints, wasted filament, a damaged printer, fire, injury or lost data. The [LICENSE](LICENSE) has the full terms.
+- **Do not rely on it for safety.** It does not replace the printer's own protections, a smoke detector, or your own supervision. A stop button in a browser can fail: know how to switch the printer off at the machine.
+- **Starting prints by itself is your choice.** The plate camera can be wrong. Only turn that on after you have tested it yourself, and stay near the printer.
+- **Keep it on your own network.** Whoever can log in controls your printer. See [Security](docs/security.md).
+- **Warranty of your printer:** check with Anycubic whether software from others affects it.
 
 ## Known limitations
 
