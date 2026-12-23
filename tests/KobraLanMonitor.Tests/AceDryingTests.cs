@@ -6,6 +6,54 @@ namespace KobraLanMonitor.Tests;
 
 public class AceDryingTests
 {
+    private sealed class ManualClock : TimeProvider
+    {
+        public DateTimeOffset Now = new(2026, 12, 23, 15, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    // One polled report; the printer sends the same kind whether drying started in the app or on its screen.
+    private static int? Left(PrinterState state, string dryingStatus)
+    {
+        using var report = JsonDocument.Parse(
+            $$$"""{"action":"getInfo","data":{"multi_color_box":[{"id":0,"drying_status":{{{dryingStatus}}}}]}}""");
+        state.ApplyMessage("multiColorBox", report.RootElement);
+        return Assert.Single(state.AceBoxes).DryingRemainingMinutes;
+    }
+
+    [Fact]
+    public void Counts_down_a_cycle_that_started_on_the_printer_without_a_remaining_time()
+    {
+        var clock = new ManualClock();
+        var state = new PrinterState { Clock = clock };
+        const string on = """{"status":1,"target_temp":45,"duration":360}""";
+        Assert.Null(Left(state, """{"status":0,"target_temp":0,"duration":0}"""));
+        Assert.Equal(360, Left(state, on));
+        clock.Now += TimeSpan.FromMinutes(90.5);
+        Assert.Equal(270, Left(state, on));
+        clock.Now += TimeSpan.FromHours(9);
+        Assert.Equal(0, Left(state, on));
+
+        // The next cycle starts from the top again.
+        Assert.Null(Left(state, """{"status":0,"target_temp":0,"duration":0}"""));
+        Assert.Equal(360, Left(state, on));
+    }
+
+    [Fact]
+    public void The_printers_own_remaining_time_wins_and_keeps_counting_between_changes()
+    {
+        var clock = new ManualClock();
+        var state = new PrinterState { Clock = clock };
+        Assert.Equal(200, Left(state, """{"status":1,"duration":360,"remain_time":200}"""));
+        clock.Now += TimeSpan.FromMinutes(5);
+        Assert.Equal(195, Left(state, """{"status":1,"duration":360,"remain_time":200}"""));
+        Assert.Equal(190, Left(state, """{"status":1,"duration":360,"remain_time":190}"""));
+    }
+
+    [Fact]
+    public void Does_not_guess_the_time_left_of_a_cycle_it_did_not_see_start() =>
+        Assert.Null(Left(new PrinterState(), """{"status":1,"target_temp":45,"duration":360}"""));
+
     [Fact]
     public void Reports_dryer_settings_and_clears_them_when_the_printer_changes()
     {
