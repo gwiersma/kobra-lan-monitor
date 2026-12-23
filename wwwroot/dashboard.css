@@ -68,30 +68,13 @@ main {
 
 /* The print */
 .stage { background: var(--card); }
-.gauge { --at: clamp(11px, var(--done, 0%), calc(100% - 11px)); padding: 12px 20px 0; }
-.gauge-tip { position: relative; height: 27px; }
-.gauge-tip > * { position: absolute; bottom: 0; left: var(--at); transition: left 600ms cubic-bezier(0.16, 1, 0.3, 1); }
-.gauge-tip svg { width: 22px; height: 24px; margin-left: -11px; fill: var(--muted); }
-.gauge-tip svg path + path { fill: var(--text); }
-.gauge-tip span { bottom: 3px; margin-left: 18px; font-size: 1.125rem; font-weight: 680; line-height: 1.2; }
-.gauge.late .gauge-tip span { translate: calc(-100% - 36px); }
-.gauge-track { height: 16px; border-radius: 8px; background: color-mix(in srgb, var(--text) 13%, var(--card)); overflow: hidden; }
-/* Round like a strand: light on top, shade below. The thin edge keeps black and white filament visible. */
-.gauge-fill {
-  position: relative; width: max(16px, var(--at)); height: 100%; border-radius: 8px; overflow: hidden;
-  background: linear-gradient(rgb(255 255 255 / 0.12), rgb(255 255 255 / 0.42) 28%, transparent 55%, rgb(0 0 0 / 0.28)), var(--filament, var(--accent));
-  transition: width 600ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-.gauge-fill::before { content: ""; position: absolute; inset: 0 -40px 0 -40px; background: repeating-linear-gradient(115deg, transparent 0 14px, rgb(255 255 255 / 0.16) 14px 20px, transparent 20px 40px); background-size: 44.14px 100%; }
-.gauge-fill::after { content: ""; position: absolute; inset: 0; border: 1px solid color-mix(in srgb, var(--text) 45%, transparent); border-radius: inherit; }
-/* The filament only moves while the nozzle is printing. */
-.gauge[data-state="printing"] .gauge-fill::before { animation: feed 2.4s linear infinite; }
-@keyframes feed { to { transform: translateX(44.14px); } }
-.gauge[data-state="finished"] { --at: 100%; }
-.gauge[data-state="finished"] .gauge-tip { display: none; }
-.gauge-ends { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; margin-top: 7px; font-size: 0.875rem; }
-.gauge-ends span:first-child { color: var(--muted); }
-.gauge-ends span:last-child { font-weight: 600; }
+.gauge { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px 16px; padding: 0 20px 18px; }
+.gauge-track { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--text) 12%, var(--card)); overflow: hidden; }
+.gauge-track div { width: var(--done, 0%); height: 100%; border-radius: 4px; background: var(--accent); transition: width 600ms cubic-bezier(0.16, 1, 0.3, 1); }
+.gauge[data-waiting="true"] .gauge-track div { background: var(--heat); }
+.gauge strong { font-size: 1.375rem; font-weight: 680; line-height: 1; }
+.gauge p { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; color: var(--muted); font-size: 0.9375rem; }
+#doneLine { color: var(--text); font-weight: 550; }
 .status { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; padding: 16px 20px; }
 .print-thumb { width: 84px; height: 84px; flex-shrink: 0; object-fit: contain; border-radius: 8px; background: var(--well); }
 .status-text { flex: 1 1 300px; min-width: 0; }
@@ -278,7 +261,7 @@ main {
 @media (max-width: 860px) {
   body { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
   .status, .side > section { padding: 16px; }
-  .gauge { padding: 12px 16px 0; }
+  .gauge { padding: 0 16px 16px; }
   .drying-main { padding: 12px 16px; }
   .status-text { flex-basis: 220px; }
   .print-thumb { width: 64px; height: 64px; }

@@ -36,15 +36,6 @@
   </section>
 
   <section class="stage" id="stage" data-active="false" aria-label="Current print">
-    <!-- A strand in the colour of the loaded filament; the nozzle lays it down as the print goes on. -->
-    <div class="gauge" id="gauge" hidden>
-      <div class="gauge-tip" aria-hidden="true">
-        <svg viewBox="0 0 22 24"><path d="M4 1h14v9H4z"/><path d="M2 10h18v5l-6 5v3H8v-3l-6-5z"/></svg>
-        <span id="progressPct"></span>
-      </div>
-      <div class="gauge-track" id="gaugeTrack" role="progressbar" aria-label="Print progress" aria-valuemin="0" aria-valuemax="100"><div class="gauge-fill"></div></div>
-      <div class="gauge-ends"><span id="elapsedLine"></span><span id="doneLine"></span></div>
-    </div>
     <div class="status">
       <img class="print-thumb" id="printThumb" alt="" hidden>
       <div class="status-text">
@@ -68,6 +59,12 @@
       <div class="print-actions" id="offlineActions" hidden>
         <button type="button" class="btn" onclick="openPrinterModal()">Check the printer address</button>
       </div>
+    </div>
+
+    <div class="gauge" id="gauge" hidden>
+      <div class="gauge-track" id="gaugeTrack" role="progressbar" aria-label="Print progress" aria-valuemin="0" aria-valuemax="100"><div></div></div>
+      <strong id="progressPct"></strong>
+      <p><span id="elapsedLine"></span><span id="doneLine"></span></p>
     </div>
 
     <!-- Shown while the camera calibration moves the plate: the printer is busy. -->
@@ -377,17 +374,12 @@
       const finished = active ? false : s.stateTone === 'good' && s.stateLabel === 'Finished';
       const pct = active ? s.progress ?? 0 : finished ? 100 : 0;
       const gauge = document.getElementById('gauge');
-      gauge.hidden = !connected || !(active || finished);
+      gauge.hidden = !connected || !active;
       document.getElementById('stage').dataset.active = active || finished;
       gauge.style.setProperty('--done', pct + '%');
-      gauge.dataset.state = finished ? 'finished' : s.stateTone === 'printing' ? 'printing' : 'waiting';
-      gauge.classList.toggle('late', pct > 80);
+      gauge.dataset.waiting = s.stateTone === 'attention';
       document.getElementById('gaugeTrack').setAttribute('aria-valuenow', pct);
-      document.getElementById('progressPct').textContent = active || finished ? pct + '%' : '';
-      const loaded = (s.aceBoxes ?? []).flatMap(box => (box.slots ?? []).filter(slot => slot.index === box.loadedSlot))[0];
-      if (loaded?.colorHex) gauge.style.setProperty('--filament', loaded.colorHex);
-      else gauge.style.removeProperty('--filament');
-
+      document.getElementById('progressPct').textContent = pct + '%';
       const knowsTime = active && s.remainTimeSeconds > 0;
       document.getElementById('headline').textContent = !connected ? 'No connection to the printer'
         : knowsTime ? `${formatDuration(s.remainTimeSeconds)} left`
@@ -401,13 +393,13 @@
       const actionsShown = !document.getElementById('printActions').hidden;
       document.getElementById('idleActions').hidden = !connected || active || actionsShown || !s.stateLabel;
       document.getElementById('offlineActions').hidden = connected || actionsShown;
-      document.getElementById('subline').textContent = !connected ? 'Check that it is on and in LAN mode.' : active
-        ? s.totalLayers > 0 ? `Layer ${s.currLayer ?? 0} of ${s.totalLayers}` : ''
-        : idleLine();
+      document.getElementById('subline').textContent = !connected ? 'Check that it is on and in LAN mode.' : active ? '' : idleLine();
 
       const estimate = parseEstimatedSecondsFromFilename(s.filename);
-      document.getElementById('elapsedLine').textContent = !active || s.elapsedTimeSeconds == null ? ''
-        : `Printing for ${formatDuration(s.elapsedTimeSeconds)}${estimate != null ? ` of ${formatDuration(estimate)}` : ''}`;
+      document.getElementById('elapsedLine').textContent = [
+        s.totalLayers > 0 ? `Layer ${s.currLayer ?? 0} of ${s.totalLayers}` : '',
+        s.elapsedTimeSeconds != null ? `${formatDuration(s.elapsedTimeSeconds)}${estimate != null ? ` of ${formatDuration(estimate)}` : ''} printed` : '',
+      ].filter(Boolean).join(', ');
       document.getElementById('doneLine').textContent = knowsTime ? `Done around ${readyAt(s.remainTimeSeconds)}` : '';
     }
 
