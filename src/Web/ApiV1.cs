@@ -26,9 +26,10 @@ public static class ApiV1
         bool? LightOn,
         QueueStatus Queue,
         int? SpeedMode = null,
-        AceStatus? Ace = null);
+        AceStatus? Ace = null,
+        IReadOnlyList<AceStatus>? MoreAces = null);
 
-    /// <summary>The first ACE unit. Slots are numbered from 1 here, as on the printer's screen.</summary>
+    /// <summary>An ACE unit: "ace" is the first, "moreAces" has the others. Slots and units are numbered from 1 here, as on the printer's screen.</summary>
     public record AceStatus(
         int? Temp,
         int? Humidity,
@@ -39,7 +40,8 @@ public static class ApiV1
         int? DryingDurationMinutes,
         int? DryingRemainingMinutes,
         string? DryingPreset,
-        IReadOnlyList<AceSlotStatus> Slots);
+        IReadOnlyList<AceSlotStatus> Slots,
+        int Number = 1);
 
     public record AceSlotStatus(int Slot, string Type, string Color, int? RemainingPercent, bool Ready, int? RemainingGrams = null);
 
@@ -91,7 +93,8 @@ public static class ApiV1
             LightOn: s.LightOn,
             Queue: queue,
             SpeedMode: s.PrintSpeedMode,
-            Ace: BuildAce(s.AceBoxes.FirstOrDefault()));
+            Ace: BuildAce(s.AceBoxes.FirstOrDefault()),
+            MoreAces: s.AceBoxes.Skip(1).Select(box => BuildAce(box)!).ToArray());
     }
 
     private static AceStatus? BuildAce(AceBox? box) => box == null ? null : new AceStatus(
@@ -107,7 +110,8 @@ public static class ApiV1
         DryingPreset: box.SuggestedDryingPreset,
         Slots: (box.Slots ?? []).OrderBy(slot => slot.Index)
             .Select(slot => new AceSlotStatus(slot.Index + 1, slot.Type, slot.ColorHex, slot.RemainingPercent, slot.Usable && slot.Type != "", slot.RemainingGrams))
-            .ToArray());
+            .ToArray(),
+        Number: box.Id + 1);
 
     // Limits match what the printer itself accepts in Slicer Next; anything outside is refused
     // here rather than sent and silently clamped.
