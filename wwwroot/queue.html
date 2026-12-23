@@ -232,23 +232,6 @@
     </form>
   </dialog>
 
-  <dialog class="profile-editor slicer layer-viewer" id="layerViewer" aria-labelledby="layerViewerTitle">
-    <h2 id="layerViewerTitle">Layers</h2>
-    <div class="layer-canvas">
-      <canvas id="layerCanvas" role="img" aria-label="G-code layers"></canvas>
-      <canvas id="layerCanvas3d" role="img" aria-label="3D view of the print" hidden></canvas>
-    </div>
-    <p class="hint layer-hint" id="layerHint" hidden>Drag to rotate, pinch or scroll to zoom, double-click to reset</p>
-    <p id="layerLabel" role="status"></p>
-    <div class="layer-controls">
-      <button class="secondary" type="button" id="layerDown" aria-label="Previous layer">−</button>
-      <input type="range" id="layerSlider" min="0" max="0" value="0" aria-label="Layer">
-      <button class="secondary" type="button" id="layerUp" aria-label="Next layer">+</button>
-    </div>
-    <label class="layer-top"><input type="checkbox" id="layerTopView"> Top view of this layer</label>
-    <div class="actions"><button class="secondary" type="button" id="closeLayerViewer">Close</button></div>
-  </dialog>
-
   <dialog class="profile-editor slicer" id="sliceSelection" aria-labelledby="sliceSelectionTitle">
     <h2 id="sliceSelectionTitle">Slicer profiles for this printer</h2>
     <p>Choose which Anycubic profiles (from OrcaSlicer) you can slice with on <strong id="sliceSelectionPrinter"></strong>.
@@ -299,6 +282,7 @@
 <script src="/auth.js"></script>
 <script src="/slice-options.js"></script>
 <script src="/model-view.js"></script>
+<script src="/layer-viewer.js"></script>
 <script src="/slice-preview.js"></script>
 <script src="/ace-mapping.js"></script>
 <script src="/start-options.js"></script>
