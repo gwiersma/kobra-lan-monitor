@@ -1,0 +1,86 @@
+name: Something does not work
+description: A bug, or something the app says that is not true.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Is the printer doing something dangerous?** Stop it on its own screen or switch it off first.
+
+        Please remove private details from everything you paste: IP addresses, usernames, passwords, tokens and device IDs.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: Include the exact text of a message, if there was one.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can someone else see it?
+      placeholder: |
+        1. Add a G-code file to the queue
+        2. Press …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Kobracharmer
+      description: The image tag, such as 2.1.0. For develop or edge, add the date you pulled it.
+    validations:
+      required: true
+  - type: input
+    id: printer
+    attributes:
+      label: Printer and firmware
+      placeholder: Kobra S1 Max, with the firmware version from its own screen
+    validations:
+      required: true
+  - type: dropdown
+    id: ace
+    attributes:
+      label: ACE units
+      options: ["None", "One", "Two or more"]
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How do you run it?
+      options: ["Docker or Docker Compose", "Kubernetes (Helm)", "From source", "Something else"]
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does it go wrong?
+      multiple: true
+      options: ["Connection to the printer", "Starting, pausing or stopping", "Queue", "Files", "Camera", "Plate check", "ACE, filament or drying", "Built-in slicer", "Sending from a slicer", "Home Assistant or API", "Login", "How it looks"]
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: The lines around the moment it went wrong (`docker logs` or `kubectl logs`). Without private details.
+      render: text
+  - type: textarea
+    id: more
+    attributes:
+      label: Pictures or anything else
+      description: For a problem with the page, also name the browser and whether it was a phone.
+  - type: checkboxes
+    id: check
+    attributes:
+      label: Before you send it
+      options:
+        - label: I looked for an existing issue.
+          required: true
+        - label: There are no passwords, tokens, addresses or device IDs in this issue.
+          required: true
