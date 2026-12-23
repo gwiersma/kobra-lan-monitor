@@ -39,6 +39,8 @@ for (const name of pages) {
     assert.deepEqual([...files, ...loaded(html)].filter(file => !fs.existsSync(path.join(ROOT, file)) && file !== 'language.js'), []);
   });
 
+  test(`${name}: has the icon of the app`, () => assert.match(html, /<link rel="icon" type="image\/png" href="\/favicon\.png\?v=\d+">/));
+
   test(`${name}: links to pages of the app lead somewhere`, () => {
     const links = [...markup(html).matchAll(/<a\b[^>]*\shref="\/([^":?#]*\.html)(?:\?[^"#]*)?(?:#([^"]+))?"/g)];
     for (const [, page, section] of links) {
