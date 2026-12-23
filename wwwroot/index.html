@@ -36,11 +36,6 @@
   </section>
 
   <section class="stage" id="stage" data-active="false" aria-label="Current print">
-    <!-- Grows with the print, layer by layer, in the colour of the loaded filament. -->
-    <div class="gauge" id="gauge" role="progressbar" aria-label="Print progress" aria-valuemin="0" aria-valuemax="100" hidden>
-      <div class="gauge-fill"></div>
-      <span class="gauge-label" id="progressPct"></span>
-    </div>
     <div class="status">
       <img class="print-thumb" id="printThumb" alt="" hidden>
       <div class="status-text">
@@ -49,7 +44,7 @@
           <span class="state-badge" id="stateBadge" hidden>Unknown</span>
         </div>
         <p class="subline" id="subline"></p>
-        <p class="print-file"><span class="filename" id="filename"></span> <span class="elapsed" id="elapsedLine" hidden>printing for <span id="elapsedTime">--</span></span></p>
+        <p class="print-file"><span class="filename" id="filename"></span></p>
         <div class="error-box" id="errorBox"></div>
       </div>
       <div class="print-actions" id="printActions" hidden>
@@ -64,6 +59,12 @@
       <div class="print-actions" id="offlineActions" hidden>
         <button type="button" class="btn" onclick="openPrinterModal()">Check the printer address</button>
       </div>
+    </div>
+
+    <div class="gauge" id="gauge" hidden>
+      <div class="gauge-track" id="gaugeTrack" role="progressbar" aria-label="Print progress" aria-valuemin="0" aria-valuemax="100"><div></div></div>
+      <strong id="progressPct"></strong>
+      <p><span id="elapsedLine"></span><span id="doneLine"></span></p>
     </div>
 
     <!-- Shown while the camera calibration moves the plate: the printer is busy. -->
@@ -373,15 +374,12 @@
       const finished = active ? false : s.stateTone === 'good' && s.stateLabel === 'Finished';
       const pct = active ? s.progress ?? 0 : finished ? 100 : 0;
       const gauge = document.getElementById('gauge');
-      gauge.hidden = !connected || !(active || finished);
+      gauge.hidden = !connected || !active;
       document.getElementById('stage').dataset.active = active || finished;
       gauge.style.setProperty('--done', pct + '%');
-      gauge.setAttribute('aria-valuenow', pct);
-      document.getElementById('progressPct').textContent = active || finished ? pct + '%' : '';
-      const loaded = (s.aceBoxes ?? []).flatMap(box => (box.slots ?? []).filter(slot => slot.index === box.loadedSlot))[0];
-      if (loaded?.colorHex) gauge.style.setProperty('--filament', loaded.colorHex);
-      else gauge.style.removeProperty('--filament');
-
+      gauge.dataset.waiting = s.stateTone === 'attention';
+      document.getElementById('gaugeTrack').setAttribute('aria-valuenow', pct);
+      document.getElementById('progressPct').textContent = pct + '%';
       const knowsTime = active && s.remainTimeSeconds > 0;
       document.getElementById('headline').textContent = !connected ? 'No connection to the printer'
         : knowsTime ? `${formatDuration(s.remainTimeSeconds)} left`
@@ -395,15 +393,14 @@
       const actionsShown = !document.getElementById('printActions').hidden;
       document.getElementById('idleActions').hidden = !connected || active || actionsShown || !s.stateLabel;
       document.getElementById('offlineActions').hidden = connected || actionsShown;
-      document.getElementById('subline').textContent = !connected ? 'Check that it is on and in LAN mode.' : active ? [
-        knowsTime ? `Done around ${readyAt(s.remainTimeSeconds)}` : '',
-        s.totalLayers > 0 ? `${knowsTime ? 'layer' : 'Layer'} ${s.currLayer ?? 0} of ${s.totalLayers}` : '',
-      ].filter(Boolean).join(', ') : idleLine();
+      document.getElementById('subline').textContent = !connected ? 'Check that it is on and in LAN mode.' : active ? '' : idleLine();
 
       const estimate = parseEstimatedSecondsFromFilename(s.filename);
-      document.getElementById('elapsedTime').textContent = !active ? '--'
-        : formatDuration(s.elapsedTimeSeconds) + (estimate != null ? ` of ${formatDuration(estimate)}` : '');
-      document.getElementById('elapsedLine').hidden = !active || s.elapsedTimeSeconds == null;
+      document.getElementById('elapsedLine').textContent = [
+        s.totalLayers > 0 ? `Layer ${s.currLayer ?? 0} of ${s.totalLayers}` : '',
+        s.elapsedTimeSeconds != null ? `${formatDuration(s.elapsedTimeSeconds)}${estimate != null ? ` of ${formatDuration(estimate)}` : ''} printed` : '',
+      ].filter(Boolean).join(', ');
+      document.getElementById('doneLine').textContent = knowsTime ? `Done around ${readyAt(s.remainTimeSeconds)}` : '';
     }
 
     // What an idle printer can do next, from the queue. The banner says it when the plate must be cleared first.
