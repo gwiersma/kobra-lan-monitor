@@ -73,6 +73,8 @@ public class PrinterState
     // taken for a stopped one.
     internal const int StoppedPrintReports = 5;
     internal static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(30);
+    // Once the printer says "stopping" it has the command; finishing took an S1 Max 78 s (23/12/2026).
+    internal static readonly TimeSpan StoppingTimeout = TimeSpan.FromMinutes(3);
     // Busy states where a real print may well have its heaters off; only a leftover after our own stop.
     private static readonly HashSet<string> LeftoverOnlyAfterStop = new(StringComparer.OrdinalIgnoreCase)
         { "paused", "pausing", "resuming", "downloading", "updating" };
@@ -101,11 +103,15 @@ public class PrinterState
             if (PrinterStates.IsBusy(State)) _stopRequestedAt = now;
     }
 
-    /// <summary>"waiting" or "unconfirmed" (the printer is still busy after 30 s) after a stop, else null.</summary>
+    /// <summary>"waiting" or "unconfirmed" (still busy after 30 s, or after 3 min of "stopping") after a stop, else null.</summary>
     internal string? StopStatusAt(DateTimeOffset now)
     {
         lock (_lock)
-            return _stopRequestedAt is not { } at ? null : now - at > StopTimeout ? "unconfirmed" : "waiting";
+        {
+            if (_stopRequestedAt is not { } at) return null;
+            var stopping = string.Equals(State, "stopping", StringComparison.OrdinalIgnoreCase);
+            return now - at > (stopping ? StoppingTimeout : StopTimeout) ? "unconfirmed" : "waiting";
+        }
     }
 
     // What the printer is doing, from its own state and that of its project. The project is more precise
@@ -236,7 +242,7 @@ public class PrinterState
                         TaskId = project.ValueKind == JsonValueKind.Object ? ReadTaskId(project, "task_id") ?? ReadTaskId(project, "taskid") : null;
                     if (project.ValueKind == JsonValueKind.Object)
                     {
-                        projectStatus = ReadString(project, "state");
+                        projectStatus = PrinterStates.FixSpelling(ReadString(project, "state"));
                         if (project.TryGetProperty("progress", out var p) && p.TryGetInt32(out var progress))
                             Progress = progress;
                         if (project.TryGetProperty("curr_layer", out var cl) && cl.TryGetInt32(out var currLayer))
@@ -497,7 +503,7 @@ public record PrinterStateSnapshot(
 {
     public bool CanMove { get; init; }
 
-    /// <summary>After a stop from this app: "waiting", or "unconfirmed" when the printer is still busy after 30 s.</summary>
+    /// <summary>After a stop from this app: "waiting", or "unconfirmed" when that takes too long.</summary>
     public string? StopStatus { get; init; }
 }
 

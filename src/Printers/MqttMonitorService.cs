@@ -708,8 +708,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
 
             var stopUnconfirmed = state.StopStatusAt(DateTimeOffset.UtcNow) == "unconfirmed";
             if (stopUnconfirmed && !_stopWarned)
-                logger.LogWarning("The printer still reports '{State}' {Seconds}s after the stop command", state.State,
-                    PrinterState.StopTimeout.TotalSeconds);
+                logger.LogWarning("The printer has not confirmed the stop command and still reports '{State}'", state.State);
             _stopWarned = stopUnconfirmed;
 
             foreach (var queryType in QueryTypes)
