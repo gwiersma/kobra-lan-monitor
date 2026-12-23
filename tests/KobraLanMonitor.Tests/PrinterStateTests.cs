@@ -139,6 +139,27 @@ public class PrinterStateTests
     }
 
     [Fact]
+    public void The_task_number_follows_the_print()
+    {
+        var state = Info("free", "finished");
+        Assert.Null(state.TaskId);
+        Print("""{"type":"print","action":"start","state":"printing","data":{"taskid":"-72"}}""");
+        Assert.Equal("-72", state.TaskId);
+        Print("""{"type":"print","action":"start","state":"failed","code":10101,"data":{"taskid":"-1"}}""");
+        Assert.Equal("-72", state.TaskId);
+        Apply(state, """{"type":"info","data":{"state":"busy","project":{"state":"printing","task_id":-73}}}""");
+        Assert.Equal("-73", state.TaskId);
+        Apply(state, """{"type":"info","data":{"state":"free","project":null}}""");
+        Assert.Null(state.TaskId);
+
+        void Print(string json)
+        {
+            using var report = JsonDocument.Parse(json);
+            state.ApplyMessage("print", report.RootElement);
+        }
+    }
+
+    [Fact]
     public void Other_project_states_are_kept()
     {
         Assert.Equal("printing", Info("busy", "printing").State);

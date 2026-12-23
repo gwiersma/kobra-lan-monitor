@@ -327,6 +327,22 @@ public class FakePrinterTests
         Assert.Null(run.State.Snapshot().StopStatus);
     }
 
+    [Theory]
+    [InlineData("stop")]
+    [InlineData("pause")]
+    [InlineData("resume")]
+    public async Task Print_commands_name_the_running_print(string action)
+    {
+        await using var run = await Run.StartAsync(Ace);
+        run.Printer.TaskId = -72;
+        run.Printer.State = "printing";
+        while (run.State.TaskId != "-72") await Task.Delay(50, run.Timeout);
+
+        Assert.True(await run.Mqtt.SendPrintCommandAsync(action, run.Timeout));
+        var command = await run.Printer.WaitForCommandAsync("/print", payload => payload.GetProperty("action").GetString() == action, run.Timeout);
+        Assert.Equal("""{"taskid":"-72"}""", command.GetProperty("data").GetRawText());   // text, as Slicer Next sends it
+    }
+
     [Fact]
     public async Task Start_to_an_empty_slot_is_refused_before_uploading()
     {
