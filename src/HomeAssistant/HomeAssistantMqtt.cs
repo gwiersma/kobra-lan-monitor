@@ -83,9 +83,9 @@ public static class HaDiscovery
         return o;
     }
 
-    private static JsonObject Binary(string template, string? deviceClass = null, string? icon = null)
+    private static JsonObject Binary(string template, string? deviceClass = null, string? icon = null, string before = "")
     {
-        var o = new JsonObject { ["value_template"] = "{{ 'ON' if " + template + " else 'OFF' }}" };
+        var o = new JsonObject { ["value_template"] = before + "{{ 'ON' if " + template + " else 'OFF' }}" };
         if (deviceClass != null) o["device_class"] = deviceClass;
         if (icon != null) o["icon"] = icon;
         return o;
@@ -139,31 +139,9 @@ public static class HaDiscovery
             ["icon"] = "mdi:speedometer",
         });
 
-        // ACE: the first unit, as on the dashboard. Without an ACE everything reads "unknown".
-        const string ace = "value_json.ace";
-        yield return new("sensor", "ace_temp", "ACE temperature", Sensor($"{{{{ {ace}.temp if {ace} else none }}}}", "°C", "temperature", "measurement"));
-        yield return new("sensor", "ace_humidity", "ACE humidity", Sensor($"{{{{ {ace}.humidity if {ace} else none }}}}", "%", "humidity", "measurement"));
-        yield return new("sensor", "ace_loaded_slot", "ACE active slot", Sensor($"{{{{ {ace}.loadedSlot if {ace} else none }}}}", icon: "mdi:printer-3d-nozzle"));
-        for (var n = 1; n <= AceSlots; n++)
-        {
-            var slot = $"{{% set s = ({ace}.slots if {ace} else []) | selectattr('slot', 'eq', {n}) | first %}}";
-            var config = Sensor(slot + "{{ (s.type or 'empty') if s else none }}", icon: "mdi:printer-3d-nozzle-outline");
-            config["json_attributes_template"] = slot
-                + "{{ {'color': s.color, 'remaining_percent': s.remainingPercent, 'remaining_grams': s.remainingGrams, 'ready': s.ready} | tojson if s else '{}' }}";
-            yield return new("sensor", $"ace_slot_{n}", $"ACE slot {n}", config);
-            yield return new("sensor", $"ace_slot_{n}_remaining", $"ACE slot {n} remaining",
-                Sensor(slot + "{{ s.remainingPercent if s and s.remainingPercent is not none else none }}", "%",
-                    stateClass: "measurement", icon: "mdi:printer-3d-nozzle-outline"));
-        }
-        yield return new("binary_sensor", "ace_auto_feed", "ACE run-out refill", Binary($"{ace} and {ace}.autoFeed", icon: "mdi:swap-horizontal"));
-        yield return new("binary_sensor", "ace_drying", "ACE drying", Binary($"{ace} and {ace}.drying", "running"));
-        yield return new("sensor", "ace_dry_target", "ACE drying temperature", Sensor($"{{{{ {ace}.dryingTargetTemp if {ace} and {ace}.drying else none }}}}", "°C", "temperature"));
-        yield return new("sensor", "ace_dry_remaining", "ACE drying remaining", Sensor($"{{{{ {ace}.dryingRemainingMinutes if {ace} and {ace}.drying else none }}}}", "min", "duration"));
-        yield return new("sensor", "ace_dry_preset", "ACE drying preset", Sensor($"{{{{ ({ace}.dryingPreset or 'default') if {ace} else none }}}}", icon: "mdi:fan"));
-        yield return new("button", "ace_dry_start", "Start drying", new JsonObject { ["icon"] = "mdi:fan" });
+        foreach (var entity in AceEntities(null)) yield return entity;
         // The thumbnail of the file being (or last) printed, as raw PNG on its own topic.
         yield return new("image", "preview", "Print preview", new JsonObject { ["content_type"] = "image/png" });
-        yield return new("button", "ace_dry_stop", "Stop drying", new JsonObject { ["icon"] = "mdi:fan-off" });
 
         // Print statistics (#115), on their own topic: they keep their value while the printer is off.
         yield return new("sensor", "print_count", "Prints", Sensor("{{ value_json.prints }}", stateClass: "total_increasing", icon: "mdi:counter"), true);
@@ -221,6 +199,40 @@ public static class HaDiscovery
         });
     }
 
+    /// <summary>The entities of one ACE: the first (null), or the one with this number from "moreAces". Without
+    /// that ACE everything reads "unknown".</summary>
+    private static IEnumerable<Entity> AceEntities(int? number)
+    {
+        var key = number == null ? "ace" : $"ace_{number}";
+        var name = number == null ? "ACE" : $"ACE {number}";
+        var ace = number == null ? "value_json.ace" : "a";
+        var find = number == null ? "" : $"{{% set a = (value_json.moreAces or []) | selectattr('number', 'eq', {number}) | first %}}";
+        yield return new("sensor", $"{key}_temp", $"{name} temperature", Sensor(find + $"{{{{ {ace}.temp if {ace} else none }}}}", "°C", "temperature", "measurement"));
+        yield return new("sensor", $"{key}_humidity", $"{name} humidity", Sensor(find + $"{{{{ {ace}.humidity if {ace} else none }}}}", "%", "humidity", "measurement"));
+        yield return new("sensor", $"{key}_loaded_slot", $"{name} active slot", Sensor(find + $"{{{{ {ace}.loadedSlot if {ace} else none }}}}", icon: "mdi:printer-3d-nozzle"));
+        for (var n = 1; n <= AceSlots; n++)
+        {
+            var slot = find + $"{{% set s = ({ace}.slots if {ace} else []) | selectattr('slot', 'eq', {n}) | first %}}";
+            var config = Sensor(slot + "{{ (s.type or 'empty') if s else none }}", icon: "mdi:printer-3d-nozzle-outline");
+            config["json_attributes_template"] = slot
+                + "{{ {'color': s.color, 'remaining_percent': s.remainingPercent, 'remaining_grams': s.remainingGrams, 'ready': s.ready} | tojson if s else '{}' }}";
+            yield return new("sensor", $"{key}_slot_{n}", $"{name} slot {n}", config);
+            yield return new("sensor", $"{key}_slot_{n}_remaining", $"{name} slot {n} remaining",
+                Sensor(slot + "{{ s.remainingPercent if s and s.remainingPercent is not none else none }}", "%",
+                    stateClass: "measurement", icon: "mdi:printer-3d-nozzle-outline"));
+        }
+        yield return new("binary_sensor", $"{key}_auto_feed", $"{name} run-out refill", Binary($"{ace} and {ace}.autoFeed", icon: "mdi:swap-horizontal", before: find));
+        yield return new("binary_sensor", $"{key}_drying", $"{name} drying", Binary($"{ace} and {ace}.drying", "running", before: find));
+        yield return new("sensor", $"{key}_dry_target", $"{name} drying temperature", Sensor(find + $"{{{{ {ace}.dryingTargetTemp if {ace} and {ace}.drying else none }}}}", "°C", "temperature"));
+        yield return new("sensor", $"{key}_dry_remaining", $"{name} drying remaining", Sensor(find + $"{{{{ {ace}.dryingRemainingMinutes if {ace} and {ace}.drying else none }}}}", "min", "duration"));
+        yield return new("sensor", $"{key}_dry_preset", $"{name} drying preset", Sensor(find + $"{{{{ ({ace}.dryingPreset or 'default') if {ace} else none }}}}", icon: "mdi:fan"));
+        yield return new("button", $"{key}_dry_start", number == null ? "Start drying" : $"{name} start drying", new JsonObject { ["icon"] = "mdi:fan" });
+        yield return new("button", $"{key}_dry_stop", number == null ? "Stop drying" : $"{name} stop drying", new JsonObject { ["icon"] = "mdi:fan-off" });
+    }
+
+    /// <summary>The highest ACE number whose entities are cleared with a printer.</summary>
+    private const int MaxAces = 8;
+
     /// <summary>Slots per ACE unit (ACE Pro: 4).</summary>
     public const int AceSlots = 4;
 
@@ -230,15 +242,13 @@ public static class HaDiscovery
     /// <summary>Keys of entities whose state only means something while the printer is connected.</summary>
     private static readonly HashSet<string> NeedsPrinter = ["state", "progress", "layer", "total_layers", "remaining", "elapsed", "file",
         "nozzle_temp", "nozzle_target", "bed_temp", "bed_target", "fan", "printing", "pause", "resume", "stop", "light",
-        "speed_mode", "ace_temp", "ace_humidity", "ace_loaded_slot", "ace_slot_1", "ace_slot_2", "ace_slot_3", "ace_slot_4",
-        "ace_slot_1_remaining", "ace_slot_2_remaining", "ace_slot_3_remaining", "ace_slot_4_remaining",
-        "ace_auto_feed", "ace_drying", "ace_dry_target", "ace_dry_remaining", "ace_dry_preset", "ace_dry_start", "ace_dry_stop",
+        "speed_mode",
         "move_x_minus", "move_x_plus", "move_y_minus", "move_y_plus", "move_z_minus", "move_z_plus", "home_all",
         "plate_check", "plate_calibrate"];
 
     /// <summary>All discovery messages (topic, JSON payload) for one printer profile.</summary>
     public static IEnumerable<(string Topic, string Payload)> Configs(HomeAssistantSettings s, PrinterProfile printer, string? firmware,
-        string currency = "EUR")
+        string currency = "EUR", IEnumerable<int>? moreAces = null)
     {
         var nodeId = "kobra_" + printer.Id;
         var device = new JsonObject
@@ -250,7 +260,7 @@ public static class HaDiscovery
         };
         if (firmware != null) device["sw_version"] = firmware;
 
-        foreach (var e in Entities(currency))
+        foreach (var e in Entities(currency).Concat((moreAces ?? []).SelectMany(number => AceEntities(number))))
         {
             var c = (JsonObject)e.Config.DeepClone();
             c["name"] = e.Name;
@@ -260,7 +270,7 @@ public static class HaDiscovery
             c["origin"] = new JsonObject { ["name"] = "Kobracharmer", ["url"] = "https://github.com/gwiersma/kobracharmer" };
 
             var availability = new JsonArray(new JsonObject { ["topic"] = AppStatusTopic(s) });
-            if (NeedsPrinter.Contains(e.Key)) availability.Add(new JsonObject { ["topic"] = AvailabilityTopic(s, printer.Id) });
+            if (NeedsPrinter.Contains(e.Key) || e.Key.StartsWith("ace_", StringComparison.Ordinal)) availability.Add(new JsonObject { ["topic"] = AvailabilityTopic(s, printer.Id) });
             c["availability"] = availability;
             c["availability_mode"] = "all";
 
@@ -282,7 +292,13 @@ public static class HaDiscovery
 
     /// <summary>Empty retained configs: removes a printer's entities from HA (e.g. printer deleted).</summary>
     public static IEnumerable<string> ConfigTopics(HomeAssistantSettings s, string printerId) =>
-        Entities().Select(e => $"{s.DiscoveryPrefix}/{e.Component}/kobra_{printerId}/{e.Key}/config");
+        Entities().Concat(Enumerable.Range(1, MaxAces).SelectMany(number => AceEntities(number)))
+            .Select(e => $"{s.DiscoveryPrefix}/{e.Component}/kobra_{printerId}/{e.Key}/config");
+
+    /// <summary>The ACE a drying command is for ("ace_2_dry_start"), or null for the first one.</summary>
+    public static int? AceNumber(string topic) =>
+        System.Text.RegularExpressions.Regex.Match(topic, @"/cmd/ace_(\d)_dry_(start|stop)$") is { Success: true } match
+            ? int.Parse(match.Groups[1].Value) : null;
 
     public enum CommandKind
     {
@@ -310,7 +326,7 @@ public static class HaDiscovery
         if (!topic.StartsWith(prefix, StringComparison.Ordinal)) return ("", CommandKind.None);
         var parts = topic[prefix.Length..].Split('/');
         if (parts.Length != 3 || parts[1] != "cmd") return ("", CommandKind.None);
-        var kind = parts[2] switch
+        var kind = (AceNumber(topic) is { } number ? parts[2].Replace($"ace_{number}_", "ace_") : parts[2]) switch
         {
             "pause" => CommandKind.Pause,
             "resume" => CommandKind.Resume,
@@ -488,6 +504,9 @@ public class HomeAssistantMqttService(
         string? lastConfigKey = null, lastState = null, lastAvailability = null, lastPrinterId = null, lastPreviewFile = null, lastControls = null;
         var nextPreviewTry = DateTimeOffset.MinValue;
         var published = new HashSet<string>();
+        // ACE units after the first, per printer. One that is gone keeps its entities (they read "unknown"):
+        // a loose cable must not throw away their history in Home Assistant.
+        var moreAces = new Dictionary<string, SortedSet<int>>();
         var lastStatistics = new Dictionary<string, string>();
         try
         {
@@ -497,8 +516,15 @@ public class HomeAssistantMqttService(
 
                 // Discovery: every printer profile is a device; re-sent when profiles, names or firmware change.
                 var firmware = printerState.PrinterVersion;
+                if (appSettings.ActivePrinterId is { } activeId && printerState.ConnectionStatus == "connected")
+                    foreach (var box in printerState.AceBoxes.Skip(1))
+                    {
+                        if (!moreAces.TryGetValue(activeId, out var numbers)) moreAces[activeId] = numbers = [];
+                        numbers.Add(box.Id + 1);
+                    }
                 var currency = appSettings.FilamentPrices.Currency;
-                var configKey = string.Join('|', appSettings.Printers.Select(p => p.Id + ":" + p.Name)) + "|" + firmware + "|" + currency;
+                var configKey = string.Join('|', appSettings.Printers.Select(p => p.Id + ":" + p.Name)) + "|" + firmware + "|" + currency
+                    + "|" + string.Join(';', moreAces.Select(entry => entry.Key + ":" + string.Join(',', entry.Value)));
                 if (configKey != lastConfigKey)
                 {
                     foreach (var removed in published.Except(appSettings.Printers.Select(p => p.Id)).ToList())
@@ -512,7 +538,7 @@ public class HomeAssistantMqttService(
                     foreach (var p in appSettings.Printers)
                     {
                         var fw = p.Id == appSettings.ActivePrinterId ? firmware : null;
-                        foreach (var (topic, payload) in HaDiscovery.Configs(s, p, fw, currency)) await PublishAsync(client, topic, payload, true, ct);
+                        foreach (var (topic, payload) in HaDiscovery.Configs(s, p, fw, currency, moreAces.GetValueOrDefault(p.Id))) await PublishAsync(client, topic, payload, true, ct);
                         published.Add(p.Id);
                         if (p.Id != appSettings.ActivePrinterId) await PublishAsync(client, HaDiscovery.AvailabilityTopic(s, p.Id), HaDiscovery.Offline, true, ct);
                     }
@@ -665,8 +691,8 @@ public class HomeAssistantMqttService(
                 HaDiscovery.CommandKind.SpeedSilent => await SetSpeedModeAsync(1, ct),
                 HaDiscovery.CommandKind.SpeedStandard => await SetSpeedModeAsync(2, ct),
                 HaDiscovery.CommandKind.SpeedSport => await SetSpeedModeAsync(3, ct),
-                HaDiscovery.CommandKind.DryStart => await SetDryingAsync(true, ct),
-                HaDiscovery.CommandKind.DryStop => await SetDryingAsync(false, ct),
+                HaDiscovery.CommandKind.DryStart => await SetDryingAsync(true, HaDiscovery.AceNumber(topic), ct),
+                HaDiscovery.CommandKind.DryStop => await SetDryingAsync(false, HaDiscovery.AceNumber(topic), ct),
                 HaDiscovery.CommandKind.MoveStep1 => SetMoveStep(1),
                 HaDiscovery.CommandKind.MoveStep5 => SetMoveStep(5),
                 HaDiscovery.CommandKind.MoveStep10 => SetMoveStep(10),
@@ -736,10 +762,11 @@ public class HomeAssistantMqttService(
     private Task<bool> SetSpeedModeAsync(int mode, CancellationToken ct) =>
         printerMqtt.SendPrintUpdateAsync(new Dictionary<string, object> { ["print_speed_mode"] = mode }, ct);
 
-    /// <summary>Drying on the first ACE, with the preset for the loaded materials (as the web UI suggests).</summary>
-    private async Task<bool> SetDryingAsync(bool on, CancellationToken ct)
+    /// <summary>Drying on one ACE (the first without a number), with the preset for the loaded materials (as the web UI suggests).</summary>
+    private async Task<bool> SetDryingAsync(bool on, int? aceNumber, CancellationToken ct)
     {
-        if (printerState.AceBoxes.FirstOrDefault() is not { } box) return false;
+        var boxes = printerState.AceBoxes;
+        if ((aceNumber == null ? boxes.FirstOrDefault() : boxes.FirstOrDefault(b => b.Id == aceNumber - 1)) is not { } box) return false;
         var (temp, minutes) = HaDiscovery.DryingSettings(box);
         return await printerMqtt.SendDryingControlAsync(box.Id, on, temp, minutes, ct);
     }

@@ -1,5 +1,6 @@
 // Files page script: the files on the printer's local storage or USB drive.
 (() => {
+  const cleanup = window.cleanup;
   const $ = id => document.getElementById(id);
   const icon = shape => `<svg viewBox="0 0 24 24" aria-hidden="true">${shape}</svg>`;
   const FOLDER = icon('<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>');
@@ -17,17 +18,15 @@
   let printerId = null;
   let working = false;
   const previews = new Map();
+  const NO_PREVIEW = 'The printer has no picture of this file. It only keeps one for .gcode.3mf files.';
 
   const esc = text => String(text ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // The printer can put a date and time before the name: "20261207-185751-Part.gcode" for the queue's "Part.gcode".
+  const isJobFile = (name, jobName) => name === jobName || /^\d{8}-\d{6}-$/.test(name.slice(0, -jobName.length)) && name.endsWith(jobName);
   const joinPath = (base, name) => base === '/' ? name : `${base}/${name}`;
   const formatDate = value => value ? new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
 
-  function formatBytes(bytes) {
-    if (bytes == null) return '';
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  }
+  const formatBytes = window.cleanup.formatBytes;
 
   function message(id, text, kind = '') {
     $(id).textContent = text;
@@ -59,6 +58,7 @@
     select(null);
     renderBreadcrumb();
     $('fileTable').hidden = true;
+    $('usage').hidden = $('usageBar').hidden = true;
     showListStatus('Loading…');
     try {
       const res = await fetch(`/api/files?target=${target}&path=${encodeURIComponent(path)}`, { cache: 'no-store' });
@@ -80,6 +80,7 @@
       showListStatus('');
       $('fileTable').hidden = false;
       renderList();
+      renderUsage();
       const uploaded = selectName && files.find(f => !f.isDirectory && f.fileName === selectName);
       if (uploaded) select(uploaded, false);
     } catch {
@@ -197,6 +198,41 @@
     message('fileActionStatus', '');
     renderActions();
     previewFile(f);
+    find3d(f);
+  }
+
+  // The printer does not hand its files back, but the app keeps the G-code of what the queue printed.
+  // The size has to fit too: a file with the same name can come from elsewhere. The copy on the printer
+  // is a little larger when the app added a preview picture to it.
+  let model = null;
+
+  // Without a picture from the printer, the queue's own picture of that print.
+  function queuePicture() {
+    if (!model || !$('previewImg').hidden || !$('previewText').textContent || $('previewText').textContent === 'Loading preview…') return;
+    const shown = model;
+    const picture = new Image();
+    picture.onload = () => { if (model === shown) showPreview(picture.src); };
+    picture.src = `/api/queue/${encodeURIComponent(model.id)}/thumbnail`;
+  }
+
+  async function find3d(f) {
+    model = null;
+    $('view3d').hidden = $('no3dNote').hidden = true;
+    let jobs;
+    try {
+      const res = await fetch('/api/queue', { cache: 'no-store' });
+      if (!res.ok) return;
+      jobs = (await res.json()).jobs;
+    } catch { return; }
+    if (f !== selected) return;
+    const fits = job => f.sizeBytes == null || (f.sizeBytes >= job.sizeBytes && f.sizeBytes - job.sizeBytes < 1024 * 1024);
+    model = target === 'local' && path === '/'
+      ? jobs.filter(job => isJobFile(f.fileName, job.fileName) && job.startedAt && fits(job))
+        .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))[0] ?? null
+      : null;
+    $('view3d').hidden = !model;
+    $('no3dNote').hidden = Boolean(model);
+    queuePicture();
   }
 
   function renderActions() {
@@ -233,11 +269,13 @@
       if (data?.thumbnailBase64) {
         src = `data:image/png;base64,${data.thumbnailBase64}`;
         previews.set(key, src);
-      } else text = res.status === 503 ? 'No live connection to printer.' : 'No preview available for this file.';
+      } else text = res.status === 503 ? 'No live connection to printer.' : /\.3mf$/i.test(f.fileName) ? 'No preview available for this file.' : NO_PREVIEW;
     } catch {
       text = 'Could not reach server.';
     }
-    if (f === selected) showPreview(src, text);
+    if (f !== selected) return;
+    showPreview(src, text);
+    queuePicture();
   }
 
   async function act(url, body, fallback) {
@@ -271,6 +309,59 @@
       if (f === selected) message('fileActionStatus', error, 'err');
       else alert(error);
     } else if (session === listSession) loadFiles();
+  }
+
+  // --- Clean up: many files of the shown folder at once ---
+  function renderUsage() {
+    const own = files.filter(f => !f.isDirectory);
+    $('usage').hidden = $('usageBar').hidden = !own.length;
+    // The printer does not say how much room there is, so the bar divides what is used by age: what can go?
+    const size = keep => own.filter(f => keep(Date.now() - Date.parse(f.modifiedAt))).reduce((sum, f) => sum + (f.sizeBytes ?? 0), 0);
+    const month = 30 * 864e5;
+    cleanup.storageBar($('usageBar'), [
+      { label: 'Last month', size: size(age => age <= month), tone: 1 },
+      { label: '1 to 3 months old', size: size(age => age > month && age <= 3 * month), tone: 2 },
+      { label: 'Older than 3 months', size: size(age => age > 3 * month), tone: 3 },
+      { label: 'Date unknown', size: size(age => Number.isNaN(age)), tone: 'other' },
+    ]);
+    $('usageText').textContent = `${cleanup.count(own.length)}, ${formatBytes(own.reduce((sum, f) => sum + (f.sizeBytes ?? 0), 0))}${path === '/' ? '' : ' in this folder'}`;
+  }
+
+  async function openCleanup() {
+    const session = listSession;
+    // What the queue is sending or printing stays, and so does the print the printer has loaded.
+    const inUse = [];
+    if (target === 'local') {
+      if (status?.filename) inUse.push(status.filename);
+      try {
+        const res = await fetch('/api/queue', { cache: 'no-store' });
+        if (!res.ok) throw new Error();
+        for (const job of (await res.json()).jobs)
+          if (['Uploading', 'Starting', 'Printing'].includes(job.status)) inUse.push(job.fileName);
+      } catch {
+        alert('Could not check which files the queue is using. Try again.');
+        return;
+      }
+    }
+    if (session !== listSession) return;
+    const place = { target, path };
+    const result = await cleanup.open({
+      title: 'Clean up files',
+      place: `${target === 'usb' ? 'USB drive' : 'Local storage'} of ${printerName || 'the printer'}${path === '/' ? '' : `, folder ${path}`}. Folders are left alone.`,
+      from: 'the printer',
+      items: files.filter(f => !f.isDirectory).map(f => ({ name: f.fileName, size: f.sizeBytes, date: f.modifiedAt,
+        locked: inUse.some(name => isJobFile(f.fileName, name)) ? 'current print, stays' : '' })),
+      remove: item => act('/api/files/delete', { ...place, fileName: item.name }, `Could not delete ${item.name}.`),
+    });
+    if (!result) return;
+    // The printer does not say whether a delete worked, so the new list decides.
+    let left = 0;
+    if (place.target === target && place.path === path) {
+      await loadFiles();
+      left = result.deleted.filter(item => files.some(now => now.fileName === item.name)).length;
+    }
+    const text = [`Deleted ${cleanup.count(result.deleted.length - left)}.`, left ? `The printer kept ${cleanup.count(left)}.` : '', result.error ?? ''].filter(Boolean).join(' ');
+    message('uploadStatus', text, result.error || left ? 'err' : 'ok');
   }
 
   // --- Upload ---
@@ -358,6 +449,8 @@
   $('uploadInput').addEventListener('change', event => uploadFiles([...event.target.files]));
   $('printFile').addEventListener('click', () => { if (selected) startPrint(selected); });
   $('deleteFile').addEventListener('click', () => { if (selected) deleteFile(selected); });
+  $('openCleanup').addEventListener('click', openCleanup);
+  $('view3d').addEventListener('click', () => { if (model) window.layerViewer.open(model.id, model.fileName, model.metadata?.filamentColours?.[0]); });
   $('closePreview').addEventListener('click', () => dialog.close());
   dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
   dialog.addEventListener('close', () => { if (!wide.matches && selected) select(null); });

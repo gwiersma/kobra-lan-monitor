@@ -21,6 +21,27 @@ public static class LanCredentialDiscovery
     /// <summary>The printer's LAN info port. Only the fake printer in the tests changes it.</summary>
     internal static int InfoPort { get; set; } = 18910;
 
+    /// <summary>The model of the printer at this address, or why it can't be used, in words for the user.</summary>
+    public static async Task<(string? Model, string? Error)> TestAsync(string? host, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(host) || Uri.CheckHostName(host) == UriHostNameType.Unknown)
+            return (null, "That is not an IP address. It looks like 192.168.1.50.");
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(8));
+        try
+        {
+            return ((await DiscoverAsync(host, limit.Token)).ModelName, null);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            return (null, $"No printer answers at {host}. Check the address, that the printer is on, and that LAN mode is on.");
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return (null, $"Something answers at {host}, but not like a Kobra in LAN mode. Check the address, and turn LAN mode on.");
+        }
+    }
+
     public static async Task<LanCredentials> DiscoverAsync(string printerHost, CancellationToken ct)
     {
         var infoJson = await Http.GetStringAsync($"http://{printerHost}:{InfoPort}/info", ct);

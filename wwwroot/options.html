@@ -21,6 +21,7 @@
       <li><a href="/advanced.html#appearance">Appearance</a></li>
       <li><a href="/advanced.html#login-settings">Login and security</a></li>
       <li><a href="/advanced.html#home-assistant">Home Assistant</a></li>
+      <li><a href="/wizard.html">Setup guide</a></li>
     </ul></div>
     <div><p class="sections-name">Printer</p><ul>
       <li><a href="/advanced.html#diagnostics">Diagnostics</a></li>
@@ -44,7 +45,7 @@
         <div class="setting compact">
           <div class="setting-text">
             <label class="setting-name" for="plateAutoConfirm">Continue automatically when the camera sees an empty plate</label>
-            <p class="hint warn" id="plateAutoHint">Only turn that on once the check has been right for a while: a thin or transparent part can look empty.</p>
+            <p class="hint warn" id="plateAutoHint">The camera then looks every minute while a job waits, and the next print starts after two empty pictures in a row. Only turn that on once the check has been right for a while: a thin or transparent part can look empty. Also take the build plate off once and use Check again: the camera must not call that empty.</p>
           </div>
           <input class="switch" type="checkbox" name="autoConfirm" id="plateAutoConfirm" aria-describedby="plateAutoHint">
         </div>

@@ -25,6 +25,13 @@ internal static class PrinterEndpoints
                 model = p.Id == appSettings.ActivePrinterId && state.SlicerPrinterModel is { } m && m.Host == p.Host ? m.Name : null,
             })));
 
+        // Does a printer answer here, and is it one this app can talk to? For the setup guide; saves nothing.
+        app.MapPost("/api/printers/test", async (TestPrinterRequest req, CancellationToken ct) =>
+        {
+            var (model, error) = await LanCredentialDiscovery.TestAsync(req.Host?.Trim(), ct);
+            return error == null ? Results.Json(new { model }) : Results.BadRequest(new { error });
+        });
+
         app.MapPost("/api/printers", (AddPrinterRequest req) =>
         {
             if (string.IsNullOrWhiteSpace(req.Name) || string.IsNullOrWhiteSpace(req.Host))

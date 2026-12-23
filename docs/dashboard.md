@@ -14,9 +14,10 @@ The menu on the left (at the bottom on a phone) leads to **Print**, **Queue**, *
 - **Filament:** what each ACE slot holds and how much is left, with an estimate in grams for a 1 kg spool. The printer only reports this for spools with an Anycubic RFID tag. See [ACE Pro](ace.md).
 - **Up next:** the first jobs in the [queue](queue.md).
 - **Queue banner:** when the queue waits for the plate, a **Plate is clear** button appears on the dashboard too.
-- **Multiple printers:** add, rename and switch printers from the menu. One printer is connected at a time; switching reconnects.
+- **Several ACE units:** the card shows one at a time, first the one that feeds the printer. Swipe, or use the dots below it; an orange dot means that ACE is drying or too humid.
+- **Multiple printers:** switch, rename and remove printers from the menu. **Add a printer** opens the setup guide, which tests the connection and then takes you through the camera and the plate check. One printer is connected at a time; switching reconnects.
 - **Theme:** Automatic (follows your device), Light or Dark. Choose a colour scheme under **Settings → Appearance**.
 
 ## Files
 
-The **Files** page shows the printer's own storage and USB: browse folders, sort, upload by choosing or dropping a file (it uploads right away), and select a file to see its preview, print it or delete it. A file on USB can only be started on the printer's own screen: how the printer wants that over the network isn't documented.
+The **Files** page shows the printer's own storage and USB: browse folders, sort, upload by choosing or dropping a file (it uploads right away), and select a file to see its preview, print it or delete it. A file on USB can only be started on the printer's own screen: how the printer wants that over the network isn't documented. A file that was printed from the queue also has a 3D view; the printer does not hand its files back, so other files only show their preview picture. The page shows how much space the files take; the printer does not report how much is free. **Clean up** deletes many files at once: pick an age, check the list and confirm. The file of the current print is never selected.

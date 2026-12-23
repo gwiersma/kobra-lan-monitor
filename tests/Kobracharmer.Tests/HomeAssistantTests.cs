@@ -297,6 +297,9 @@ public class HaDiscoveryTests
     [InlineData("kobracharmer/abc123/cmd/speed_mode", "Sport", HaDiscovery.CommandKind.SpeedSport)]
     [InlineData("kobracharmer/abc123/cmd/speed_mode", "Ludicrous", HaDiscovery.CommandKind.None)]
     [InlineData("kobracharmer/abc123/cmd/ace_dry_start", "PRESS", HaDiscovery.CommandKind.DryStart)]
+    [InlineData("kobracharmer/abc123/cmd/ace_2_dry_start", "PRESS", HaDiscovery.CommandKind.DryStart)]
+    [InlineData("kobracharmer/abc123/cmd/ace_2_dry_stop", "PRESS", HaDiscovery.CommandKind.DryStop)]
+    [InlineData("kobracharmer/abc123/cmd/ace_2_dry_nothing", "PRESS", HaDiscovery.CommandKind.None)]
     [InlineData("kobracharmer/abc123/cmd/ace_dry_stop", "PRESS", HaDiscovery.CommandKind.DryStop)]
     [InlineData("kobracharmer/abc123/cmd/move_x_minus", "PRESS", HaDiscovery.CommandKind.MoveXMinus)]
     [InlineData("kobracharmer/abc123/cmd/move_y_plus", "PRESS", HaDiscovery.CommandKind.MoveYPlus)]
@@ -320,7 +323,48 @@ public class HaDiscoveryTests
 
     [Fact]
     public void Removing_a_printer_clears_every_config_topic() =>
-        Assert.Equal(HaDiscovery.Configs(S, Printer, null).Select(c => c.Topic), HaDiscovery.ConfigTopics(S, "abc123"));
+        Assert.Empty(HaDiscovery.Configs(S, Printer, null, moreAces: [2, 3, 4]).Select(c => c.Topic).Except(HaDiscovery.ConfigTopics(S, "abc123")));
+
+    /// <summary>The same capture with a second, drying ACE.</summary>
+    private static PrinterState TwoAces()
+    {
+        var state = new PrinterState();
+        var report = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "ace-pro-s1max-no-rfid.json")))!;
+        var boxes = report["data"]!["multi_color_box"]!.AsArray();
+        var second = boxes[0]!.DeepClone();
+        second["id"] = 1;
+        second["temp"] = 44;
+        boxes.Add(second);
+        using var document = JsonDocument.Parse(report.ToJsonString());
+        state.ApplyMessage("multiColorBox", document.RootElement);
+        return state;
+    }
+
+    [Fact]
+    public void Every_further_ace_gets_its_own_entities()
+    {
+        var status = ApiV1.BuildStatus(TwoAces().Snapshot(),
+            new QueueView("abc123", "Kobra", false, null, false, false, false, false, []));
+        Assert.Equal((1, 27), (status.Ace!.Number, status.Ace.Temp));
+        var more = Assert.Single(status.MoreAces!);
+        Assert.Equal((2, 44), (more.Number, more.Temp));
+
+        var one = HaDiscovery.Configs(S, Printer, null).Select(c => c.Topic).ToList();
+        var two = HaDiscovery.Configs(S, Printer, null, moreAces: [2]).ToList();
+        Assert.DoesNotContain(one, topic => topic.Contains("/ace_2_"));
+        Assert.Equal(one.Count(topic => topic.Contains("/ace_")), two.Count(c => c.Topic.Contains("/ace_2_")));
+        var temperature = JsonDocument.Parse(two.Single(c => c.Topic.EndsWith("/ace_2_temp/config")).Payload).RootElement;
+        Assert.Equal("ACE 2 temperature", temperature.GetProperty("name").GetString());
+        Assert.Equal(2, temperature.GetProperty("availability").GetArrayLength());
+        Assert.Contains("selectattr('number', 'eq', 2)", temperature.GetProperty("value_template").GetString());
+    }
+
+    [Fact]
+    public void A_drying_command_names_its_ace()
+    {
+        Assert.Null(HaDiscovery.AceNumber("kobracharmer/abc123/cmd/ace_dry_start"));
+        Assert.Equal(2, HaDiscovery.AceNumber("kobracharmer/abc123/cmd/ace_2_dry_start"));
+    }
 
     [Fact]
     public void Environment_overrides_settings_and_integration_is_off_by_default()

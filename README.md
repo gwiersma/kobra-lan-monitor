@@ -44,7 +44,7 @@ docker run -d --name kobracharmer -p 8899:8899 -v kobra-data:/app/data ghcr.io/g
 
 1. Turn on **LAN mode** on the printer.
 2. Open `http://<host>:8899`.
-3. Enter the printer's IP address, and choose a username and password for this app.
+3. Enter the printer's IP address, and choose a username and password for this app. The setup guide then takes you through the camera, the plate check, your slicer and Home Assistant.
 
 For Compose, the built-in slicer and Kubernetes, see [Installation](docs/installation.md).
 

@@ -10,7 +10,7 @@ const ICONS = {
 };
 
 const STATUS_LABELS = {
-  Held: 'On hold', Queued: 'Queued', Uploading: 'Uploading', Starting: 'Starting', Printing: 'Printing',
+  Held: 'Needs your OK', Queued: 'Queued', Uploading: 'Uploading', Starting: 'Starting', Printing: 'Printing',
   Completed: 'Done', Failed: 'Failed',
 };
 
@@ -76,19 +76,22 @@ function render(view) {
 
   document.getElementById('pausedCard').hidden = !view.paused;
   document.getElementById('pauseBtn').hidden = view.paused;
+  document.getElementById('pauseBtn').textContent = active || printerBusy ? 'Pause after this print' : 'Pause new prints';
   const failed = view.jobs.find(j => j.status === 'Failed' && view.paused);
   const refused = view.jobs.find(j => j.status === 'Queued' && j.error);
   document.getElementById('pausedHint').textContent = refused
-    ? `"${refused.fileName}" is still in line. ${refused.error}, then resume the queue and confirm the plate.`
+    ? `"${refused.fileName}" is still in line. ${refused.error}, then press Continue queue and confirm the plate.`
     : failed
-    ? `"${failed.fileName}" failed: ${failed.error || 'unknown error'}. Check the printer, then retry it or resume the queue.`
-    : 'No new jobs start until you resume.';
+    ? `"${failed.fileName}" failed: ${failed.error || 'unknown error'}. Check the printer, then retry it or press Continue queue.`
+    : active || printerBusy ? 'The print that is running goes on. After that nothing starts until you press Continue queue.'
+    : 'Nothing starts until you press Continue queue.';
   if (view.paused) btn.disabled = true;
 
   const upcoming = view.jobs.filter(j => !['Completed', 'Failed'].includes(j.status));
   pendingCount = view.jobs.filter(j => ['Queued', 'Held'].includes(j.status)).length;
   document.getElementById('clearBtn').hidden = pendingCount === 0;
   const pending = upcoming.filter(j => ['Queued', 'Held'].includes(j.status));
+  refreshStorage(view);
   const showCompleted = document.getElementById('showCompleted').checked;
   const history = view.jobs.filter(j => j.status === 'Failed' || (showCompleted && j.status === 'Completed'))
     .sort((a, b) => new Date(b.finishedAt || 0) - new Date(a.finishedAt || 0));
@@ -114,11 +117,12 @@ function render(view) {
         <h3 class="job-name">${name}</h3>
         ${jobFacts(j)}
         <div class="job-meta">${j.status === 'Queued' && !drying ? '' : `<span class="badge ${drying ? 'Drying' : esc(j.status)}">${esc(status)}</span>`}${esc(meta)}</div>
+        ${j.status === 'Held' ? '<p class="held-note">Does not print until you press <b>OK to print</b>.</p>' : ''}
         ${isPending ? '' : progressLine()}
       </div>
       ${jobSize(j)}
       <div class="job-controls">
-        ${j.status === 'Held' ? `<button class="primary" onclick="releaseJob('${id}')">Release</button>` : ''}
+        ${j.status === 'Held' ? `<button class="primary" onclick="releaseJob('${id}')">OK to print</button>` : ''}
         <span class="copies" role="group" aria-label="Copies">
           <button class="icon-btn" aria-label="Fewer copies" title="Fewer copies" ${j.copies <= Math.max(1, j.copiesDone + 1) ? 'disabled' : ''} onclick="setCopies('${id}', ${j.copies - 1})">${ICONS.minus}</button>
           <span>${j.copies === 1 ? '1 copy' : j.copies + ' copies'}</span>
@@ -277,7 +281,7 @@ function view3d(id) {
 // The G-code's own thumbnail, or one the server renders from the toolpath (#26); a placeholder if neither works.
 function jobThumb(j) {
   return `<button class="job-thumb" aria-label="View ${esc(j.fileName)} in 3D" title="View in 3D" onclick="view3d('${esc(j.id)}')">${ICONS.model}
-    <img loading="lazy" alt="" src="/api/queue/${encodeURIComponent(j.id)}/thumbnail" onload="this.classList.remove('waiting')" onerror="retryThumb(this)"></button>`;
+    <img loading="lazy" alt="" src="/api/queue/${encodeURIComponent(j.id)}/thumbnail" onload="this.classList.remove('waiting')" onerror="retryThumb(this)"><span class="thumb-3d" aria-hidden="true">3D</span></button>`;
 }
 
 // The server renders missing thumbnails in the background (#59), so ask again for a while.
@@ -329,7 +333,7 @@ async function refresh() {
 let pendingCount = 0;
 async function clearQueue() {
   const n = pendingCount;
-  if (!n || !confirm(`Remove ${n} waiting job${n === 1 ? '' : 's'} (including jobs on hold) from the queue? A print that is already running is not affected.`)) return;
+  if (!n || !confirm(`Remove ${n} waiting job${n === 1 ? '' : 's'} (including jobs that need your OK) from the queue? A print that is already running is not affected.`)) return;
   const res = await fetch('/api/queue/clear', { method: 'POST' });
   if (!res.ok) { setMsg('Could not clear the queue.', 'err'); return; }
   const { removed } = await res.json();
@@ -400,6 +404,67 @@ document.addEventListener('drop', event => {
   if (dragsFiles(event)) dropFiles([...event.dataTransfer.files]);
 });
 
+// --- The space the stored G-code takes (all printers together) ---
+let storage = null;
+let storageKey = '';
+async function refreshStorage(view, force) {
+  const key = view.jobs.map(j => j.id + j.status).join();
+  if (!force && key === storageKey) return;
+  storageKey = key;
+  try {
+    const res = await fetch('/api/queue/storage', { cache: 'no-store' });
+    if (!res.ok) throw new Error();
+    storage = await res.json();
+  } catch {
+    storageKey = '';   // try again at the next refresh
+    return;
+  }
+  const { usedBytes, freeBytes, totalBytes } = storage;
+  const size = cleanup.formatBytes;
+  const low = freeBytes != null && freeBytes < Math.min(500 * 1024 ** 2, totalBytes / 10);
+  const box = document.getElementById('queueStorage');
+  box.hidden = !usedBytes && !low;
+  box.classList.toggle('low', low);
+  document.getElementById('queueStorageText').textContent = `${size(usedBytes)} used`
+    + (freeBytes == null ? '' : `, ${size(freeBytes)} free of ${size(totalBytes)}`) + (low ? '. Almost full: clean up, or new prints may not fit.' : '');
+  const bar = document.getElementById('queueStorageBar');
+  bar.hidden = box.hidden || freeBytes == null;
+  bar.classList.toggle('low', low);
+  if (!bar.hidden) {
+    const finished = view.jobs.filter(j => ['Completed', 'Failed'].includes(j.status)).reduce((sum, j) => sum + (storage.jobs[j.id] ?? 0), 0);
+    cleanup.storageBar(bar, [
+      { label: 'Finished prints', size: finished, tone: 1 },
+      { label: 'Other jobs', size: usedBytes - finished, tone: 2 },
+      { label: 'Other data on this disk', size: Math.max(0, totalBytes - freeBytes - usedBytes), tone: 'other' },
+      { label: 'Free', size: freeBytes, tone: 'free' },
+    ]);
+  }
+  document.getElementById('queueCleanup').hidden = !view.jobs.some(j => ['Completed', 'Failed'].includes(j.status));
+}
+
+async function cleanUpQueue() {
+  await refreshStorage(lastView, true);
+  const result = await cleanup.open({
+    title: 'Clean up finished prints',
+    place: 'Deletes them from the history with their G-code, so you can no longer view them in 3D or print them again from here. Waiting jobs, statistics and the files on the printer stay.',
+    from: 'the history',
+    items: lastView.jobs.filter(j => ['Completed', 'Failed'].includes(j.status))
+      .map(j => ({ id: j.id, name: j.fileName, size: storage?.jobs[j.id] ?? j.sizeBytes, date: j.finishedAt || j.addedAt })),
+    async remove(item) {
+      try {
+        const res = await fetch('/api/queue/' + encodeURIComponent(item.id), { method: 'DELETE' });
+        if (res.ok || res.status === 404) return null;
+        return (await res.json().catch(() => null))?.error || `Could not delete ${item.name}.`;
+      } catch {
+        return 'Could not reach server.';
+      }
+    },
+  });
+  if (!result) return;
+  setMsg([`Deleted ${cleanup.count(result.deleted.length)}.`, result.error ?? ''].filter(Boolean).join(' '), result.error ? 'err' : 'ok');
+  refresh();
+}
+
 async function removeJob(id, fromHistory) {
   const job = lastView?.jobs.find(j => j.id === id);
   const name = job?.fileName ?? 'this job';
@@ -417,7 +482,7 @@ async function releaseJob(id) {
   const res = await fetch('/api/queue/' + encodeURIComponent(id) + '/release', { method: 'POST' });
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    setMsg(body?.error || 'Could not release the job.', 'err');
+    setMsg(body?.error || 'Could not put the job in line.', 'err');
   }
   refresh();
 }

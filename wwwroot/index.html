@@ -92,7 +92,8 @@
     <div class="drying-now" id="dryingNow"></div>
 
     <section class="filament" id="materialCard" aria-label="Filament" hidden>
-      <div id="aceUnits"></div>
+      <div class="ace-units" id="aceUnits"></div>
+      <div class="ace-dots" id="aceDots" role="group" aria-label="ACE units" hidden></div>
       <template id="aceUnitTemplate">
         <section class="ace-unit">
           <div class="ace-unit-heading">
@@ -243,10 +244,12 @@
       <button class="modal-close" onclick="closePrinterModal(event)">&times;</button>
       <h2>Printers</h2>
       <div id="printerList"></div>
+      <a class="apply-btn add-printer" id="addPrinter" href="/wizard.html?printer=new">Add a printer</a>
+      <div id="printerEdit" hidden>
       <div class="printer-add-row">
         <input type="text" id="printerFormName" placeholder="Name (e.g. Kobra S1 Max)">
         <input type="text" id="printerFormHost" placeholder="IP address">
-        <button class="apply-btn" id="printerFormBtn" onclick="submitPrinterForm()">Add printer</button>
+        <button class="apply-btn" id="printerFormBtn" onclick="submitPrinterForm()">Save changes</button>
       </div>
       <details class="camera-fields-details">
         <summary>Network camera (optional) — use a separate camera instead of the printer's own</summary>
@@ -259,6 +262,7 @@
           <input type="text" id="printerFormCamPath" placeholder="RTSP path (default: /Streaming/Channels/101/)">
         </div>
       </details>
+      </div>
       <div class="control-status" id="printerModalStatus"></div>
     </div>
   </div>
@@ -769,6 +773,69 @@
     }
 
     const aceUnits = new Map();
+    let shownAce = null;     // the id of the ACE in view
+    let aceChosen = false;   // someone picked one, so stop following the ACE that feeds the printer
+
+    // With more than one ACE the card shows one at a time: swipe, or use the dots.
+    function showAce(id, smooth) {
+      const list = document.getElementById('aceUnits');
+      const unit = aceUnits.get(id);
+      if (!unit) return;
+      shownAce = id;
+      markAce();
+      const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      list.scrollTo({ left: unit.element.offsetLeft - list.offsetLeft, behavior: smooth && !calm ? 'smooth' : 'instant' });
+    }
+
+    function markAce() {
+      for (const [id, unit] of aceUnits) unit.element.inert = aceUnits.size > 1 && id !== shownAce;
+      for (const dot of document.getElementById('aceDots').children) {
+        if (Number(dot.dataset.ace) === shownAce) dot.setAttribute('aria-current', 'true');
+        else dot.removeAttribute('aria-current');
+      }
+    }
+
+    function renderAceDots(boxes) {
+      const dots = document.getElementById('aceDots');
+      dots.hidden = boxes.length < 2;
+      while (dots.children.length > boxes.length) dots.lastElementChild.remove();
+      for (const [i, box] of boxes.entries()) {
+        let dot = dots.children[i];
+        if (!dot) {
+          dot = document.createElement('button');
+          dot.type = 'button';
+          dot.addEventListener('click', () => { aceChosen = true; showAce(Number(dot.dataset.ace), true); });
+          dots.append(dot);
+        }
+        dot.dataset.ace = box.id;
+        // The heat colour says that an ACE out of view is drying or too humid.
+        const state = box.dryingOn ? 'drying' : box.humidity > 40 ? 'too humid' : '';
+        dot.classList.toggle('busy', !!state);
+        dot.title = [`ACE ${box.id + 1}`, box.loadedSlot >= 0 ? 'loaded' : '', state].filter(Boolean).join(', ');
+        dot.setAttribute('aria-label', dot.title);
+      }
+      const feeding = boxes.find(box => box.loadedSlot >= 0) ?? boxes[0];
+      if (!aceUnits.has(shownAce)) { shownAce = null; aceChosen = false; }
+      if (feeding && (shownAce === null || !aceChosen && shownAce !== feeding.id)) showAce(feeding.id, shownAce !== null);
+      else markAce();
+    }
+
+    {
+      const list = document.getElementById('aceUnits');
+      let settled;
+      list.addEventListener('scroll', () => {
+        clearTimeout(settled);
+        settled = setTimeout(() => {
+          const away = unit => Math.abs(unit.element.offsetLeft - list.offsetLeft - list.scrollLeft);
+          const nearest = [...aceUnits].sort((a, b) => away(a[1]) - away(b[1]))[0];
+          if (!nearest || nearest[0] === shownAce) return;
+          shownAce = nearest[0];
+          aceChosen = true;
+          markAce();
+        }, 120);
+      }, { passive: true });
+      new ResizeObserver(() => { if (aceUnits.size > 1) showAce(shownAce, false); }).observe(list);
+    }
 
     function renderAceUnits(boxes, connected) {
       const container = document.getElementById('aceUnits');
@@ -807,6 +874,7 @@
         }
         renderDrying(unit);
       }
+      renderAceDots(boxes);
     }
 
     // What the climate inside the ACE means, in an icon, a number and a few words (#87).
@@ -1099,7 +1167,8 @@
       document.getElementById('printerFormCamUser').value = camUser || '';
       document.getElementById('printerFormCamPass').value = camPass || '';
       document.getElementById('printerFormCamPath').value = camPath || '';
-      document.getElementById('printerFormBtn').textContent = 'Save changes';
+      document.getElementById('printerEdit').hidden = false;
+      document.getElementById('addPrinter').hidden = true;
     }
 
     function cancelEditPrinter() {
@@ -1110,7 +1179,8 @@
       document.getElementById('printerFormCamUser').value = '';
       document.getElementById('printerFormCamPass').value = '';
       document.getElementById('printerFormCamPath').value = '';
-      document.getElementById('printerFormBtn').textContent = 'Add printer';
+      document.getElementById('printerEdit').hidden = true;
+      document.getElementById('addPrinter').hidden = false;
     }
 
     async function submitPrinterForm() {
@@ -1123,9 +1193,9 @@
       const statusEl = document.getElementById('printerModalStatus');
       if (!name || !host) { statusEl.textContent = 'Name and IP address are both required.'; return; }
 
-      const url = editingPrinterId ? `/api/printers/${editingPrinterId}` : '/api/printers';
-      const method = editingPrinterId ? 'PUT' : 'POST';
-      statusEl.textContent = editingPrinterId ? 'Saving...' : 'Adding...';
+      const url = `/api/printers/${editingPrinterId}`;
+      const method = 'PUT';
+      statusEl.textContent = 'Saving...';
 
       try {
         const res = await fetch(url, {
@@ -1212,7 +1282,7 @@
         title.textContent = 'Print queue paused';
         const refused = queued.find(j => j.error);
         hint.textContent = refused ? `"${refused.fileName}" is still in line. ${refused.error}.`
-          : failed ? `"${failed.fileName}" failed: ${failed.error || 'unknown error'}` : 'No new jobs start until you resume it.';
+          : failed ? `"${failed.fileName}" failed: ${failed.error || 'unknown error'}` : 'No new jobs start until you press Continue queue.';
         if (view.stuckTask && !refused) hint.textContent += ` The printer still holds an old print task (${view.stuckTask}) and may refuse new prints: turn it off and on first.`;
         btn.textContent = 'Open queue';
         btn.disabled = false;
@@ -1267,7 +1337,7 @@
           jobTime(job.metadata?.estimatedSeconds),
           [...new Set(job.metadata?.filamentTypes ?? [])].join(' and '),
           job.copies > 1 ? `copy ${job.copiesDone + 1} of ${job.copies}` : '',
-          job.status === 'Held' ? 'on hold' : '',
+          job.status === 'Held' ? 'needs your OK' : '',
         ].filter(Boolean).join(', '),
         short: shortages?.[job.id] ? 'Not enough filament left' : '',
       }));

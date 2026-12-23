@@ -44,6 +44,11 @@
     <div class="msg" id="uploadStatus" role="status"></div>
 
     <nav class="breadcrumb" id="fileBreadcrumb" aria-label="Folder" hidden></nav>
+    <div class="usage" id="usage" hidden>
+      <span><span id="usageText"></span><small id="usageNote">The printer does not report how much space is free.</small></span>
+      <button type="button" class="secondary" id="openCleanup">Clean up…</button>
+    </div>
+    <div class="storage" id="usageBar" hidden></div>
     <table class="file-table" id="fileTable" hidden>
       <thead>
         <tr>
@@ -66,6 +71,7 @@
       <div class="file-preview" id="filePreview">
         <img id="previewImg" alt="" hidden>
         <span id="previewText"></span>
+        <button type="button" class="secondary" id="view3d" hidden>View in 3D</button>
       </div>
       <h2 id="detailName"></h2>
       <dl class="file-facts">
@@ -77,6 +83,7 @@
         <button type="button" class="secondary danger" id="deleteFile">Delete</button>
       </div>
       <p class="action-note" id="actionNote" hidden></p>
+      <p class="action-note" id="no3dNote" hidden>There is no 3D view of this file: the printer does not hand its files back. Prints from the queue have one, as long as they are in its history.</p>
       <div class="msg" id="fileActionStatus" role="status"></div>
     </div>
   </aside>
@@ -87,6 +94,9 @@
   <button type="button" class="secondary" id="closePreview" autofocus>Close</button>
 </dialog>
 
+<script src="/model-view.js"></script>
+<script src="/layer-viewer.js"></script>
+<script src="/cleanup.js"></script>
 <script src="/files.js"></script>
 <script src="/auth.js"></script>
 </body>
