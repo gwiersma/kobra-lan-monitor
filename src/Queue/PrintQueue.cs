@@ -390,7 +390,7 @@ public class PrintQueue
                 if (state != null && PrinterStates.PlainIdle.Contains(state))
                 {
                     // We never saw how it ended (e.g. the app was down at the time).
-                    MarkFailed(job, "Print outcome unknown", now);
+                    MarkFailed(job, "The print ended without a result: it was stopped, or the app missed the end", now);
                     return true;
                 }
                 return false;

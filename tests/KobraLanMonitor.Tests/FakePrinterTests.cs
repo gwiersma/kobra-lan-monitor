@@ -306,6 +306,28 @@ public class FakePrinterTests
     }
 
     [Fact]
+    public async Task A_stopped_print_that_the_printer_still_lists_ends_the_job_and_pauses_the_queue()
+    {
+        await using var run = await Run.StartAsync(Ace);
+        var job = await run.AddAsync("one.gcode", OneColour);
+        await run.Printer.WaitForCommandAsync("/print", IsStart, run.Timeout);
+        run.Printer.PrinterStatus = "busy";
+        run.Printer.State = "printing";
+        await run.WaitForStatusAsync(job.Id, QueueJobStatus.Printing);
+
+        Assert.True(await run.Mqtt.SendPrintCommandAsync("stop", run.Timeout));
+        Assert.Equal("waiting", run.State.Snapshot().StopStatus);
+        // As on a real S1 Max (23/12/2026): the printer is free and cold, its project keeps printing.
+        await run.Printer.ReportAsync("tempature", new { type = "tempature", data = new { target_hotbed_temp = 0, target_nozzle_temp = 0 } });
+        run.Printer.PrinterStatus = "free";
+
+        await run.WaitForStatusAsync(job.Id, QueueJobStatus.Failed);
+        Assert.True(run.Queue.View().Paused);
+        Assert.NotNull(run.Queue.View().StuckTask);
+        Assert.Null(run.State.Snapshot().StopStatus);
+    }
+
+    [Fact]
     public async Task Start_to_an_empty_slot_is_refused_before_uploading()
     {
         await using var run = await Run.StartAsync(Ace);

@@ -33,6 +33,8 @@ public sealed class FakePrinter : IAsyncDisposable
     public int HttpPort { get; }
     public int MqttPort { get; }
     public string State { get; set; } = "free";
+    /// <summary>The printer's own state, next to its project's <see cref="State"/>; null leaves it out.</summary>
+    public string? PrinterStatus { get; set; }
     /// <summary>ACE units as the multiColorBox report's "multi_color_box" array.</summary>
     public object[] AceBoxes { get; set; } = [];
     public ConcurrentQueue<(string Topic, JsonElement Payload)> Commands { get; } = new();
@@ -106,6 +108,7 @@ public sealed class FakePrinter : IAsyncDisposable
                 type = "info",
                 data = new
                 {
+                    state = PrinterStatus,
                     urls = new { fileUploadurl = $"http://127.0.0.1:{HttpPort}/upload" },
                     project = new { state = State, progress = 0 },
                 },

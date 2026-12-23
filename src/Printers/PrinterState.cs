@@ -67,6 +67,62 @@ public class PrinterState
     [JsonIgnore]
     public string? StuckTask { get; private set; }
 
+    // A stopped print can also stay "printing" forever: on an S1 Max (23/12/2026) the printer said free,
+    // with every heater off, while the project still said printing at 2%. Unlike preheating this needs a
+    // few reports in a row without any progress, so a print that is just starting or ending is never
+    // taken for a stopped one.
+    internal const int StoppedPrintReports = 5;
+    internal static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(30);
+    // Busy states where a real print may well have its heaters off; only a leftover after our own stop.
+    private static readonly HashSet<string> LeftoverOnlyAfterStop = new(StringComparer.OrdinalIgnoreCase)
+        { "paused", "pausing", "resuming", "downloading", "updating" };
+    private int _leftoverReports;
+    private (string? File, int? Progress, int? Layer, int? Elapsed) _leftoverPrint;
+    private DateTimeOffset? _stopRequestedAt;
+
+    /// <summary>A stop command went out. It only counts as done once the printer isn't busy any more.</summary>
+    internal void StopRequested(DateTimeOffset now)
+    {
+        lock (_lock)
+            if (PrinterStates.IsBusy(State)) _stopRequestedAt = now;
+    }
+
+    /// <summary>"waiting" or "unconfirmed" (the printer is still busy after 30 s) after a stop, else null.</summary>
+    internal string? StopStatusAt(DateTimeOffset now)
+    {
+        lock (_lock)
+            return _stopRequestedAt is not { } at ? null : now - at > StopTimeout ? "unconfirmed" : "waiting";
+    }
+
+    // What the printer is doing, from its own state and that of its project. The project is more precise
+    // while a print runs, but it can outlive the print; then the printer's own state wins.
+    private string? ResolveState(string? printerStatus, JsonElement project, string? projectStatus)
+    {
+        StuckTask = null;
+        var hasProject = project.ValueKind == JsonValueKind.Object;
+        var claimed = hasProject ? projectStatus ?? State : State;
+        var printerFree = printerStatus != null && PrinterStates.PlainIdle.Contains(printerStatus);
+        var print = (Filename, Progress, CurrLayer, ElapsedTimeSeconds);
+        var unchanged = print == _leftoverPrint;
+        _leftoverPrint = print;
+
+        // No "project" at all says nothing about the print; an explicit null says there is none.
+        var leftover = printerFree && PrinterStates.IsBusy(claimed) && (hasProject
+            ? NozzleTargetTemp == 0 && BedTargetTemp == 0 &&
+              (_stopRequestedAt != null || !LeftoverOnlyAfterStop.Contains(claimed!))
+            : project.ValueKind == JsonValueKind.Null);
+        _leftoverReports = !leftover ? 0 : unchanged ? _leftoverReports + 1 : 1;
+
+        // After a print is stopped during preheating, the project can stay "preheating" (seen live
+        // 08/12/2026). With no heater on it is not preheating, so that needs no further reports.
+        var stoppedPreheat = leftover && hasProject && string.Equals(claimed, "preheating", StringComparison.OrdinalIgnoreCase);
+        if (!stoppedPreheat && _leftoverReports < StoppedPrintReports) return claimed;
+
+        // Still worth a warning: the task can make the printer refuse new prints.
+        if (hasProject) StuckTask = string.IsNullOrEmpty(Filename) ? "unknown file" : Filename;
+        return printerStatus;
+    }
+
     private readonly Lock _lock = new();
     private DateTimeOffset? _idleForMotionAt;
 
@@ -97,6 +153,9 @@ public class PrinterState
             ConnectionStatus = "connecting";
             _idleForMotionAt = null;
             StuckTask = null;
+            _leftoverReports = 0;
+            _leftoverPrint = default;
+            _stopRequestedAt = null;
             Error = null;
             State = null;
             Progress = null;
@@ -161,7 +220,6 @@ public class PrinterState
                     if (project.ValueKind == JsonValueKind.Object)
                     {
                         projectStatus = ReadString(project, "state");
-                        if (projectStatus != null) State = projectStatus;
                         if (project.TryGetProperty("progress", out var p) && p.TryGetInt32(out var progress))
                             Progress = progress;
                         if (project.TryGetProperty("curr_layer", out var cl) && cl.TryGetInt32(out var currLayer))
@@ -184,19 +242,11 @@ public class PrinterState
                             Filename = fn.GetString();
                     }
 
-                    // After a print is stopped during preheating, the printer can keep reporting that
-                    // project as "preheating" while it says "free" itself (seen live 08/12/2026). With
-                    // no heater on it is not preheating: the printer's own state wins. A real preheat
-                    // has a target temperature, so it stays busy.
-                    StuckTask = null;
-                    if (string.Equals(State, "preheating", StringComparison.OrdinalIgnoreCase) &&
-                        printerStatus != null && PrinterStates.PlainIdle.Contains(printerStatus) &&
-                        NozzleTargetTemp == 0 && BedTargetTemp == 0)
-                    {
-                        State = projectStatus = printerStatus;
-                        // Still worth a warning: the task can make the printer refuse new prints.
-                        StuckTask = string.IsNullOrEmpty(Filename) ? "unknown file" : Filename;
-                    }
+                    // Set once: other threads read State without the lock, so it must never pass through
+                    // a value that is corrected right after.
+                    State = ResolveState(printerStatus, project, projectStatus);
+                    if (StuckTask != null) projectStatus = State;
+                    if (!PrinterStates.IsBusy(State)) _stopRequestedAt = null;
 
                     if (project.ValueKind != JsonValueKind.Undefined)
                     {
@@ -385,7 +435,7 @@ public class PrinterState
                 PrinterVersion, primaryAce?.Version,
                 LatestOtaData, LatestOtaAt,
                 LastUpdated, RawByTopic.ToDictionary(kv => kv.Key, kv => kv.Value), _aceBoxes)
-                { CanMove = CanMove };
+                { CanMove = CanMove, StopStatus = StopStatusAt(DateTimeOffset.UtcNow) };
         }
     }
 }
@@ -424,6 +474,9 @@ public record PrinterStateSnapshot(
     IReadOnlyList<AceBox> AceBoxes)
 {
     public bool CanMove { get; init; }
+
+    /// <summary>After a stop from this app: "waiting", or "unconfirmed" when the printer is still busy after 30 s.</summary>
+    public string? StopStatus { get; init; }
 }
 
 // Status 5 means loaded and ready (community captures: Rinkhals, Kobralink, kobracontrol).

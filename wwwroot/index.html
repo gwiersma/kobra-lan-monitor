@@ -866,7 +866,7 @@
         connText.textContent = s.connectionStatus.charAt(0).toUpperCase() + s.connectionStatus.slice(1);
 
         document.getElementById('stateBadge').textContent = s.state || 'Unknown';
-        renderPauseButton(s.state, s.connectionStatus === 'connected');
+        renderPauseButton(s.state, s.connectionStatus === 'connected', s.stopStatus);
         document.getElementById('filename').textContent = s.filename || '';
         updatePrintThumb(s.filename);
 
@@ -1063,13 +1063,25 @@
     // Pause/resume toggle (#88). Follows the printer's own state, so a pause from the printer screen
     // or Slicer Next also turns it into Resume. Waits for the state to change after a click.
     let pauseRequest = null; // { from, at }
+    // The command being sent doesn't mean the printer stopped: the app follows that (also for a stop from
+    // Home Assistant or the API) and says so in stopStatus.
+    let shownStopStatus = null;
 
-    function renderPauseButton(state, connected) {
+    function renderStopStatus(stopStatus) {
+      const status = document.getElementById('pauseStatus');
+      if (stopStatus === 'unconfirmed')
+        status.textContent = 'The printer has not confirmed the stop. Check the printer, and stop it on its own screen if it is still moving or heating.';
+      else if (stopStatus) status.textContent = 'Stopping: waiting for the printer…';
+      else if (shownStopStatus) status.textContent = '';
+      shownStopStatus = stopStatus;
+    }
+
+    function renderPauseButton(state, connected, stopStatus = shownStopStatus) {
       const actions = document.getElementById('printActions');
       const button = document.getElementById('pauseBtn');
       const paused = state === 'paused';
       const moving = state === 'pausing' || state === 'resuming';
-      actions.hidden = !(state === 'printing' || paused || moving || pauseRequest);
+      actions.hidden = !(state === 'printing' || paused || moving || pauseRequest || stopStatus);
       if (pauseRequest && (state !== pauseRequest.from || Date.now() - pauseRequest.at > 20000)) {
         if (state === pauseRequest.from) document.getElementById('pauseStatus').textContent = 'The printer did not respond yet.';
         pauseRequest = null;
@@ -1079,6 +1091,7 @@
       button.classList.toggle('on', paused && !goingTo);
       button.disabled = !connected || !!goingTo || !(state === 'printing' || paused);
       document.getElementById('stopBtn').disabled = !connected || state === 'stopping';
+      renderStopStatus(stopStatus);
     }
 
     async function togglePause() {
@@ -1109,7 +1122,7 @@
       status.textContent = 'Stopping…';
       try {
         const res = await fetch('/api/print/stop', { method: 'POST' });
-        status.textContent = res.ok ? 'Stop command sent.' : 'Failed: no live connection to the printer.';
+        if (!res.ok) status.textContent = 'Failed: no live connection to the printer.';
       } catch {
         status.textContent = 'Failed: the app did not answer.';
       } finally {
@@ -1705,6 +1718,7 @@
         const refused = queued.find(j => j.error);
         hint.textContent = refused ? `"${refused.fileName}" is still in line. ${refused.error}.`
           : failed ? `"${failed.fileName}" failed: ${failed.error || 'unknown error'}` : 'No new jobs start until you resume it.';
+        if (view.stuckTask && !refused) hint.textContent += ` The printer still holds an old print task (${view.stuckTask}) and may refuse new prints: turn it off and on first.`;
         btn.textContent = 'Open queue';
         btn.disabled = false;
         btn.onclick = () => { location.href = '/queue.html'; };
