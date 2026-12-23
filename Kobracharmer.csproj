@@ -39,12 +39,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="Data\firmware-manifest.json" Condition="Exists('Data\firmware-manifest.json')">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-  </ItemGroup>
-
-  <ItemGroup>
     <!-- Local publish output folders inside the project root aren't app source; keep them out of the
          Web SDK's default Content glob so stray dev data isn't re-published. -->
     <Compile Remove="tests/**" />

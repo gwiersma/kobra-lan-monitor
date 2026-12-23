@@ -23,6 +23,34 @@
   --heat: #f4ac64; --heat-bg: #392a1b; --heat-line: #6b4a29;
   --rail: #0d2c2e; --rail-active: #1c4a4c; --rail-line: #235254;
 }
+/* Colour schemes: one hue drives every neutral, the accent and the rail. The lightness is fixed, so the
+   contrast stays the same for any hue. The state colours (good, bad, heat) never change. */
+:root[data-scheme] {
+  --bg: oklch(0.92 calc(var(--chroma) * 0.1) var(--hue)); --card: oklch(0.982 calc(var(--chroma) * 0.03) var(--hue));
+  --well: oklch(0.945 calc(var(--chroma) * 0.07) var(--hue)); --text: oklch(0.23 calc(var(--chroma) * 0.18) var(--hue));
+  --muted: oklch(0.45 calc(var(--chroma) * 0.22) var(--hue)); --border: oklch(0.84 calc(var(--chroma) * 0.16) var(--hue));
+  --accent: oklch(0.45 var(--chroma) var(--hue)); --on-accent: #ffffff;
+  --rail: oklch(0.33 calc(var(--chroma) * 0.62) var(--hue)); --rail-active: oklch(0.43 calc(var(--chroma) * 0.7) var(--hue));
+  --rail-line: oklch(0.48 calc(var(--chroma) * 0.6) var(--hue)); --rail-text: oklch(0.9 calc(var(--chroma) * 0.18) var(--hue));
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-scheme]:not([data-theme="light"]) {
+    --bg: oklch(0.235 calc(var(--chroma) * 0.14) var(--hue)); --card: oklch(0.28 calc(var(--chroma) * 0.16) var(--hue));
+    --well: oklch(0.25 calc(var(--chroma) * 0.15) var(--hue)); --text: oklch(0.94 calc(var(--chroma) * 0.08) var(--hue));
+    --muted: oklch(0.76 calc(var(--chroma) * 0.18) var(--hue)); --border: oklch(0.4 calc(var(--chroma) * 0.2) var(--hue));
+    --accent: oklch(0.79 calc(var(--chroma) * 0.9) var(--hue)); --on-accent: oklch(0.22 calc(var(--chroma) * 0.4) var(--hue));
+    --rail: oklch(0.265 calc(var(--chroma) * 0.4) var(--hue)); --rail-active: oklch(0.38 calc(var(--chroma) * 0.55) var(--hue));
+    --rail-line: oklch(0.42 calc(var(--chroma) * 0.5) var(--hue)); --rail-text: oklch(0.9 calc(var(--chroma) * 0.18) var(--hue));
+  }
+}
+:root[data-scheme][data-theme="dark"] {
+  --bg: oklch(0.235 calc(var(--chroma) * 0.14) var(--hue)); --card: oklch(0.28 calc(var(--chroma) * 0.16) var(--hue));
+  --well: oklch(0.25 calc(var(--chroma) * 0.15) var(--hue)); --text: oklch(0.94 calc(var(--chroma) * 0.08) var(--hue));
+  --muted: oklch(0.76 calc(var(--chroma) * 0.18) var(--hue)); --border: oklch(0.4 calc(var(--chroma) * 0.2) var(--hue));
+  --accent: oklch(0.79 calc(var(--chroma) * 0.9) var(--hue)); --on-accent: oklch(0.22 calc(var(--chroma) * 0.4) var(--hue));
+  --rail: oklch(0.265 calc(var(--chroma) * 0.4) var(--hue)); --rail-active: oklch(0.38 calc(var(--chroma) * 0.55) var(--hue));
+  --rail-line: oklch(0.42 calc(var(--chroma) * 0.5) var(--hue)); --rail-text: oklch(0.9 calc(var(--chroma) * 0.18) var(--hue));
+}
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 ::selection { background: var(--accent); color: var(--on-accent); }

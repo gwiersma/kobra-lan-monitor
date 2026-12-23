@@ -63,14 +63,14 @@ The printer must be reachable on your network in **LAN mode** (the connection Sl
 | [REST API](docs/api.md) | Endpoints and examples |
 | [Login options](docs/login.md) | Local login, single sign-on, recovery |
 | [Upkeep](docs/maintenance.md) | Statistics, costs, nozzle, spools |
-| [Settings](docs/advanced.md) | Firmware, diagnostics, time-lapses |
+| [Settings](docs/advanced.md) | Plate camera, login, Home Assistant, diagnostics |
 | [Security updates](docs/security.md) | Scans and rebuilt images |
 
 ## Known limitations
 
 - This uses an undocumented protocol. A firmware update can change or break it without warning.
 - No raw G-code (homing, arbitrary M/G-codes): the stock LAN protocol doesn't offer it. Only custom firmware such as Rinkhals has that.
-- No firmware update notifications: the printer doesn't report available updates over LAN (see #91).
+- No firmware updates or update notifications: the printer doesn't report available updates over LAN, and Anycubic publishes no list the app could check (see #91). Update on the printer's own screen.
 - One printer is connected at a time.
 - ACE slot mapping at print start follows community captures and is being verified on a printer.
 

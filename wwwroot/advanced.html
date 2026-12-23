@@ -22,17 +22,12 @@
       <li><a href="/options.html#camera">Plate camera</a></li>
     </ul></div>
     <div><p class="sections-name">App</p><ul>
+      <li><a href="/advanced.html#appearance">Appearance</a></li>
       <li><a href="/advanced.html#login-settings" aria-current="true">Login and security</a></li>
       <li><a href="/advanced.html#home-assistant">Home Assistant</a></li>
     </ul></div>
     <div><p class="sections-name">Printer</p><ul>
-      <li><a href="/advanced.html#firmware">Firmware</a></li>
       <li><a href="/advanced.html#diagnostics">Diagnostics</a></li>
-      <li><a href="/advanced.html#time-lapse">Time-lapse videos</a></li>
-    </ul></div>
-    <div><p class="sections-name">Experimental</p><ul>
-      <li><a href="/advanced.html#experimental">Unconfirmed commands</a></li>
-      <li><a href="/advanced.html#not-possible">Not possible</a></li>
     </ul></div>
   </nav>
   <div class="content">
@@ -159,54 +154,27 @@
       </div>
     </section>
 
-    <section class="section" id="firmware" aria-labelledby="firmwareTitle">
-      <div class="section-head"><h2 id="firmwareTitle">Firmware</h2></div>
+    <section class="section" id="appearance" aria-labelledby="appearanceTitle">
+      <div class="section-head">
+        <h2 id="appearanceTitle">Appearance</h2>
+        <p>Changes apply right away, on this browser only.</p>
+      </div>
       <div class="panel">
-        <div class="setting compact">
-          <div class="setting-text">
-            <h3 class="setting-name">Check for a new version <span class="confidence">Live-verified</span></h3>
-            <p class="hint">Compares your printer's version against a public firmware list. No cloud needed.</p>
-            <details class="why"><summary>How we know</summary><p>Current version comes from the printer's own LAN status report. Latest version comes from
-              <a href="https://github.com/jbatonnet/Rinkhals.Firmwares" target="_blank" rel="noopener">jbatonnet/Rinkhals.Firmwares</a>,
-              a real, checksummed, actively maintained mirror (Rinkhals' own build tooling uses this exact source). It's a
-              community mirror, not Anycubic's own server: Anycubic doesn't publish a public direct-download page for this
-              model at all. The files ultimately came from real printers' own downloads, mirrored by the community.</p></details>
-          </div>
-          <div class="setting-side"><button type="button" class="primary" id="publicCheckBtn" onclick="checkPublicFirmware()">Check for updates</button></div>
-          <div class="setting-result">
-            <div class="msg" id="publicCheckStatus" role="status"></div>
-            <div class="extra" id="publicCheckDetail" hidden>
-              <p class="hint" id="publicCheckChanges"></p>
-              <div><a class="primary" id="publicDownloadLink" href="#" target="_blank" rel="noopener" onclick="showUsbHowTo()">Download</a></div>
-            </div>
-            <div class="extra" id="usbHowTo" hidden>
-              <h3>How to install via USB</h3>
-              <ol class="hint">
-                <li>Format a USB drive as FAT32.</li>
-                <li>Create a folder at the drive's root named exactly <code>help_sos_</code>.</li>
-                <li>Put the file inside, renamed to exactly <code>update.swu</code>.</li>
-                <li>Insert it into the powered-on printer. It applies automatically.</li>
-              </ol>
-            </div>
-          </div>
+        <div class="setting">
+          <label class="setting-name" for="themeSelect">Light or dark</label>
+          <select id="themeSelect">
+            <option value="auto">Automatic (follows your device)</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
         </div>
-        <div class="setting compact">
-          <div class="setting-text">
-            <h3 class="setting-name">Cloud update status <span class="confidence">Live-verified</span></h3>
-            <p class="hint">Shows what the printer's own cloud connection last reported. This is the only source for the ACE Pro's version, but it needs the cloud, which is off in LAN mode.</p>
-            <details class="why"><summary>How we know</summary><p>Not an active query: there is no command to ask the printer "check now" (confirmed via Rinkhals' own working
-              reference implementation). If LAN mode is on (the normal way this printer runs), the printer has no cloud
-              connection at all and there's genuinely nothing new to show. That's expected, not a failure. Confirmed working
-              live 14/09/2026: caught a real passive update report during a brief window the printer was cloud-connected
-              (real device_unionid, machine_version, firmware_version all present).</p></details>
-          </div>
-          <div class="setting-side"><button type="button" class="secondary" id="firmwareCheckBtn" onclick="checkForUpdates()">Re-read cloud status</button></div>
-          <div class="setting-result">
-            <p>Printer <b id="printerVersion">--</b><span id="aceProVersionRow" hidden>, ACE Pro <b id="aceProVersion">--</b></span></p>
-            <div class="msg" id="firmwareStatus" role="status"></div>
-            <div class="msg" id="firmwareLastChecked"></div>
-            <pre class="raw" id="firmwareRaw" hidden></pre>
-          </div>
+        <fieldset class="setting scheme-setting">
+          <legend class="setting-name">Colour scheme</legend>
+          <div class="schemes" id="schemes"></div>
+        </fieldset>
+        <div class="setting">
+          <div class="setting-text"><label class="setting-name" for="schemeHue">Your own colour</label><p class="hint">Drag to pick any hue. Warnings, drying and the stop button keep their own colours.</p></div>
+          <input type="range" class="hue" id="schemeHue" min="0" max="359" step="1">
         </div>
       </div>
     </section>
@@ -216,11 +184,15 @@
       <div class="panel">
         <div class="setting compact">
           <div class="setting-text">
-            <h3 class="setting-name">Toolhead position <span class="confidence">Live-verified</span></h3>
+            <h3 class="setting-name">Firmware version</h3>
+            <p class="hint">Install updates on the printer's own screen. The app can't install them or see whether there is a newer one.</p>
+          </div>
+          <div class="setting-side"><p>Printer <b id="printerVersion">--</b><span id="aceProVersionRow" hidden>, ACE Pro <b id="aceProVersion"></b></span></p></div>
+        </div>
+        <div class="setting compact">
+          <div class="setting-text">
+            <h3 class="setting-name">Toolhead position</h3>
             <p class="hint">Live X, Y and Z readout, useful for fault or G-code diagnostics.</p>
-            <details class="why"><summary>How we know</summary><p>Real command: <code>axis:query</code>. Confirmed working live 14/09/2026: the printer answers with a genuine
-              <code>axis</code> report carrying real coordinates. It just doesn't echo back the request's own ID the way
-              file and video queries do, so the app matches the reply by type instead of ID for this specific command.</p></details>
           </div>
           <div class="setting-side"><button type="button" class="secondary" onclick="queryPosition()">Read position</button></div>
           <div class="setting-result">
@@ -231,119 +203,7 @@
       </div>
     </section>
 
-    <section class="section" id="time-lapse" aria-labelledby="timelapseTitle">
-      <div class="section-head">
-        <h2 id="timelapseTitle">Time-lapse videos</h2>
-        <p>Starting or stopping a time-lapse isn't a separate action: you choose it in Slicer Next when you send the print.</p>
-      </div>
-      <div class="panel">
-        <div class="setting compact">
-          <div class="setting-text">
-            <h3 class="setting-name">Videos on the printer <span class="confidence">Live-verified</span></h3>
-            <p class="hint">Lists the time-lapses stored on the printer. Exporting a video to your PC isn't possible over LAN, see <a href="#not-possible">Not possible</a>.</p>
-            <details class="why"><summary>How we know</summary><p>Real command: <code>file:listVideo</code>, the same confirmed family as the local and USB file browser. Confirmed
-              working live 13/09/2026 (2 real files returned).</p></details>
-          </div>
-          <div class="setting-side"><button type="button" class="secondary" onclick="listVideos()">Show videos</button></div>
-          <div class="setting-result">
-            <div class="file-list-status" id="videoListStatus" role="status"></div>
-            <div class="file-list" id="videoList"></div>
-          </div>
-        </div>
-      </div>
-    </section>
 
-    <section class="section" id="experimental" aria-labelledby="experimentalTitle">
-      <div class="section-head">
-        <h2 id="experimentalTitle">Unconfirmed commands</h2>
-        <p>Real strings found in the firmware (or in one case, a best-effort guess). They send cleanly with no error, but
-          haven't been confirmed to do anything on real hardware. They stay here because a real command name is still a
-          lead for whoever finds the right payload or precondition.</p>
-      </div>
-      <div class="panel">
-        <div class="setting compact" id="aceBoxSelector" hidden>
-          <label class="setting-name" for="aceBoxSelect">ACE to use</label>
-          <select id="aceBoxSelect"></select>
-        </div>
-        <div class="setting compact">
-          <div class="setting-text">
-            <h3 class="setting-name">Disable steppers <span class="confidence">Wire-confirmed</span></h3>
-            <p class="hint">Releases all axis motors, handy after a print or before moving the gantry by hand.</p>
-            <details class="why"><summary>How we know</summary><p>Real command: <code>axis:turnOff</code>. Update, 14/09/2026: sends cleanly and the printer never rejects it, but a
-              real physical check found no effect: the gantry stayed tight after sending. Either a required field is missing,
-              or this command does something other than what its name implies. Watch the gantry directly; don't trust "Sent"
-              alone as confirmation.</p></details>
-          </div>
-          <div class="setting-side"><button type="button" class="secondary" onclick="disableSteppers()">Disable</button></div>
-          <div class="setting-result"><div class="msg" id="stepperResult" role="status"></div></div>
-        </div>
-        <div class="setting compact">
-          <div class="setting-text">
-            <h3 class="setting-name">Feed filament <span class="confidence">Wire-confirmed</span></h3>
-            <p class="hint">Loads filament from the given slot.</p>
-            <details class="why"><summary>How we know</summary><p>Real command: <code>multiColorBox:feedFilament</code>. The field names (<code>box_id</code>/<code>slot_index</code>)
-              are confirmed from the firmware's own struct, but the overall payload shape is a best-effort guess, not
-              live-verified. Update, 14/09/2026: sends fine and the printer accepts it without error, but a real test, first
-              with <code>box_id</code> hardcoded to 0, then with the ACE Pro's own real reported box id, fed nothing
-              physically either time. The command name is real; the exact shape or precondition it needs still isn't known.</p></details>
-          </div>
-          <div class="setting-side">
-            <label for="feedSlotIndex">Slot</label>
-            <input type="number" id="feedSlotIndex" value="0" min="0" max="3">
-            <button type="button" class="secondary" id="feedAceBtn" onclick="feedFilament()" disabled>Feed</button>
-          </div>
-          <div class="setting-result"><div class="msg" id="feedResult" role="status"></div></div>
-        </div>
-        <div class="setting compact">
-          <div class="setting-text">
-            <h3 class="setting-name">Unwind filament <span class="confidence">Guess</span></h3>
-            <p class="hint">A guessed command name. Sending successfully doesn't confirm it's right.</p>
-            <details class="why"><summary>How we know</summary><p>Guessed command: <code>multiColorBox:unwindFilament</code>. It mirrors the confirmed <code>feedFilament</code> name by
-              symmetry only, no literal match found in the firmware. A genuine separate <code>UnwindFilament</code>
-              controller method does exist, but it's unconfirmed whether it's reachable this way, or only via a
-              still-undeciphered separate API on port 80. Update, 14/09/2026: sends fine, fed nothing. That is the same
-              result as the confirmed feedFilament name above, which doesn't distinguish "wrong guess" from "right guess,
-              wrong shape or precondition".</p></details>
-          </div>
-          <div class="setting-side">
-            <label for="unwindSlotIndex">Slot</label>
-            <input type="number" id="unwindSlotIndex" value="0" min="0" max="3">
-            <button type="button" class="secondary" id="unwindAceBtn" onclick="unwindFilament()" disabled>Unwind</button>
-          </div>
-          <div class="setting-result"><div class="msg" id="unwindResult" role="status"></div></div>
-        </div>
-      </div>
-      <div class="group">
-        <h3>What the labels mean</h3>
-        <dl class="legend">
-          <dt>Live-verified</dt><dd>Confirmed working against real hardware.</dd>
-          <dt>Wire-confirmed</dt><dd>A real command, a literal string in the firmware. It may still be untested, or may send cleanly with no confirmed physical effect.</dd>
-          <dt>Guess</dt><dd>A best-effort naming guess with no literal match in the firmware at all.</dd>
-        </dl>
-      </div>
-    </section>
-
-    <section class="section" id="not-possible" aria-labelledby="notPossibleTitle">
-      <div class="section-head">
-        <h2 id="notPossibleTitle">Not possible</h2>
-        <p>Checked, and confirmed not to be available to this app over LAN.</p>
-      </div>
-      <ul class="panel plain-list rows">
-        <li><h3>Z-offset and auto-leveling</h3>
-          <p class="hint">Internal-only dispatcher, no external MQTT gateway (checked, including port 80's separate API).</p></li>
-        <li><h3>Exclude object</h3>
-          <p class="hint">A raw Klipper status field, not an MQTT command. This app doesn't talk to the Klipper socket directly.</p></li>
-        <li><h3>Rename files</h3>
-          <p class="hint">No such command anywhere in the firmware's exposed API.</p></li>
-        <li><h3>Export a time-lapse video to your PC</h3>
-          <p class="hint">On the touchscreen, Export copies the file straight from the printer's storage to a USB drive in the printer. No network command is involved, so no app can trigger it remotely.</p>
-          <details class="why"><summary>How we know</summary><p>Confirmed both live (Print, Videos, select a video, Export, on
-            the real touchscreen) and in the firmware's own code: the button calls a plain native file-copy function
-            directly, in-process. The touchscreen app runs natively on the printer's own Linux system with direct access to
-            both its own storage and the USB mount, so copying between them needs no network layer at all. That's exactly why
-            it silently does nothing without a USB drive present.</p></details></li>
-      </ul>
-    </section>
   </div>
 
   <dialog id="printerModal" aria-labelledby="printerModalTitle" onclick="closePrinterModal(event)">
@@ -381,131 +241,27 @@ function showSection() {
 window.addEventListener('hashchange', showSection);
 showSection();
 
-async function post(url, body) {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  return { ok: res.ok, status: res.status, data: await res.json().catch(() => null) };
+function showAppearance() {
+  const { theme, scheme, schemes } = window.appearance;
+  document.getElementById('themeSelect').value = theme;
+  document.getElementById('schemes').querySelectorAll('input').forEach(input => { input.checked = input.value === scheme; });
+  const custom = /^hue-(\d+)$/.exec(scheme);
+  document.getElementById('schemeHue').value = custom ? custom[1] : schemes[scheme][1];
 }
 
+document.getElementById('schemes').innerHTML = Object.entries(window.appearance.schemes).map(([id, [name, hue, chroma]]) =>
+  `<label class="scheme"><input type="radio" name="scheme" value="${id}"><span class="scheme-colour" style="background:oklch(0.5 ${chroma} ${hue})"></span>${name}</label>`).join('');
+document.getElementById('schemes').addEventListener('change', event => window.appearance.setScheme(event.target.value));
+document.getElementById('themeSelect').addEventListener('change', event => window.appearance.setTheme(event.target.value));
+document.getElementById('schemeHue').addEventListener('input', event => window.appearance.setScheme(`hue-${event.target.value}`));
+document.addEventListener('appearancechange', showAppearance);
+showAppearance();
 
-// Cloud-free: compares the printer's real current version (from /api/status, its own LAN report)
-// against the latest version in a real public firmware mirror. No cloud account or device pairing
-// involved anywhere in this path.
-async function checkPublicFirmware() {
-  const btn = document.getElementById('publicCheckBtn');
-  const statusEl = document.getElementById('publicCheckStatus');
-  const detailEl = document.getElementById('publicCheckDetail');
-  btn.disabled = true;
-  statusEl.textContent = 'Checking...';
-  statusEl.style.color = 'var(--muted)';
-  detailEl.hidden = true;
-  document.getElementById('usbHowTo').hidden = true;
-  try {
-    const [statusRes, latestRes] = await Promise.all([
-      fetch('/api/status', { cache: 'no-store' }),
-      fetch('/api/firmware/public-latest', { cache: 'no-store' }),
-    ]);
-    const status = await statusRes.json();
-    if (!latestRes.ok) {
-      statusEl.textContent = 'Could not reach the public firmware mirror.';
-      statusEl.style.color = 'var(--bad)';
-      return;
-    }
-    const latest = await latestRes.json();
-    const current = status.printerVersion;
-
-    if (!current) {
-      statusEl.textContent = `Latest available: v${latest.version}. Current version not yet known. Open the Print page once to let it report in.`;
-      statusEl.style.color = 'var(--muted)';
-      return;
-    }
-
-    if (current === latest.version) {
-      statusEl.textContent = `Up to date: v${current}.`;
-      statusEl.style.color = 'var(--good)';
-    } else {
-      statusEl.textContent = `Update available: v${latest.version} (yours: v${current}).`;
-      statusEl.style.color = 'var(--warn)';
-      document.getElementById('publicCheckChanges').textContent = latest.changes || '';
-      document.getElementById('publicDownloadLink').href = latest.url;
-      detailEl.hidden = false;
-    }
-  } catch (err) {
-    statusEl.textContent = 'Could not reach server.';
-    statusEl.style.color = 'var(--bad)';
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-function showUsbHowTo() {
-  document.getElementById('usbHowTo').hidden = false;
-}
-
-// Not an active query -- there is no command to ask the printer "check now" (confirmed via
-// Rinkhals' own working reference implementation). This just re-reads whatever the printer's own
-// cloud connection has already reported passively.
-async function checkForUpdates() {
-  const btn = document.getElementById('firmwareCheckBtn');
-  const statusEl = document.getElementById('firmwareStatus');
-  btn.disabled = true;
-  statusEl.textContent = 'Reading current status...';
-  document.getElementById('firmwareRaw').hidden = true;
-  try {
-    const res = await fetch('/api/firmware/check', { method: 'POST' });
-    const result = await res.json();
-    renderFirmwareResult(result, true);
-  } catch (err) {
-    statusEl.textContent = 'Could not reach server.';
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-function renderFirmwareResult(result, isLiveResult) {
-  const statusEl = document.getElementById('firmwareStatus');
-  const rawEl = document.getElementById('firmwareRaw');
-  const lastCheckedEl = document.getElementById('firmwareLastChecked');
-  document.getElementById('printerVersion').textContent = result.printer?.currentVersion || '--';
-  const aceProRow = document.getElementById('aceProVersionRow');
-  if (result.acePro?.currentVersion) {
-    aceProRow.hidden = false;
-    document.getElementById('aceProVersion').textContent = result.acePro.currentVersion;
-  }
-
-  const prefix = isLiveResult ? '' : '(last known) ';
-  statusEl.textContent = result.latestOtaData
-    ? `${prefix}Update info last overheard from the printer's cloud connection at ${new Date(result.latestOtaAt).toLocaleString()}, see the raw output below.`
-    : `${prefix}Nothing overheard yet. This printer only reports update status while its own cloud connection is up, which LAN mode disables. There is no way to force a check.`;
-
-  if (result.checkedAt) {
-    lastCheckedEl.textContent = `Last checked: ${new Date(result.checkedAt).toLocaleString()}`;
-  }
-
-  if (result.latestOtaData) {
-    rawEl.hidden = false;
-    rawEl.textContent = JSON.stringify(result, null, 2);
-  }
-}
-
-async function loadLastFirmwareCheck() {
-  try {
-    const res = await fetch('/api/firmware/last', { cache: 'no-store' });
-    const result = await res.json();
-    if (result.checkedAt) renderFirmwareResult(result, false);
-  } catch (err) {
-    // No cached result yet, or couldn't reach the server -- leave defaults.
-  }
-}
-
-async function disableSteppers() {
-  const el = document.getElementById('stepperResult');
-  el.textContent = 'Sending...';
-  const r = await post('/api/advanced/disable-steppers');
-  el.textContent = r.ok ? 'Sent. Check the printer.' : 'Failed: no live connection to printer.';
+async function loadVersions() {
+  const status = await fetch('/api/status', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+  document.getElementById('printerVersion').textContent = status?.printerVersion || 'Not reported yet';
+  document.getElementById('aceProVersionRow').hidden = !status?.aceProVersion;
+  document.getElementById('aceProVersion').textContent = status?.aceProVersion || '';
 }
 
 async function queryPosition() {
@@ -528,102 +284,6 @@ async function queryPosition() {
   }
 }
 
-function renderAceSelection(boxes) {
-  const selector = document.getElementById('aceBoxSelect');
-  const current = selector.value;
-  const ids = boxes.map(box => String(box.id));
-  if (selector.options.length !== ids.length || ids.some((id, i) => selector.options[i].value !== id)) {
-    selector.replaceChildren(...ids.map(id => new Option(`ACE ${Number(id) + 1}`, id)));
-    if (ids.includes(current)) selector.value = current;
-  }
-  document.getElementById('aceBoxSelector').hidden = ids.length < 2;
-  document.getElementById('feedAceBtn').disabled = document.getElementById('unwindAceBtn').disabled = !ids.length;
-}
-
-async function loadAceSelection() {
-  try {
-    const response = await fetch('/api/status', { cache: 'no-store' });
-    if (!response.ok) return renderAceSelection([]);
-    const status = await response.json();
-    renderAceSelection(status.connectionStatus === 'connected' ? status.aceBoxes ?? [] : []);
-  } catch {
-    renderAceSelection([]);
-  }
-}
-
-loadAceSelection();
-setInterval(loadAceSelection, 5000);
-
-// Fire-and-forget (14/09/2026): live testing showed this genuinely feeds filament on real
-// hardware, but the printer never sends back a reply the app can wait for -- "Sent" is honest
-// here, "confirmed fed" isn't, so watching the printer is still the only real confirmation.
-async function feedFilament() {
-  const el = document.getElementById('feedResult');
-  const slotIndex = parseInt(document.getElementById('feedSlotIndex').value, 10) || 0;
-  el.textContent = 'Sending...';
-  const boxId = Number(document.getElementById('aceBoxSelect').value);
-  const r = await post('/api/advanced/feed-filament', { boxId, slotIndex });
-  el.textContent = r.ok
-    ? 'Sent. Watch the printer to confirm it actually fed.'
-    : 'Failed: no live connection to printer.';
-}
-
-async function unwindFilament() {
-  const el = document.getElementById('unwindResult');
-  const slotIndex = parseInt(document.getElementById('unwindSlotIndex').value, 10) || 0;
-  el.textContent = 'Sending (this is a guess at the command name, it may do nothing)...';
-  const boxId = Number(document.getElementById('aceBoxSelect').value);
-  const r = await post('/api/advanced/unwind-filament', { boxId, slotIndex });
-  el.textContent = r.ok
-    ? "Sent, but this is still just a guessed command name, so a successful send doesn't confirm it's right. Watch the printer."
-    : 'Failed: no live connection to printer.';
-}
-
-function formatBytes(bytes) {
-  if (bytes == null) return null;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-async function listVideos() {
-  const statusEl = document.getElementById('videoListStatus');
-  const listEl = document.getElementById('videoList');
-  statusEl.textContent = 'Loading...';
-  statusEl.hidden = false;
-  listEl.innerHTML = '';
-  try {
-    const res = await fetch('/api/files?target=video&path=/', { cache: 'no-store' });
-    if (!res.ok) {
-      statusEl.textContent = res.status === 503 ? 'No live connection to printer.' : 'Failed to load videos.';
-      return;
-    }
-    const files = await res.json();
-    if (!files.length) {
-      statusEl.textContent = 'No videos found.';
-      return;
-    }
-    statusEl.hidden = true;
-    for (const f of files) {
-      const row = document.createElement('div');
-      row.className = 'file-row';
-      const meta = [formatBytes(f.sizeBytes), f.modifiedAt ? new Date(f.modifiedAt).toLocaleString('en-AU') : null]
-        .filter(Boolean).join(', ');
-      row.innerHTML = `
-        <div class="file-info">
-          <div class="file-name">${f.fileName}</div>
-          <div class="file-meta">${meta}</div>
-        </div>`;
-      listEl.appendChild(row);
-    }
-  } catch {
-    statusEl.textContent = 'Could not reach server.';
-  }
-}
-
-loadLastFirmwareCheck();
-
-// Multi-printer support (14/09/2026) -- the same API as the Print page, so
-// switching printers on either page is reflected on both.
 let editingPrinterId = null;
 
 async function loadPrinters() {
@@ -736,7 +396,7 @@ async function switchPrinter(id) {
     const response = await fetch(`/api/printers/${id}/activate`, { method: 'POST' });
     if (response.ok) {
       renderAceSelection([]);
-      loadAceSelection();
+      loadVersions();
     }
     await loadPrinters();
   } catch (err) {

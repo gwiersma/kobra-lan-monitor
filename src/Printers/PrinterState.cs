@@ -47,8 +47,6 @@ public class PrinterState
     // active request. The real field shape of a genuine "update available" reply is unconfirmed
     // (Rinkhals' own reference script doesn't interpret it either, just surfaces it raw), so this
     // stays a raw JsonElement rather than typed fields until a real one is actually observed.
-    public JsonElement? LatestOtaData { get; set; }
-    public DateTimeOffset? LatestOtaAt { get; set; }
 
     public DateTimeOffset? LastUpdated { get; set; }
 
@@ -198,8 +196,6 @@ public class PrinterState
             _dryingLeft.Clear();
             PrinterVersion = null;
             SlicerPrinterModel = null;
-            LatestOtaData = null;
-            LatestOtaAt = null;
             LastUpdated = null;
             FileUploadUrl = null;
             RawByTopic.Clear();
@@ -318,14 +314,6 @@ public class PrinterState
                             break; // only one light on this printer so far
                         }
                     }
-                    break;
-
-                case "ota":
-                    // Passive-only: this fires whenever gkapi's own reportVersion publish, or (if
-                    // gkapi relays it locally) the real cloud server's reply, crosses this broker --
-                    // never in response to anything Kobracharmer itself sends.
-                    LatestOtaData = data.Clone();
-                    LatestOtaAt = DateTimeOffset.UtcNow;
                     break;
 
                 case "multiColorBox":
@@ -461,7 +449,6 @@ public class PrinterState
                 FanSpeedPct, LightOn, LightBrightness, LightType, PrintSpeedMode, primaryAce?.Slots, primaryAce?.Temperature, primaryAce?.LoadedSlot,
                 primaryAce?.DryingOn, primaryAce?.DryingTargetTemp, primaryAce?.DryingDurationMinutes,
                 PrinterVersion, primaryAce?.Version,
-                LatestOtaData, LatestOtaAt,
                 LastUpdated, RawByTopic.ToDictionary(kv => kv.Key, kv => kv.Value), _aceBoxes)
                 { CanMove = CanMove, StopStatus = StopStatusAt(DateTimeOffset.UtcNow) };
         }
@@ -495,8 +482,6 @@ public record PrinterStateSnapshot(
     int? DryingDurationMinutes,
     string? PrinterVersion,
     string? AceProVersion,
-    JsonElement? LatestOtaData,
-    DateTimeOffset? LatestOtaAt,
     DateTimeOffset? LastUpdated,
     Dictionary<string, JsonElement> Raw,
     IReadOnlyList<AceBox> AceBoxes)

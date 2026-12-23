@@ -370,12 +370,8 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
     }
 
     /// <summary>
-    /// Sends a query on an arbitrary type/action pair and awaits the matching response by msgid, the
-    /// same pending-request plumbing <see cref="SendFileCommandAsync"/> uses. General-purpose --
-    /// backs the Advanced page's disable-steppers/position/feed-filament/unwind-filament/export-video
-    /// features, each a real command found as a literal string in gkapi's own binary (not guessed),
-    /// with per-feature confidence (wire-confirmed/live-verified/guess) tracked in the UI itself
-    /// rather than here. Reusable for any other real type/action pair found later.
+    /// Sends a query on any type/action pair and waits for the answer with the same msgid, like
+    /// <see cref="SendFileCommandAsync"/>. Used for the toolhead position.
     /// </summary>
     public Task<JsonElement?> SendGenericQueryAsync(string type, string action, object? data, CancellationToken ct)
         => SendRequestAsync(type, action, data, ct);
@@ -457,43 +453,6 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
             _pendingByType.TryRemove(new KeyValuePair<string, TaskCompletionSource<JsonElement>>(type, tcs));
             Interlocked.CompareExchange(ref _pendingMove, null, tcs);
         }
-    }
-
-    /// <summary>
-    /// Fires a type/action command without waiting for any reply. Real-world testing (14/09/2026)
-    /// showed steppers-off and ACE Pro feed/unwind commands genuinely execute against the printer --
-    /// browsing videos and the version check kept working through the same MQTT session -- but never
-    /// produce a msgid-matched response the way file/video queries reliably do, so waiting for one via
-    /// SendGenericQueryAsync always timed out and reported a false "no connection" failure. Same
-    /// fire-and-forget shape as SendLightControlAsync/SendPrintCommandAsync, which were never affected.
-    /// </summary>
-    public async Task<bool> SendGenericCommandAsync(string type, string action, object? data, CancellationToken ct)
-    {
-        var client = _currentClient;
-        var topicBase = _queryTopicBase;
-        if (client is not { IsConnected: true } || topicBase == null)
-        {
-            logger.LogWarning("Cannot send {Type}:{Action} -- no live MQTT connection", type, action);
-            return false;
-        }
-
-        var payload = new
-        {
-            type,
-            action,
-            timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-            msgid = Guid.NewGuid().ToString(),
-            data,
-        };
-
-        var message = new MqttApplicationMessageBuilder()
-            .WithTopic($"{topicBase}/{type}")
-            .WithPayload(JsonSerializer.Serialize(payload))
-            .Build();
-
-        logger.LogInformation("Sending {Type}:{Action}", type, action);
-        await client.PublishAsync(message, ct);
-        return true;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

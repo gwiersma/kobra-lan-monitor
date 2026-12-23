@@ -11,7 +11,7 @@ The menu on the left (at the bottom on a phone) leads to **Print**, **Queue**, *
 - **Up next:** the first jobs in the [queue](queue.md).
 - **Queue banner:** when the queue waits for the plate, a **Plate is clear** button appears on the dashboard too.
 - **Multiple printers:** add, rename and switch printers from the menu. One printer is connected at a time; switching reconnects.
-- **Theme:** Auto (follows your OS), Light or Dark.
+- **Theme:** Automatic (follows your device), Light or Dark. Choose a colour scheme under **Settings → Appearance**.
 
 ## Files
 

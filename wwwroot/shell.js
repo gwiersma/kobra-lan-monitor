@@ -15,14 +15,63 @@
   };
   const svg = shape => `<svg viewBox="0 0 24 24" aria-hidden="true">${shape}</svg>`;
 
-  let theme = 'auto';
-  try { theme = localStorage.getItem('theme') || 'auto'; } catch { /* private window */ }
+  // Hue (0-360) and chroma; petrol is what shell.css has without a scheme.
+  const SCHEMES = {
+    petrol: ['Petrol', 198, 0.08], ocean: ['Ocean', 250, 0.12], violet: ['Violet', 295, 0.13],
+    berry: ['Berry', 345, 0.12], forest: ['Forest', 150, 0.1], graphite: ['Graphite', 250, 0.012],
+  };
+
+  let theme = 'auto', scheme = 'petrol';
+  try {
+    theme = localStorage.getItem('theme') || 'auto';
+    scheme = localStorage.getItem('scheme') || 'petrol';
+  } catch { /* private window */ }
   if (!THEMES[theme]) theme = 'auto';
   const applyTheme = () => {
     if (theme === 'auto') document.documentElement.removeAttribute('data-theme');
     else document.documentElement.setAttribute('data-theme', theme);
   };
   applyTheme();
+
+  // A scheme is a name from the list, or a hue the user picked ("hue-120").
+  const applyScheme = () => {
+    const root = document.documentElement;
+    const custom = /^hue-(\d{1,3})$/.exec(scheme);
+    if (!custom && !SCHEMES[scheme]) scheme = 'petrol';
+    if (scheme === 'petrol') return root.removeAttribute('data-scheme');
+    const [, hue, chroma] = custom ? ['', Number(custom[1]) % 360, 0.12] : SCHEMES[scheme];
+    root.style.setProperty('--hue', hue);
+    root.style.setProperty('--chroma', chroma);
+    root.setAttribute('data-scheme', scheme);
+  };
+  applyScheme();
+
+  const save = (key, value) => { try { localStorage.setItem(key, value); } catch { /* private window */ } };
+  // For the Appearance settings.
+  window.appearance = {
+    schemes: SCHEMES,
+    get theme() { return theme; },
+    get scheme() { return scheme; },
+    setTheme(value) {
+      theme = THEMES[value] ? value : 'auto';
+      save('theme', theme);
+      applyTheme();
+      document.dispatchEvent(new Event('appearancechange'));
+    },
+    setScheme(value) {
+      scheme = value;
+      applyScheme();
+      save('scheme', scheme);
+      document.dispatchEvent(new Event('appearancechange'));
+    },
+  };
+  // Another tab changed it.
+  window.addEventListener('storage', event => {
+    if (event.key === 'theme') { theme = THEMES[event.newValue] ? event.newValue : 'auto'; applyTheme(); }
+    else if (event.key === 'scheme') { scheme = event.newValue || 'petrol'; applyScheme(); }
+    else return;
+    document.dispatchEvent(new Event('appearancechange'));
+  });
 
   document.addEventListener('DOMContentLoaded', () => {
     const rail = document.querySelector('.rail');
@@ -49,12 +98,10 @@
       button.setAttribute('aria-label', button.title);
     };
     showTheme();
+    document.addEventListener('appearancechange', showTheme);
     button.addEventListener('click', () => {
       const names = Object.keys(THEMES);
-      theme = names[(names.indexOf(theme) + 1) % names.length];
-      try { localStorage.setItem('theme', theme); } catch { /* private window */ }
-      applyTheme();
-      showTheme();
+      window.appearance.setTheme(names[(names.indexOf(theme) + 1) % names.length]);
     });
   });
 })();
