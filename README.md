@@ -84,7 +84,7 @@ Kobracharmer controls a machine with hot parts, moving parts and heaters, over a
 - **You use it at your own risk.** The software comes as is, without any warranty. As far as the law allows, the authors and contributors are not liable for any damage or loss from using it, such as failed prints, wasted filament, a damaged printer, fire, injury or lost data. The [LICENSE](LICENSE) has the full terms.
 - **Do not rely on it for safety.** It does not replace the printer's own protections, a smoke detector, or your own supervision. A stop button in a browser can fail: know how to switch the printer off at the machine.
 - **Starting prints by itself is your choice.** The plate camera can be wrong. Only turn that on after you have tested it yourself, and stay near the printer.
-- **Keep it on your own network.** Whoever can log in controls your printer. See [Security](docs/security.md).
+- **Keep it on your own network.** Whoever can log in controls your printer. See [Security](docs/security.md). Found a security problem? [Report it privately](SECURITY.md).
 - **Warranty of your printer:** check with Anycubic whether software from others affects it.
 
 ## Known limitations

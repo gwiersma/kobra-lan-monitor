@@ -17,6 +17,8 @@ This app moves and heats a real machine, often with nobody next to it. So, in th
 - **Idea:** describe the problem you have, not only the solution.
 - **Another printer model:** reports from printers other than the Kobra S1 Max are very welcome, also when everything works.
 
+**A security problem?** Do not open an issue; [report it privately](SECURITY.md).
+
 **Remove private details first.** Logs and MQTT messages can contain your IP address, the printer's username and password, its certificate, device ID and camera token.
 
 ## Pull requests
