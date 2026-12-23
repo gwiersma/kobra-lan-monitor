@@ -1,0 +1,46 @@
+name: Report on a printer model
+description: What works and what does not on your printer. Also welcome when everything works.
+title: "Printer report: "
+body:
+  - type: input
+    id: printer
+    attributes:
+      label: Printer and firmware
+      placeholder: Kobra 3 V2, with the firmware version from its own screen
+    validations:
+      required: true
+  - type: input
+    id: ace
+    attributes:
+      label: ACE units
+      placeholder: One ACE Pro
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Kobracharmer
+    validations:
+      required: true
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What works?
+      description: Tick only what you saw happen on the printer.
+      options:
+        - label: Temperatures and progress
+        - label: Camera
+        - label: Starting a print from the queue
+        - label: Pausing and resuming
+        - label: Stopping
+        - label: Moving and homing
+        - label: Files on the printer
+        - label: ACE slots and filament
+        - label: Drying
+  - type: textarea
+    id: differs
+    attributes:
+      label: What does not work, or is different?
+      description: With the message or the log, without private details.
+    validations:
+      required: true

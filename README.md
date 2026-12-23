@@ -96,6 +96,10 @@ Kobracharmer controls a machine with hot parts, moving parts and heaters, over a
 - One printer is connected at a time.
 - ACE slot mapping at print start follows community captures and is being verified on a printer.
 
+## Contributing
+
+Bug reports, ideas and reports on other Kobra models are welcome: [open an issue](https://github.com/gwiersma/kobracharmer/issues/new/choose). Want to change the code? Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+
 ## Origin and credits
 
 Kobracharmer started as a fork of [A-to-PC/kobra-lan-monitor](https://github.com/A-to-PC/kobra-lan-monitor), built during Kobra 3 Max ownership, and now goes its own way. See [Kobra 3 Max: The Long Way Round](https://github.com/A-to-PC/Kobra-3-Max-Journey) for that story. Added since then: the print queue, the built-in slicer, slicer and OrcaSlicer integration, the ACE features, Home Assistant, single sign-on, Docker and Helm.
