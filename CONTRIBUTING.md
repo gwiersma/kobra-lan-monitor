@@ -55,9 +55,18 @@ You need the [.NET 10 SDK](https://dotnet.microsoft.com/download) and Python 3.
 
 ```sh
 dotnet run                                        # the app
-dotnet test tests/Kobracharmer.Tests              # includes a simulated printer
-python3 -m unittest discover -s tests/python      # slicer profiles
+tests/run.sh           # all tests, as on a pull request; about a minute
 ```
+
+The tests need no printer. Missing one of the tools? Run a part with `tests/run.sh dotnet`, `python` or `web`; the pull request runs them all.
+
+| Part | What it guards |
+| --- | --- |
+| `dotnet` | the app, against a simulated printer. `SafetyTests` checks with random situations that a print never starts without a confirmed plate, a free printer and a connection, and that a strange report never hides a running print. It also lists every address that works without a login. |
+| `web` | the pages: scripts that load, links and labels that lead somewhere, and texts that are translated |
+| `python` | the slicer and the translation files |
+
+A safety test that fails is telling you something. Do not relax it to get your change through; explain in the pull request why the rule should change.
 
 The same tests run on every pull request, together with a security scan. Both must pass.
 

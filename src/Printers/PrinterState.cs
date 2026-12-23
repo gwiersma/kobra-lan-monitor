@@ -209,7 +209,7 @@ public class PrinterState
             RawByTopic[reportType] = payload.Clone();
             LastUpdated = DateTimeOffset.UtcNow;
 
-            if (!payload.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object)
+            if (payload.ValueKind != JsonValueKind.Object || !payload.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object)
             {
                 return;
             }
@@ -239,23 +239,23 @@ public class PrinterState
                     if (project.ValueKind == JsonValueKind.Object)
                     {
                         projectStatus = PrinterStates.FixSpelling(ReadString(project, "state"));
-                        if (project.TryGetProperty("progress", out var p) && p.TryGetInt32(out var progress))
+                        if (ReadInt(project, "progress") is int progress)
                             Progress = progress;
-                        if (project.TryGetProperty("curr_layer", out var cl) && cl.TryGetInt32(out var currLayer))
+                        if (ReadInt(project, "curr_layer") is int currLayer)
                             CurrLayer = currLayer;
-                        if (project.TryGetProperty("total_layers", out var tl) && tl.TryGetInt32(out var totalLayers))
+                        if (ReadInt(project, "total_layers") is int totalLayers)
                             TotalLayers = totalLayers;
                         // remain_time (and print_time) from the printer are in MINUTES, not seconds --
                         // confirmed against Slicer Next's own displayed remaining time (2h10m vs a raw
                         // value of 134, which only lines up as minutes: ~192min total - 54min elapsed =~138).
-                        if (project.TryGetProperty("remain_time", out var rt) && rt.TryGetInt32(out var remainMinutes))
+                        if (ReadInt(project, "remain_time") is int remainMinutes)
                             RemainTimeSeconds = remainMinutes * 60;
                         // print_time is the printer's own live elapsed-time counter, same minutes unit as
                         // remain_time -- confirmed against a real capture (Sheep print: climbed 1/report
                         // cycle from 0 up to 817 as progress went 0% to 100%, remain_time hitting 0 at the
                         // same point). Used to compare real elapsed time against the slicer's own upfront
                         // estimate -- see TODO.md.
-                        if (project.TryGetProperty("print_time", out var pt) && pt.TryGetInt32(out var elapsedMinutes))
+                        if (ReadInt(project, "print_time") is int elapsedMinutes)
                             ElapsedTimeSeconds = elapsedMinutes * 60;
                         if (project.TryGetProperty("filename", out var fn) && fn.ValueKind == JsonValueKind.String)
                             Filename = fn.GetString();
@@ -283,20 +283,20 @@ public class PrinterState
                     break;
 
                 case "tempature":
-                    if (data.TryGetProperty("curr_nozzle_temp", out var nt) && nt.TryGetInt32(out var nozzleTemp))
+                    if (ReadInt(data, "curr_nozzle_temp") is int nozzleTemp)
                         NozzleTemp = nozzleTemp;
-                    if (data.TryGetProperty("target_nozzle_temp", out var ntt) && ntt.TryGetInt32(out var nozzleTarget))
+                    if (ReadInt(data, "target_nozzle_temp") is int nozzleTarget)
                         NozzleTargetTemp = nozzleTarget;
-                    if (data.TryGetProperty("curr_hotbed_temp", out var bt) && bt.TryGetInt32(out var bedTemp))
+                    if (ReadInt(data, "curr_hotbed_temp") is int bedTemp)
                         BedTemp = bedTemp;
-                    if (data.TryGetProperty("target_hotbed_temp", out var btt) && btt.TryGetInt32(out var bedTarget))
+                    if (ReadInt(data, "target_hotbed_temp") is int bedTarget)
                         BedTargetTemp = bedTarget;
                     break;
 
                 case "fan":
-                    if (data.TryGetProperty("fan_speed_pct", out var fs) && fs.TryGetInt32(out var fanSpeed))
+                    if (ReadInt(data, "fan_speed_pct") is int fanSpeed)
                         FanSpeedPct = fanSpeed;
-                    if (data.TryGetProperty("print_speed_mode", out var psm) && psm.TryGetInt32(out var speedMode))
+                    if (ReadInt(data, "print_speed_mode") is int speedMode)
                         PrintSpeedMode = speedMode;
                     break;
 
@@ -305,11 +305,11 @@ public class PrinterState
                     {
                         foreach (var light in lights.EnumerateArray())
                         {
-                            if (light.TryGetProperty("type", out var lt) && lt.TryGetInt32(out var lightType))
+                            if (ReadInt(light, "type") is int lightType)
                                 LightType = lightType;
-                            if (light.TryGetProperty("status", out var st) && st.TryGetInt32(out var lightStatus))
+                            if (ReadInt(light, "status") is int lightStatus)
                                 LightOn = lightStatus == 1;
-                            if (light.TryGetProperty("brightness", out var br) && br.TryGetInt32(out var brightness))
+                            if (ReadInt(light, "brightness") is int brightness)
                                 LightBrightness = brightness;
                             break; // only one light on this printer so far
                         }
@@ -434,11 +434,11 @@ public class PrinterState
     }
 
     private static int? ReadInt(JsonElement source, string key) =>
-        source.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Number
+        source.ValueKind == JsonValueKind.Object && source.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Number
             && value.TryGetInt32(out var number) ? number : null;
 
     private static string? ReadString(JsonElement source, string key) =>
-        source.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        source.ValueKind == JsonValueKind.Object && source.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
     public int? ResolveAceBoxId(int? requestedId)
     {
