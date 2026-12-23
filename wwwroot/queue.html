@@ -195,6 +195,10 @@
         Show completed prints
       </label>
     </div>
+    <div class="usage" id="queueStorage" hidden>
+      <span><span id="queueStorageText"></span><small>G-code the app keeps, for the 3D view and to print again.</small></span>
+      <button type="button" class="secondary" id="queueCleanup" onclick="cleanUpQueue()">Clean up…</button>
+    </div>
     <ul class="jobs" id="history"><li class="empty">No finished jobs yet.</li></ul>
   </section>
 </main>
@@ -277,6 +281,7 @@
     </form>
   </dialog>
 
+<script src="/cleanup.js"></script>
 <script src="/queue.js"></script>
 <script src="/plate-check.js"></script>
 <script src="/auth.js"></script>

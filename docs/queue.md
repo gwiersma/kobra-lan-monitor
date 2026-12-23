@@ -74,6 +74,7 @@ The check analyses a 640 × 480 greyscale image to retain detail from thin objec
 - **When something goes wrong:** if a print fails or is cancelled, or the upload or start fails, the job is marked failed and **the queue pauses**. Nothing else starts until you press **Continue queue**. **Retry** puts the failed job back at the front and keeps the copies that already printed.
 - **The printer still has an old print task:** after a print is stopped, the printer can keep that task without showing it, and then refuses every new print (code 10101). The app warns when it sees such a task. If the printer refuses a job, the job stays in line and the queue pauses. Turn the printer off and on, press **Continue queue**, and confirm the plate. The log has the code and message of every print report (`Print report: ...`).
 - **History:** failed jobs are shown by default; **Show completed prints** adds the successful ones with their time and duration. **Print again** queues one again. Deleting a job from history also deletes its stored G-code.
+- **Storage:** the History part shows how much space the stored G-code takes and how much is free on the disk of the app. **Clean up** deletes finished prints by age, with their G-code. Files on the printer are separate: clean those up on the **Files** page.
 
 ## ACE slots per job
 

@@ -1,5 +1,6 @@
 // Files page script: the files on the printer's local storage or USB drive.
 (() => {
+  const cleanup = window.cleanup;
   const $ = id => document.getElementById(id);
   const icon = shape => `<svg viewBox="0 0 24 24" aria-hidden="true">${shape}</svg>`;
   const FOLDER = icon('<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>');
@@ -25,13 +26,7 @@
   const joinPath = (base, name) => base === '/' ? name : `${base}/${name}`;
   const formatDate = value => value ? new Date(value).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
 
-  function formatBytes(bytes) {
-    if (bytes == null) return '';
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
-    return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
-  }
+  const formatBytes = window.cleanup.formatBytes;
 
   function message(id, text, kind = '') {
     $(id).textContent = text;
@@ -317,35 +312,10 @@
   }
 
   // --- Clean up: many files of the shown folder at once ---
-  const cleanup = $('cleanupDialog');
-  let cleaning = false;
-  const count = n => `${n} ${n === 1 ? 'file' : 'files'}`;
-  const totalSize = list => list.reduce((sum, f) => sum + (f.sizeBytes ?? 0), 0);
-
   function renderUsage() {
     const own = files.filter(f => !f.isDirectory);
     $('usage').hidden = !own.length;
-    $('usageText').textContent = `${count(own.length)}, ${formatBytes(totalSize(own))}${path === '/' ? '' : ' in this folder'}`;
-  }
-
-  const ticked = () => [...$('cleanupList').querySelectorAll('input:checked')].map(box => box.file);
-
-  function renderCleanupButton() {
-    const list = ticked();
-    $('cleanupDelete').disabled = cleaning || !list.length;
-    $('cleanupDelete').textContent = list.length ? `Delete ${count(list.length)} (${formatBytes(totalSize(list))})` : 'Nothing selected';
-    $('cleanupClose').textContent = cleaning ? 'Stop' : 'Cancel';
-    $('cleanupAge').disabled = cleaning;
-  }
-
-  function tickByAge() {
-    const days = $('cleanupAge').value;
-    for (const box of $('cleanupList').querySelectorAll('input:not(:disabled)')) {
-      const made = Date.parse(box.file.modifiedAt);
-      // A file without a date is only selected with "all of them": its age is not known.
-      box.checked = days === '0' || (days !== 'none' && Date.now() - made > days * 864e5);
-    }
-    renderCleanupButton();
+    $('usageText').textContent = `${cleanup.count(own.length)}, ${formatBytes(own.reduce((sum, f) => sum + (f.sizeBytes ?? 0), 0))}${path === '/' ? '' : ' in this folder'}`;
   }
 
   async function openCleanup() {
@@ -365,42 +335,24 @@
       }
     }
     if (session !== listSession) return;
-    $('cleanupPlace').textContent = `${target === 'usb' ? 'USB drive' : 'Local storage'} of ${printerName || 'the printer'}${path === '/' ? '' : `, folder ${path}`}. Folders are left alone.`;
-    const oldestFirst = files.filter(f => !f.isDirectory).sort((a, b) => (Date.parse(a.modifiedAt) || Infinity) - (Date.parse(b.modifiedAt) || Infinity) || 0);
-    $('cleanupList').replaceChildren(...oldestFirst.map(f => {
-      const item = document.createElement('li');
-      const used = inUse.some(name => isJobFile(f.fileName, name));
-      item.innerHTML = `<label><input type="checkbox" ${used ? 'disabled' : ''}><span>${esc(f.fileName)}
-        <small>${esc([formatBytes(f.sizeBytes), formatDate(f.modifiedAt) || 'date unknown', used ? 'current print, stays' : ''].filter(Boolean).join(', '))}</small></span></label>`;
-      item.querySelector('input').file = f;
-      return item;
-    }));
-    message('cleanupStatus', '');
-    tickByAge();
-    cleanup.showModal();
-  }
-
-  async function deleteTicked() {
-    const list = ticked();
     const place = { target, path };
-    if (!list.length || !confirm(`Delete ${count(list.length)} from the printer? This cannot be undone.`)) return;
-    cleaning = true;
-    renderCleanupButton();
-    let done = 0, error = null;
-    for (const f of list) {
-      if (!cleaning) break;
-      message('cleanupStatus', `Deleting ${done + 1} of ${list.length}…`);
-      error = await act('/api/files/delete', { ...place, fileName: f.fileName }, `Could not delete ${f.fileName}.`);
-      if (error) break;
-      done++;
-    }
-    cleaning = false;
-    cleanup.close();
-    if (place.target === target && place.path === path) await loadFiles();
+    const result = await cleanup.open({
+      title: 'Clean up files',
+      place: `${target === 'usb' ? 'USB drive' : 'Local storage'} of ${printerName || 'the printer'}${path === '/' ? '' : `, folder ${path}`}. Folders are left alone.`,
+      from: 'the printer',
+      items: files.filter(f => !f.isDirectory).map(f => ({ name: f.fileName, size: f.sizeBytes, date: f.modifiedAt,
+        locked: inUse.some(name => isJobFile(f.fileName, name)) ? 'current print, stays' : '' })),
+      remove: item => act('/api/files/delete', { ...place, fileName: item.name }, `Could not delete ${item.name}.`),
+    });
+    if (!result) return;
     // The printer does not say whether a delete worked, so the new list decides.
-    const left = place.target === target && place.path === path ? list.slice(0, done).filter(f => files.some(now => now.fileName === f.fileName)).length : 0;
-    const text = [`Deleted ${count(done - left)}.`, left ? `The printer kept ${count(left)}.` : '', error ?? ''].filter(Boolean).join(' ');
-    message('uploadStatus', text, error || left ? 'err' : 'ok');
+    let left = 0;
+    if (place.target === target && place.path === path) {
+      await loadFiles();
+      left = result.deleted.filter(item => files.some(now => now.fileName === item.name)).length;
+    }
+    const text = [`Deleted ${cleanup.count(result.deleted.length - left)}.`, left ? `The printer kept ${cleanup.count(left)}.` : '', result.error ?? ''].filter(Boolean).join(' ');
+    message('uploadStatus', text, result.error || left ? 'err' : 'ok');
   }
 
   // --- Upload ---
@@ -489,11 +441,6 @@
   $('printFile').addEventListener('click', () => { if (selected) startPrint(selected); });
   $('deleteFile').addEventListener('click', () => { if (selected) deleteFile(selected); });
   $('openCleanup').addEventListener('click', openCleanup);
-  $('cleanupAge').addEventListener('change', tickByAge);
-  $('cleanupList').addEventListener('change', renderCleanupButton);
-  $('cleanupDelete').addEventListener('click', deleteTicked);
-  $('cleanupClose').addEventListener('click', () => { if (cleaning) cleaning = false; else cleanup.close(); });
-  cleanup.addEventListener('cancel', event => { if (cleaning) { event.preventDefault(); cleaning = false; } });
   $('view3d').addEventListener('click', () => { if (model) window.layerViewer.open(model.id, model.fileName, model.metadata?.filamentColours?.[0]); });
   $('closePreview').addEventListener('click', () => dialog.close());
   dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });

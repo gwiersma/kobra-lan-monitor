@@ -335,6 +335,8 @@ public class PrintQueueService(
     /// <summary>The stored layer moves of a job, for <see cref="GcodeLayers.CopyLayersAsync"/>.</summary>
     public string LayersPath(string jobId) => _store.LayersPathFor(jobId);
 
+    public QueueStorage Storage() => _store.Storage();
+
     /// <summary>The stored G-code of a job (for the layer viewer), or null.</summary>
     public string? GcodePath(string jobId)
     {

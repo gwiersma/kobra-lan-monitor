@@ -36,6 +36,8 @@ internal static class QueueEndpoints
             catch (InvalidDataException ex) { return Results.BadRequest(new { error = ex.Message }); }
         });
 
+        app.MapGet("/api/queue/storage", (PrintQueueService queue) => Results.Ok(queue.Storage()));
+
         app.MapDelete("/api/queue/{id}", (string id, PrintQueueService queue) => queue.Remove(id) switch
         {
             PrintQueue.RemoveResult.Removed => Results.NoContent(),

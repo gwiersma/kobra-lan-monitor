@@ -45,7 +45,7 @@
 
     <nav class="breadcrumb" id="fileBreadcrumb" aria-label="Folder" hidden></nav>
     <div class="usage" id="usage" hidden>
-      <span id="usageText"></span>
+      <span><span id="usageText"></span><small id="usageNote">The printer does not report how much space is free.</small></span>
       <button type="button" class="secondary" id="openCleanup">Clean up…</button>
     </div>
     <table class="file-table" id="fileTable" hidden>
@@ -93,28 +93,9 @@
   <button type="button" class="secondary" id="closePreview" autofocus>Close</button>
 </dialog>
 
-<dialog class="file-dialog cleanup" id="cleanupDialog" aria-labelledby="cleanupTitle">
-  <h2 id="cleanupTitle">Clean up files</h2>
-  <p class="sub" id="cleanupPlace"></p>
-  <label class="cleanup-age">Select files
-    <select id="cleanupAge">
-      <option value="7">older than a week</option>
-      <option value="30" selected>older than a month</option>
-      <option value="90">older than 3 months</option>
-      <option value="0">all of them</option>
-      <option value="none">one by one</option>
-    </select>
-  </label>
-  <ul class="cleanup-list" id="cleanupList"></ul>
-  <div class="msg" id="cleanupStatus" role="status"></div>
-  <div class="cleanup-actions">
-    <button type="button" class="secondary" id="cleanupClose" autofocus>Cancel</button>
-    <button type="button" class="secondary danger" id="cleanupDelete">Delete</button>
-  </div>
-</dialog>
-
 <script src="/model-view.js"></script>
 <script src="/layer-viewer.js"></script>
+<script src="/cleanup.js"></script>
 <script src="/files.js"></script>
 <script src="/auth.js"></script>
 </body>
