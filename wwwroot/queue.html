@@ -23,20 +23,20 @@
       <div><dt>Time in line</dt><dd id="totalTime"></dd></div>
       <div><dt>Filament</dt><dd id="totalWeight"></dd></div>
       <div><dt>Prints</dt><dd id="totalPrints"></dd></div>
-      <div id="heldTotal" hidden><dt>On hold</dt><dd id="totalHeld"></dd></div>
+      <div id="heldTotal" hidden><dt>Need your OK</dt><dd id="totalHeld"></dd></div>
     </dl>
     <div class="head-actions">
       <button class="quiet danger" id="clearBtn" onclick="clearQueue()" hidden>Clear queue</button>
-      <button class="secondary" id="pauseBtn" onclick="setPaused(true)">Pause queue</button>
+      <button class="secondary" id="pauseBtn" title="Nothing new starts until you continue. A running print is not affected." onclick="setPaused(true)">Pause new prints</button>
     </div>
   </header>
 
   <div class="paused-card" id="pausedCard" hidden>
     <div class="plate-text">
       <strong>Queue paused</strong>
-      <span id="pausedHint">No new jobs start until you resume.</span>
+      <span id="pausedHint">Nothing starts until you press Continue queue.</span>
     </div>
-    <button class="primary" onclick="setPaused(false)">Resume queue</button>
+    <button class="primary" onclick="setPaused(false)">Continue queue</button>
   </div>
   </div>
 
@@ -150,7 +150,7 @@
     <details class="slicer add-part">
       <summary>Send from your slicer</summary>
       <p>In OrcaSlicer: <b>Connection</b> (Wi-Fi icon next to the printer) → host type <b>Octo/Klipper</b>,
-        then fill in the address and API key below. <b>Upload</b> puts the job on hold here;
+        then fill in the address and API key below. <b>Upload</b> only sends it: here you press <b>OK to print</b>;
         <b>Upload and Print</b> puts it in line (it still waits for a clear plate).
         Anycubic Slicer Next has no such connection: export the G-code and add it here.</p>
       <dl>
