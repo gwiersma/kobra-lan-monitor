@@ -88,6 +88,17 @@ public class FakePrinterTests
     }
 
     [Fact]
+    public async Task The_connection_test_names_the_model_or_the_problem()
+    {
+        await using var run = await Run.StartAsync(Ace);
+        Assert.Equal(("Anycubic Kobra 3 Max", null), await LanCredentialDiscovery.TestAsync("127.0.0.1", run.Timeout));
+        Assert.Contains("not an IP address", (await LanCredentialDiscovery.TestAsync("http://x/", run.Timeout)).Error);
+        Assert.Contains("not an IP address", (await LanCredentialDiscovery.TestAsync("", run.Timeout)).Error);
+        LanCredentialDiscovery.InfoPort = 1;   // nothing listens here
+        Assert.Contains("No printer answers", (await LanCredentialDiscovery.TestAsync("127.0.0.1", run.Timeout)).Error);
+    }
+
+    [Fact]
     public async Task Setting_a_slot_sends_its_material_and_colour()
     {
         await using var run = await Run.StartAsync(Ace);

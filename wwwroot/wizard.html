@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Setup guide - Kobracharmer</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<script src="/shell.js"></script>
+<link rel="stylesheet" href="/shell.css">
+<link rel="stylesheet" href="/settings.css">
+<link rel="stylesheet" href="/wizard.css">
+</head>
+<body>
+<nav class="rail"></nav>
+<main class="wizard">
+  <header>
+    <h1 id="wizardTitle">Set up Kobracharmer</h1>
+    <ol class="steps" id="steps" aria-label="Steps"></ol>
+  </header>
+
+  <section class="step" data-step="printer" aria-labelledby="t-printer" hidden>
+    <h2 id="t-printer" tabindex="-1">Connect the printer</h2>
+    <p class="lead">Turn on <b>LAN mode</b> on the printer's own screen first. The IP address is there too, in the network settings.</p>
+    <p class="hint warn" id="switchNote" hidden>The app follows one printer at a time. Adding this one switches to it. A print on the other printer keeps running, but its queue waits until you switch back.</p>
+    <form class="fields" id="printerForm">
+      <label>Name <input type="text" id="printerName" maxlength="60" placeholder="Kobra S1 Max" required></label>
+      <label>IP address <input type="text" id="printerHost" inputmode="decimal" autocomplete="off" placeholder="192.168.1.50" required></label>
+    </form>
+    <div class="result" id="printerResult" role="status" hidden></div>
+    <button type="button" class="secondary" id="printerAnyway" hidden>Save without testing</button>
+  </section>
+
+  <section class="step" data-step="camera" aria-labelledby="t-camera" hidden>
+    <h2 id="t-camera" tabindex="-1">Check the camera</h2>
+    <p class="lead">You should see the printer below. That can take a few seconds. Turn the picture if it is on its side.</p>
+    <div class="preview"><img id="cameraPicture" alt="Live picture of the printer"><p id="cameraState" role="status">Starting the camera…</p></div>
+    <div class="actions">
+      <button type="button" class="secondary" id="cameraRotate">Rotate</button>
+      <button type="button" class="secondary" id="cameraRetry">Try again</button>
+    </div>
+    <details id="networkCamera">
+      <summary>Use a separate network camera (RTSP)</summary>
+      <form class="fields" id="cameraForm">
+        <label>Camera IP address <input type="text" id="camHost" autocomplete="off"></label>
+        <label>Username <input type="text" id="camUser" autocomplete="off"></label>
+        <label>Password <input type="password" id="camPass" autocomplete="new-password"></label>
+        <label>RTSP path <input type="text" id="camPath" placeholder="/Streaming/Channels/101/"></label>
+        <div class="actions wide"><button type="submit" class="secondary">Save and show</button><span class="msg" id="cameraMsg" role="status"></span></div>
+      </form>
+      <p class="hint">Leave the address empty to use the printer's own camera.</p>
+    </details>
+  </section>
+
+  <section class="step" data-step="plate" aria-labelledby="t-plate" hidden>
+    <h2 id="t-plate" tabindex="-1">Let the camera check the plate</h2>
+    <p class="lead">Optional. After a print, the camera can see whether the build plate is empty before the next job starts. Without it you press <b>Plate is clear</b> yourself.</p>
+    <ul class="tasks" id="plateTasks"></ul>
+    <p class="hint">Calibrating takes about half an hour and moves the plate, so the printer has to be idle and the plate empty. You can also do this later under Settings.</p>
+  </section>
+
+  <section class="step" data-step="slicer" aria-labelledby="t-slicer" hidden>
+    <h2 id="t-slicer" tabindex="-1">Print from your slicer</h2>
+    <p class="lead">Send prints from OrcaSlicer, PrusaSlicer or Cura straight to the queue. In OrcaSlicer: the Wi-Fi icon next to the printer, host type <b>Octo/Klipper</b>, then fill in these two.</p>
+    <dl class="values">
+      <div><dt>Hostname</dt><dd id="slicerHost"></dd></div>
+      <div><dt>API key</dt><dd id="slicerKey">…</dd></div>
+    </dl>
+    <div class="actions"><button type="button" class="secondary" id="slicerGenerate">Make an API key</button><span class="msg" id="slicerMsg" role="status"></span></div>
+    <p class="hint">For other slicers, see the <a href="https://github.com/gwiersma/kobracharmer/blob/master/docs/slicers.md" target="_blank" rel="noopener">slicer guide</a>. Anycubic Slicer Next has no such connection: export the G-code and add it on the Queue page.</p>
+  </section>
+
+  <section class="step" data-step="home-assistant" aria-labelledby="t-ha" hidden>
+    <h2 id="t-ha" tabindex="-1">Connect Home Assistant</h2>
+    <p class="lead">Optional. Home Assistant finds the printer by itself through your MQTT broker.</p>
+    <p class="hint warn" id="haEnv" hidden>Environment variables set this connection, so change it there.</p>
+    <form class="fields" id="haForm">
+      <label>MQTT broker <input type="text" id="haHost" autocomplete="off" placeholder="homeassistant.local"></label>
+      <label>Port <input type="number" id="haPort" min="1" max="65535" value="1883"></label>
+      <label>Username <input type="text" id="haUser" autocomplete="off"></label>
+      <label>Password <input type="password" id="haPass" autocomplete="new-password"></label>
+      <div class="actions wide"><button type="submit" class="secondary" id="haSave">Connect</button></div>
+    </form>
+    <div class="result" id="haResult" role="status" hidden></div>
+  </section>
+
+  <section class="step" data-step="done" aria-labelledby="t-done" hidden>
+    <h2 id="t-done" tabindex="-1">Ready to print</h2>
+    <p class="lead">This is what is set up. You can change all of it later under Settings.</p>
+    <ul class="tasks" id="summary"></ul>
+  </section>
+
+  <footer>
+    <button type="button" class="secondary" id="back">Back</button>
+    <button type="button" class="secondary" id="skip">Skip</button>
+    <button type="button" class="primary" id="next">Continue</button>
+  </footer>
+</main>
+<script src="/wizard.js"></script>
+<script src="/auth.js"></script>
+</body>
+</html>

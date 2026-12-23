@@ -25,6 +25,7 @@
       <li><a href="/advanced.html#appearance">Appearance</a></li>
       <li><a href="/advanced.html#login-settings" aria-current="true">Login and security</a></li>
       <li><a href="/advanced.html#home-assistant">Home Assistant</a></li>
+      <li><a href="/wizard.html">Setup guide</a></li>
     </ul></div>
     <div><p class="sections-name">Printer</p><ul>
       <li><a href="/advanced.html#diagnostics">Diagnostics</a></li>
@@ -212,10 +213,11 @@
       <button type="button" class="secondary modal-close" onclick="closePrinterModal(event)">Close</button>
     </div>
     <div id="printerList"></div>
-    <div class="printer-add-row">
+    <a class="primary" id="addPrinter" href="/wizard.html?printer=new">Add a printer</a>
+    <div class="printer-add-row" id="printerEdit" hidden>
       <label>Name <input type="text" id="printerFormName" placeholder="Kobra S1 Max"></label>
       <label>IP address <input type="text" id="printerFormHost"></label>
-      <button type="button" class="primary" id="printerFormBtn" onclick="submitPrinterForm()">Add printer</button>
+      <button type="button" class="primary" id="printerFormBtn" onclick="submitPrinterForm()">Save changes</button>
     </div>
     <div class="msg" id="printerModalStatus" role="status"></div>
   </dialog>
@@ -337,14 +339,16 @@ function startEditPrinter(id, name, host) {
   editingPrinterId = id;
   document.getElementById('printerFormName').value = name;
   document.getElementById('printerFormHost').value = host;
-  document.getElementById('printerFormBtn').textContent = 'Save changes';
+  document.getElementById('printerEdit').hidden = false;
+  document.getElementById('addPrinter').hidden = true;
 }
 
 function cancelEditPrinter() {
   editingPrinterId = null;
   document.getElementById('printerFormName').value = '';
   document.getElementById('printerFormHost').value = '';
-  document.getElementById('printerFormBtn').textContent = 'Add printer';
+  document.getElementById('printerEdit').hidden = true;
+  document.getElementById('addPrinter').hidden = false;
 }
 
 async function submitPrinterForm() {
@@ -353,15 +357,16 @@ async function submitPrinterForm() {
   const statusEl = document.getElementById('printerModalStatus');
   if (!name || !host) { statusEl.textContent = 'Name and IP address are both required.'; return; }
 
-  const url = editingPrinterId ? `/api/printers/${editingPrinterId}` : '/api/printers';
-  const method = editingPrinterId ? 'PUT' : 'POST';
-  statusEl.textContent = editingPrinterId ? 'Saving...' : 'Adding...';
+  statusEl.textContent = 'Saving...';
 
   try {
-    const res = await fetch(url, {
-      method,
+    // The camera settings go along unchanged: what is left out would be cleared.
+    const saved = (await fetch('/api/printers', { cache: 'no-store' }).then(r => r.json())).find(p => p.id === editingPrinterId) ?? {};
+    const { networkCameraHost, networkCameraUsername, networkCameraPassword, networkCameraRtspPath } = saved;
+    const res = await fetch(`/api/printers/${editingPrinterId}`, {
+      method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, host }),
+      body: JSON.stringify({ name, host, networkCameraHost, networkCameraUsername, networkCameraPassword, networkCameraRtspPath }),
     });
     if (!res.ok) {
       const body = await res.json().catch(() => null);

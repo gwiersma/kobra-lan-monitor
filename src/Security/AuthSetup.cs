@@ -190,6 +190,12 @@ public static class AuthSetup
                     context.Response.Headers.WWWAuthenticate = "Basic realm=\"Kobracharmer\", charset=\"UTF-8\"";
                     return;
             }
+            // Someone who is let in for the first time goes on in the setup guide.
+            if (settings.SetupPending && state.IsConfigured && path == "/")
+            {
+                context.Response.Redirect("/wizard.html");
+                return;
+            }
             await next();
         });
     }
@@ -248,6 +254,7 @@ public static class AuthSetup
                 settings.AuthPasswordHash = PasswordHasher.Hash(password);
             }
             settings.Auth = candidate;
+            settings.SetupPending = true;
             settings.Save();
             state.Changed();
 
@@ -298,6 +305,16 @@ public static class AuthSetup
             if (viaOidc && state.Current.OidcConfigured)
                 return Results.SignOut(new AuthenticationProperties { RedirectUri = "/login?signedout=1" }, [OidcScheme]);
             return Results.Redirect("/login?signedout=1");
+        });
+
+        app.MapPost("/api/setup/finish", (AppSettings settings) =>
+        {
+            if (settings.SetupPending)
+            {
+                settings.SetupPending = false;
+                settings.Save();
+            }
+            return Results.Ok(new { ok = true });
         });
 
         // What the pages need to know: show a warning in "none" mode, and whether "Log out" makes sense.

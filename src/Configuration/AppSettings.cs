@@ -52,6 +52,10 @@ public class AppSettings
     public List<PrinterProfile> Printers { get; set; } = new();
     public string? ActivePrinterId { get; set; }
 
+    // The first login leads to the setup guide until it is finished or skipped. Off for installs that
+    // were set up before the guide existed.
+    public bool SetupPending { get; set; }
+
     public string? AuthUsername { get; set; }
     public string? AuthPasswordHash { get; set; }
 
