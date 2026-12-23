@@ -55,9 +55,18 @@ You need the [.NET 10 SDK](https://dotnet.microsoft.com/download) and Python 3.
 
 ```sh
 dotnet run                                        # the app
-dotnet test tests/Kobracharmer.Tests              # includes a simulated printer
-python3 -m unittest discover -s tests/python      # slicer profiles
+tests/run.sh           # all tests, as on a pull request; about a minute
 ```
+
+The tests need no printer. Missing one of the tools? Run a part with `tests/run.sh dotnet`, `python` or `web`; the pull request runs them all.
+
+| Part | What it guards |
+| --- | --- |
+| `dotnet` | the app, against a simulated printer. `SafetyTests` checks with random situations that a print never starts without a confirmed plate, a free printer and a connection, and that a strange report never hides a running print. It also lists every address that works without a login. |
+| `web` | the pages: scripts that load, links and labels that lead somewhere, and texts that are translated |
+| `python` | the slicer and the translation files |
+
+A safety test that fails is telling you something. Do not relax it to get your change through; explain in the pull request why the rule should change.
 
 The same tests run on every pull request, together with a security scan. Both must pass.
 
@@ -69,6 +78,15 @@ The same tests run on every pull request, together with a security scan. Both mu
 | `src/Security` | login and access |
 | `wwwroot` | the pages: plain HTML, CSS and JavaScript, without a build step |
 | `tests` | tests, with the simulated printer |
+
+## Texts and translations
+
+The pages are written in English. `wwwroot/lang/<language>.json` holds the translations, with the English text as the key and `{0}`, `{1}` where a number or a name goes. `wwwroot/i18n.js` applies them.
+
+- New or changed text? Write it in plain English and add it to **every** file in `wwwroot/lang`. A test fails when one is missing. Not sure of a language? Say so in the pull request.
+- To see what is not translated: type `untranslated = new Set()` in the browser's console, use the page, and look at `untranslated`.
+- A new language: add its file, and its name in `src/Web/Languages.cs`.
+- Never read a text back from the page in code: it can be in another language.
 
 ## After you send it
 
