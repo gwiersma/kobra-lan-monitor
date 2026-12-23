@@ -58,7 +58,7 @@
     select(null);
     renderBreadcrumb();
     $('fileTable').hidden = true;
-    $('usage').hidden = true;
+    $('usage').hidden = $('usageBar').hidden = true;
     showListStatus('Loading…');
     try {
       const res = await fetch(`/api/files?target=${target}&path=${encodeURIComponent(path)}`, { cache: 'no-store' });
@@ -314,7 +314,16 @@
   // --- Clean up: many files of the shown folder at once ---
   function renderUsage() {
     const own = files.filter(f => !f.isDirectory);
-    $('usage').hidden = !own.length;
+    $('usage').hidden = $('usageBar').hidden = !own.length;
+    // The printer does not say how much room there is, so the bar divides what is used by age: what can go?
+    const size = keep => own.filter(f => keep(Date.now() - Date.parse(f.modifiedAt))).reduce((sum, f) => sum + (f.sizeBytes ?? 0), 0);
+    const month = 30 * 864e5;
+    cleanup.storageBar($('usageBar'), [
+      { label: 'Last month', size: size(age => age <= month), tone: 1 },
+      { label: '1 to 3 months old', size: size(age => age > month && age <= 3 * month), tone: 2 },
+      { label: 'Older than 3 months', size: size(age => age > 3 * month), tone: 3 },
+      { label: 'Date unknown', size: size(age => Number.isNaN(age)), tone: 'other' },
+    ]);
     $('usageText').textContent = `${cleanup.count(own.length)}, ${formatBytes(own.reduce((sum, f) => sum + (f.sizeBytes ?? 0), 0))}${path === '/' ? '' : ' in this folder'}`;
   }
 
