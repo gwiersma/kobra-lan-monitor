@@ -2,7 +2,7 @@
 
 The menu on the left (at the bottom on a phone) leads to **Print**, **Queue**, **Files**, **Upkeep** and **Settings**. **Print** is the home page and shows everything about the active printer:
 
-- **Status:** state, progress, layer, time elapsed and remaining, and the file. The bar under the camera grows with the print, in the colour of the loaded filament.
+- **Status:** state, progress, layer, time elapsed and remaining, and the file. A progress bar shows how far it is and turns orange while the print is paused.
 - **Drying:** an ACE that is drying shows at the top of the side column, with the time left, when it is ready and a stop button.
 - **Pause and Stop:** **Pause** turns into **Resume** while paused (it shows *Pausing…* / *Resuming…* in between), and **Stop** ends the print after a confirmation.
 - **Camera:** a live MJPEG stream with its own Start/Stop. You can use a separate network (RTSP) camera per printer instead of the onboard one, and rotate the picture by 90/180/270°. The onboard video sometimes drops when several apps have the camera open, which a separate camera avoids.

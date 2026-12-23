@@ -10,7 +10,7 @@ Run your Anycubic Kobra from the browser: watch the print, dry filament, and que
 
 ## What it does
 
-- **Follow the print.** Live camera, time left, temperatures, and a progress bar of printed layers in the colour of your filament. Pause or stop from any device.
+- **Follow the print.** Live camera, time left, temperatures, and how far the print is. Pause or stop from any device.
 - **Know your spools.** What each ACE slot holds, with the percentage and estimated grams left for spools with an Anycubic tag.
 - **Dry filament.** Presets per material for ACE Pro and ACE 2 Pro, with the time left next to the print. [ACE guide](docs/ace.md)
 - **Queue prints.** The next job starts only after you confirm that the plate is empty. A camera check can warn about objects left behind. [Queue guide](docs/queue.md)
