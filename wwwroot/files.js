@@ -17,6 +17,7 @@
   let printerId = null;
   let working = false;
   const previews = new Map();
+  const NO_PREVIEW = 'No preview available for this file.';
 
   const esc = text => String(text ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const joinPath = (base, name) => base === '/' ? name : `${base}/${name}`;
@@ -26,7 +27,8 @@
     if (bytes == null) return '';
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+    return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
   }
 
   function message(id, text, kind = '') {
@@ -59,6 +61,7 @@
     select(null);
     renderBreadcrumb();
     $('fileTable').hidden = true;
+    $('usage').hidden = true;
     showListStatus('Loading…');
     try {
       const res = await fetch(`/api/files?target=${target}&path=${encodeURIComponent(path)}`, { cache: 'no-store' });
@@ -80,6 +83,7 @@
       showListStatus('');
       $('fileTable').hidden = false;
       renderList();
+      renderUsage();
       const uploaded = selectName && files.find(f => !f.isDirectory && f.fileName === selectName);
       if (uploaded) select(uploaded, false);
     } catch {
@@ -197,6 +201,41 @@
     message('fileActionStatus', '');
     renderActions();
     previewFile(f);
+    find3d(f);
+  }
+
+  // The printer does not hand its files back, but the app keeps the G-code of what the queue printed.
+  // The size has to fit too: a file with the same name can come from elsewhere. The copy on the printer
+  // is a little larger when the app added a preview picture to it.
+  let model = null;
+
+  // Without a picture from the printer, the queue's own picture of that print.
+  function queuePicture() {
+    if (!model || !$('previewImg').hidden || $('previewText').textContent !== NO_PREVIEW) return;
+    const shown = model;
+    const picture = new Image();
+    picture.onload = () => { if (model === shown) showPreview(picture.src); };
+    picture.src = `/api/queue/${encodeURIComponent(model.id)}/thumbnail`;
+  }
+
+  async function find3d(f) {
+    model = null;
+    $('view3d').hidden = $('no3dNote').hidden = true;
+    let jobs;
+    try {
+      const res = await fetch('/api/queue', { cache: 'no-store' });
+      if (!res.ok) return;
+      jobs = (await res.json()).jobs;
+    } catch { return; }
+    if (f !== selected) return;
+    const fits = job => f.sizeBytes == null || (f.sizeBytes >= job.sizeBytes && f.sizeBytes - job.sizeBytes < 1024 * 1024);
+    model = target === 'local' && path === '/'
+      ? jobs.filter(job => job.fileName === f.fileName && job.startedAt && fits(job))
+        .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))[0] ?? null
+      : null;
+    $('view3d').hidden = !model;
+    $('no3dNote').hidden = Boolean(model);
+    queuePicture();
   }
 
   function renderActions() {
@@ -233,11 +272,13 @@
       if (data?.thumbnailBase64) {
         src = `data:image/png;base64,${data.thumbnailBase64}`;
         previews.set(key, src);
-      } else text = res.status === 503 ? 'No live connection to printer.' : 'No preview available for this file.';
+      } else text = res.status === 503 ? 'No live connection to printer.' : NO_PREVIEW;
     } catch {
       text = 'Could not reach server.';
     }
-    if (f === selected) showPreview(src, text);
+    if (f !== selected) return;
+    showPreview(src, text);
+    queuePicture();
   }
 
   async function act(url, body, fallback) {
@@ -271,6 +312,93 @@
       if (f === selected) message('fileActionStatus', error, 'err');
       else alert(error);
     } else if (session === listSession) loadFiles();
+  }
+
+  // --- Clean up: many files of the shown folder at once ---
+  const cleanup = $('cleanupDialog');
+  let cleaning = false;
+  const count = n => `${n} ${n === 1 ? 'file' : 'files'}`;
+  const totalSize = list => list.reduce((sum, f) => sum + (f.sizeBytes ?? 0), 0);
+
+  function renderUsage() {
+    const own = files.filter(f => !f.isDirectory);
+    $('usage').hidden = !own.length;
+    $('usageText').textContent = `${count(own.length)}, ${formatBytes(totalSize(own))}${path === '/' ? '' : ' in this folder'}`;
+  }
+
+  const ticked = () => [...$('cleanupList').querySelectorAll('input:checked')].map(box => box.file);
+
+  function renderCleanupButton() {
+    const list = ticked();
+    $('cleanupDelete').disabled = cleaning || !list.length;
+    $('cleanupDelete').textContent = list.length ? `Delete ${count(list.length)} (${formatBytes(totalSize(list))})` : 'Nothing selected';
+    $('cleanupClose').textContent = cleaning ? 'Stop' : 'Cancel';
+    $('cleanupAge').disabled = cleaning;
+  }
+
+  function tickByAge() {
+    const days = $('cleanupAge').value;
+    for (const box of $('cleanupList').querySelectorAll('input:not(:disabled)')) {
+      const made = Date.parse(box.file.modifiedAt);
+      // A file without a date is only selected with "all of them": its age is not known.
+      box.checked = days === '0' || (days !== 'none' && Date.now() - made > days * 864e5);
+    }
+    renderCleanupButton();
+  }
+
+  async function openCleanup() {
+    const session = listSession;
+    // What the queue is sending or printing stays, and so does the print the printer has loaded.
+    const inUse = new Set();
+    if (target === 'local') {
+      if (status?.filename) inUse.add(status.filename);
+      try {
+        const res = await fetch('/api/queue', { cache: 'no-store' });
+        if (!res.ok) throw new Error();
+        for (const job of (await res.json()).jobs)
+          if (['Uploading', 'Starting', 'Printing'].includes(job.status)) inUse.add(job.fileName);
+      } catch {
+        alert('Could not check which files the queue is using. Try again.');
+        return;
+      }
+    }
+    if (session !== listSession) return;
+    $('cleanupPlace').textContent = `${target === 'usb' ? 'USB drive' : 'Local storage'} of ${printerName || 'the printer'}${path === '/' ? '' : `, folder ${path}`}. Folders are left alone.`;
+    const oldestFirst = files.filter(f => !f.isDirectory).sort((a, b) => (Date.parse(a.modifiedAt) || Infinity) - (Date.parse(b.modifiedAt) || Infinity) || 0);
+    $('cleanupList').replaceChildren(...oldestFirst.map(f => {
+      const item = document.createElement('li');
+      const used = inUse.has(f.fileName);
+      item.innerHTML = `<label><input type="checkbox" ${used ? 'disabled' : ''}><span>${esc(f.fileName)}
+        <small>${esc([formatBytes(f.sizeBytes), formatDate(f.modifiedAt) || 'date unknown', used ? 'current print, stays' : ''].filter(Boolean).join(', '))}</small></span></label>`;
+      item.querySelector('input').file = f;
+      return item;
+    }));
+    message('cleanupStatus', '');
+    tickByAge();
+    cleanup.showModal();
+  }
+
+  async function deleteTicked() {
+    const list = ticked();
+    const place = { target, path };
+    if (!list.length || !confirm(`Delete ${count(list.length)} from the printer? This cannot be undone.`)) return;
+    cleaning = true;
+    renderCleanupButton();
+    let done = 0, error = null;
+    for (const f of list) {
+      if (!cleaning) break;
+      message('cleanupStatus', `Deleting ${done + 1} of ${list.length}…`);
+      error = await act('/api/files/delete', { ...place, fileName: f.fileName }, `Could not delete ${f.fileName}.`);
+      if (error) break;
+      done++;
+    }
+    cleaning = false;
+    cleanup.close();
+    if (place.target === target && place.path === path) await loadFiles();
+    // The printer does not say whether a delete worked, so the new list decides.
+    const left = place.target === target && place.path === path ? list.slice(0, done).filter(f => files.some(now => now.fileName === f.fileName)).length : 0;
+    const text = [`Deleted ${count(done - left)}.`, left ? `The printer kept ${count(left)}.` : '', error ?? ''].filter(Boolean).join(' ');
+    message('uploadStatus', text, error || left ? 'err' : 'ok');
   }
 
   // --- Upload ---
@@ -358,6 +486,13 @@
   $('uploadInput').addEventListener('change', event => uploadFiles([...event.target.files]));
   $('printFile').addEventListener('click', () => { if (selected) startPrint(selected); });
   $('deleteFile').addEventListener('click', () => { if (selected) deleteFile(selected); });
+  $('openCleanup').addEventListener('click', openCleanup);
+  $('cleanupAge').addEventListener('change', tickByAge);
+  $('cleanupList').addEventListener('change', renderCleanupButton);
+  $('cleanupDelete').addEventListener('click', deleteTicked);
+  $('cleanupClose').addEventListener('click', () => { if (cleaning) cleaning = false; else cleanup.close(); });
+  cleanup.addEventListener('cancel', event => { if (cleaning) { event.preventDefault(); cleaning = false; } });
+  $('view3d').addEventListener('click', () => { if (model) window.layerViewer.open(model.id, model.fileName, model.metadata?.filamentColours?.[0]); });
   $('closePreview').addEventListener('click', () => dialog.close());
   dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
   dialog.addEventListener('close', () => { if (!wide.matches && selected) select(null); });

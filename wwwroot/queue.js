@@ -277,7 +277,7 @@ function view3d(id) {
 // The G-code's own thumbnail, or one the server renders from the toolpath (#26); a placeholder if neither works.
 function jobThumb(j) {
   return `<button class="job-thumb" aria-label="View ${esc(j.fileName)} in 3D" title="View in 3D" onclick="view3d('${esc(j.id)}')">${ICONS.model}
-    <img loading="lazy" alt="" src="/api/queue/${encodeURIComponent(j.id)}/thumbnail" onload="this.classList.remove('waiting')" onerror="retryThumb(this)"></button>`;
+    <img loading="lazy" alt="" src="/api/queue/${encodeURIComponent(j.id)}/thumbnail" onload="this.classList.remove('waiting')" onerror="retryThumb(this)"><span class="thumb-3d" aria-hidden="true">3D</span></button>`;
 }
 
 // The server renders missing thumbnails in the background (#59), so ask again for a while.

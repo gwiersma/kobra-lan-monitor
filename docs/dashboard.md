@@ -20,4 +20,4 @@ The menu on the left (at the bottom on a phone) leads to **Print**, **Queue**, *
 
 ## Files
 
-The **Files** page shows the printer's own storage and USB: browse folders, sort, upload by choosing or dropping a file (it uploads right away), and select a file to see its preview, print it or delete it. A file on USB can only be started on the printer's own screen: how the printer wants that over the network isn't documented.
+The **Files** page shows the printer's own storage and USB: browse folders, sort, upload by choosing or dropping a file (it uploads right away), and select a file to see its preview, print it or delete it. A file on USB can only be started on the printer's own screen: how the printer wants that over the network isn't documented. A file that was printed from the queue also has a 3D view; the printer does not hand its files back, so other files only show their preview picture. **Clean up** deletes many files at once: pick an age, check the list and confirm. The file of the current print is never selected.

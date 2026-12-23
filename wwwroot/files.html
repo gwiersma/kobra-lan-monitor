@@ -44,6 +44,10 @@
     <div class="msg" id="uploadStatus" role="status"></div>
 
     <nav class="breadcrumb" id="fileBreadcrumb" aria-label="Folder" hidden></nav>
+    <div class="usage" id="usage" hidden>
+      <span id="usageText"></span>
+      <button type="button" class="secondary" id="openCleanup">Clean up…</button>
+    </div>
     <table class="file-table" id="fileTable" hidden>
       <thead>
         <tr>
@@ -66,6 +70,7 @@
       <div class="file-preview" id="filePreview">
         <img id="previewImg" alt="" hidden>
         <span id="previewText"></span>
+        <button type="button" class="secondary" id="view3d" hidden>View in 3D</button>
       </div>
       <h2 id="detailName"></h2>
       <dl class="file-facts">
@@ -77,6 +82,7 @@
         <button type="button" class="secondary danger" id="deleteFile">Delete</button>
       </div>
       <p class="action-note" id="actionNote" hidden></p>
+      <p class="action-note" id="no3dNote" hidden>There is no 3D view of this file: the printer does not hand its files back. Prints from the queue have one, as long as they are in its history.</p>
       <div class="msg" id="fileActionStatus" role="status"></div>
     </div>
   </aside>
@@ -87,6 +93,28 @@
   <button type="button" class="secondary" id="closePreview" autofocus>Close</button>
 </dialog>
 
+<dialog class="file-dialog cleanup" id="cleanupDialog" aria-labelledby="cleanupTitle">
+  <h2 id="cleanupTitle">Clean up files</h2>
+  <p class="sub" id="cleanupPlace"></p>
+  <label class="cleanup-age">Select files
+    <select id="cleanupAge">
+      <option value="7">older than a week</option>
+      <option value="30" selected>older than a month</option>
+      <option value="90">older than 3 months</option>
+      <option value="0">all of them</option>
+      <option value="none">one by one</option>
+    </select>
+  </label>
+  <ul class="cleanup-list" id="cleanupList"></ul>
+  <div class="msg" id="cleanupStatus" role="status"></div>
+  <div class="cleanup-actions">
+    <button type="button" class="secondary" id="cleanupClose" autofocus>Cancel</button>
+    <button type="button" class="secondary danger" id="cleanupDelete">Delete</button>
+  </div>
+</dialog>
+
+<script src="/model-view.js"></script>
+<script src="/layer-viewer.js"></script>
 <script src="/files.js"></script>
 <script src="/auth.js"></script>
 </body>
