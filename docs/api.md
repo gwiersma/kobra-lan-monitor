@@ -28,6 +28,8 @@ Commands answer `200 {"ok":true}`; `503` means there's no live connection to the
 }
 ```
 
+`ace` has the first ACE unit (temperature, humidity, drying and slots) and `moreAces` a list with the others; `number` says which one it is.
+
 `queue.waitingForPlate` is the "go clear the build plate" signal, which is useful for a notification automation.
 
 Home Assistant `configuration.yaml` (put the token in `secrets.yaml` as `kobra_token: "Bearer <token>"` and `kobra_stream: "http://kobra.local:8899/api/stream.mjpg?token=<token>"`):
