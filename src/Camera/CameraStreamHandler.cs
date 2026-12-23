@@ -27,6 +27,15 @@ public static class CameraStreamHandler
         _ => null
     };
 
+    /// <summary>
+    /// By default ffmpeg studies a live stream for up to 5 seconds before it shows anything. The
+    /// printer's camera is plain H.264 with a keyframe every second, so half a second is enough: on an S1 Max
+    /// (23/12/2026) the first picture came after 2.0 s instead of 5.5-6.4 s. Any shorter gave decoding
+    /// errors and no gain. A network camera can be anything, so that keeps ffmpeg's defaults.
+    /// </summary>
+    internal static string[] InputOptions(bool networkCamera) => networkCamera ? [] :
+        ["-fflags", "nobuffer", "-flags", "low_delay", "-probesize", "500000", "-analyzeduration", "500000"];
+
     public static async Task StreamAsync(HttpContext ctx, AppSettings appSettings, IConfiguration config, MqttMonitorService mqtt, ILogger logger)
     {
         var printer = appSettings.ActivePrinter;
@@ -69,6 +78,7 @@ public static class CameraStreamHandler
             RedirectStandardError = true,
             CreateNoWindow = true,
         };
+        foreach (var option in InputOptions(useNetworkCamera)) psi.ArgumentList.Add(option);
         if (useNetworkCamera)
         {
             // Without this, ffmpeg defaults to UDP transport for RTSP -- which a lot of
