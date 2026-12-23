@@ -80,6 +80,20 @@ public class PrinterState
     private (string? File, int? Progress, int? Layer, int? Elapsed) _leftoverPrint;
     private DateTimeOffset? _stopRequestedAt;
 
+    /// <summary>
+    /// The printer's number for the current print ("task_id" in the project, "taskid" in print reports),
+    /// or null while it isn't known. Prints started over the LAN have negative numbers, e.g. -72.
+    /// </summary>
+    [JsonIgnore]
+    public string? TaskId { get; private set; }
+
+    private static string? ReadTaskId(JsonElement data, string name)
+    {
+        if (!data.TryGetProperty(name, out var value) || value.ValueKind is not (JsonValueKind.String or JsonValueKind.Number)) return null;
+        var id = value.ToString().Trim();
+        return id is "" or "0" or "-1" ? null : id;
+    }
+
     /// <summary>A stop command went out. It only counts as done once the printer isn't busy any more.</summary>
     internal void StopRequested(DateTimeOffset now)
     {
@@ -153,6 +167,7 @@ public class PrinterState
             ConnectionStatus = "connecting";
             _idleForMotionAt = null;
             StuckTask = null;
+            TaskId = null;
             _leftoverReports = 0;
             _leftoverPrint = default;
             _stopRequestedAt = null;
@@ -217,6 +232,8 @@ public class PrinterState
                     var printerStatus = ReadString(data, "state");
                     data.TryGetProperty("project", out var project);
                     string? projectStatus = null;
+                    if (project.ValueKind != JsonValueKind.Undefined)
+                        TaskId = project.ValueKind == JsonValueKind.Object ? ReadTaskId(project, "task_id") ?? ReadTaskId(project, "taskid") : null;
                     if (project.ValueKind == JsonValueKind.Object)
                     {
                         projectStatus = ReadString(project, "state");
@@ -256,6 +273,11 @@ public class PrinterState
                     }
                     else if (printerStatus != null)
                         _idleForMotionAt = PrinterStates.PlainIdle.Contains(printerStatus) ? LastUpdated : null;
+                    break;
+
+                case "print":
+                    // A new print's number is here before it is in the next info report. A refused start has -1.
+                    TaskId = ReadTaskId(data, "taskid") ?? TaskId;
                     break;
 
                 case "tempature":

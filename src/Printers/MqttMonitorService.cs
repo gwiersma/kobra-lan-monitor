@@ -67,6 +67,8 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
     /// Sends a print-control command. Pause/resume are confirmed via live capture of Slicer Next's own
     /// MQTT traffic; "stop" is confirmed against the documented Kobra 3 MQTT command reference
     /// (rvanderp3/kobra-connect docs/mqtt-commands.md) -- not a guess (an earlier "end" inference was wrong).
+    /// Like Anycubic Slicer Next (its workbench, 2.0.0.7) it names the print it is about. With "-1" an S1 Max
+    /// stopped but kept the task open, and refused every new print until it was turned off (23/12/2026).
     /// Returns false if there's no live connection to send it through -- callers must treat that as a
     /// real failure, not a silent no-op, especially for the emergency stop button.
     /// </summary>
@@ -80,13 +82,14 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
             return false;
         }
 
+        var taskId = state.TaskId ?? "-1";
         var payload = new
         {
             type = "print",
             action,
             timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             msgid = Guid.NewGuid().ToString(),
-            data = new { taskid = "-1" },
+            data = new { taskid = taskId },
         };
 
         var message = new MqttApplicationMessageBuilder()
@@ -94,7 +97,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
             .WithPayload(JsonSerializer.Serialize(payload))
             .Build();
 
-        logger.LogInformation("Sending print command: {Action}", action);
+        logger.LogInformation("Sending print command: {Action} (task {TaskId})", action, taskId);
         await client.PublishAsync(message, ct);
         // Every stop from this app comes through here: dashboard, API and Home Assistant.
         if (action == "stop") state.StopRequested(DateTimeOffset.UtcNow);
