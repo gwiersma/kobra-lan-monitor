@@ -141,7 +141,7 @@ public class FakePrinterTests
     public async Task The_queue_starts_no_print_while_the_app_moves_the_printer()
     {
         await using var run = await Run.StartAsync(Ace);
-        Assert.True(run.Mqtt.MotionLock.Wait(0));   // e.g. the camera calibration
+        Assert.True(run.Mqtt.MotionLock.Wait(0, run.Timeout));   // e.g. the camera calibration
         try
         {
             await run.AddAsync("one.gcode", OneColour);
