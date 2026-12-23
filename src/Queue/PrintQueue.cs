@@ -462,6 +462,8 @@ public class PrintQueue
     }
 }
 
+public record QueueStorage(long UsedBytes, long? FreeBytes, long? TotalBytes, IReadOnlyDictionary<string, long> Jobs);
+
 /// <summary>Persists the queue as queue.json plus one stored G-code file per job in the data dir.</summary>
 public class PrintQueueStore(string dataDirectory)
 {
@@ -509,6 +511,26 @@ public class PrintQueueStore(string dataDirectory)
         var content = new QueueFileContent(queue.Jobs.ToList(), queue.PausedPrinters.ToList());
         File.WriteAllText(tmp, JsonSerializer.Serialize(content, JsonOptions));
         File.Move(tmp, QueueFile, overwrite: true);
+    }
+
+    /// <summary>The space the stored files take per job (G-code, pictures and layers), and on the disk they are on.</summary>
+    public QueueStorage Storage()
+    {
+        var jobs = new Dictionary<string, long>();
+        foreach (var file in new DirectoryInfo(FilesDirectory) is { Exists: true } directory ? directory.EnumerateFiles() : [])
+        {
+            var id = file.Name.Split('.')[0];
+            try { jobs[id] = jobs.GetValueOrDefault(id) + file.Length; }
+            catch (FileNotFoundException) { }   // deleted meanwhile
+        }
+        long? free = null, total = null;
+        try
+        {
+            var disk = new DriveInfo(Path.GetFullPath(dataDirectory));
+            (free, total) = (disk.AvailableFreeSpace, disk.TotalSize);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
+        return new QueueStorage(jobs.Values.Sum(), free, total, jobs);
     }
 
     public void DeleteFile(string jobId)

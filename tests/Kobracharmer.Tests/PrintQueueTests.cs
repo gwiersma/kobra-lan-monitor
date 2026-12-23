@@ -226,6 +226,30 @@ public class PrintQueueTests
     }
 
     [Fact]
+    public void Storage_adds_up_every_file_of_a_job()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "kobra-storage-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new PrintQueueStore(dir);
+            Assert.Equal(0, store.Storage().UsedBytes);   // no folder yet
+            Directory.CreateDirectory(store.FilesDirectory);
+            File.WriteAllBytes(store.PathFor("a"), new byte[1000]);
+            File.WriteAllBytes(store.LayersPathFor("a"), new byte[200]);
+            File.WriteAllBytes(store.LayerIndexPathFor("a"), new byte[30]);
+            File.WriteAllBytes(store.PathFor("b"), new byte[5]);
+
+            var storage = store.Storage();
+            Assert.Equal((1235, 1230, 5), (storage.UsedBytes, storage.Jobs["a"], storage.Jobs["b"]));
+            Assert.InRange(storage.FreeBytes!.Value, 1, storage.TotalBytes!.Value);
+
+            store.DeleteFile("a");
+            Assert.Equal(5, store.Storage().UsedBytes);
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
+    [Fact]
     public void Store_round_trips_jobs()
     {
         var dir = Path.Combine(Path.GetTempPath(), "kobra-queue-test-" + Guid.NewGuid().ToString("N"));

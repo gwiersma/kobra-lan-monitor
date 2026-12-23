@@ -91,6 +91,7 @@ function render(view) {
   pendingCount = view.jobs.filter(j => ['Queued', 'Held'].includes(j.status)).length;
   document.getElementById('clearBtn').hidden = pendingCount === 0;
   const pending = upcoming.filter(j => ['Queued', 'Held'].includes(j.status));
+  refreshStorage(view);
   const showCompleted = document.getElementById('showCompleted').checked;
   const history = view.jobs.filter(j => j.status === 'Failed' || (showCompleted && j.status === 'Completed'))
     .sort((a, b) => new Date(b.finishedAt || 0) - new Date(a.finishedAt || 0));
@@ -402,6 +403,55 @@ document.addEventListener('drop', event => {
   dropZone.classList.remove('over');
   if (dragsFiles(event)) dropFiles([...event.dataTransfer.files]);
 });
+
+// --- The space the stored G-code takes (all printers together) ---
+let storage = null;
+let storageKey = '';
+async function refreshStorage(view, force) {
+  const key = view.jobs.map(j => j.id).join();
+  if (!force && key === storageKey) return;
+  storageKey = key;
+  try {
+    const res = await fetch('/api/queue/storage', { cache: 'no-store' });
+    if (!res.ok) throw new Error();
+    storage = await res.json();
+  } catch {
+    storageKey = '';   // try again at the next refresh
+    return;
+  }
+  const { usedBytes, freeBytes, totalBytes } = storage;
+  const size = cleanup.formatBytes;
+  const low = freeBytes != null && freeBytes < Math.min(500 * 1024 ** 2, totalBytes / 10);
+  const box = document.getElementById('queueStorage');
+  box.hidden = !usedBytes && !low;
+  box.classList.toggle('low', low);
+  document.getElementById('queueStorageText').textContent = `${size(usedBytes)} used`
+    + (freeBytes == null ? '' : `, ${size(freeBytes)} free of ${size(totalBytes)}`) + (low ? '. Almost full: clean up, or new prints may not fit.' : '');
+  document.getElementById('queueCleanup').hidden = !view.jobs.some(j => ['Completed', 'Failed'].includes(j.status));
+}
+
+async function cleanUpQueue() {
+  await refreshStorage(lastView, true);
+  const result = await cleanup.open({
+    title: 'Clean up finished prints',
+    place: 'Deletes them from the history with their G-code, so you can no longer view them in 3D or print them again from here. Waiting jobs, statistics and the files on the printer stay.',
+    from: 'the history',
+    items: lastView.jobs.filter(j => ['Completed', 'Failed'].includes(j.status))
+      .map(j => ({ id: j.id, name: j.fileName, size: storage?.jobs[j.id] ?? j.sizeBytes, date: j.finishedAt || j.addedAt })),
+    async remove(item) {
+      try {
+        const res = await fetch('/api/queue/' + encodeURIComponent(item.id), { method: 'DELETE' });
+        if (res.ok || res.status === 404) return null;
+        return (await res.json().catch(() => null))?.error || `Could not delete ${item.name}.`;
+      } catch {
+        return 'Could not reach server.';
+      }
+    },
+  });
+  if (!result) return;
+  setMsg([`Deleted ${cleanup.count(result.deleted.length)}.`, result.error ?? ''].filter(Boolean).join(' '), result.error ? 'err' : 'ok');
+  refresh();
+}
 
 async function removeJob(id, fromHistory) {
   const job = lastView?.jobs.find(j => j.id === id);
