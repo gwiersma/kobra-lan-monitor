@@ -20,8 +20,10 @@ The app speaks the small part of the OctoPrint API that slicers use for network 
    - **PrusaSlicer:** Printer settings → Physical printer → Host type `OctoPrint`, same address and key.
    - **Cura:** the OctoPrint Connection plugin, same address and key.
 2. After slicing:
-   - **Upload** only sends the job. On the Queue page it says *Needs your OK*: press **OK to print** when you want it in line.
-   - **Upload and Print** puts it in line straight away. It still waits for an idle printer and a clear plate.
+   - **Upload and Print**: the job goes straight in line. It prints when it is its turn, the printer is idle and the plate is clear.
+   - **Upload**: the job is only sent. On the Queue page it says *Needs your OK*, and it does not print until you press **OK to print** there.
+
+   See [From file to print](queue.md#from-file-to-print) for the whole route.
 
 **Anycubic Slicer Next** can't add an OctoPrint connection: version 2.0.0.7 still contains the code, but the Connection button isn't shown for Anycubic printers. Use **Export G-code / plate sliced file** and add the file on the Queue tab, or upload the model to the built-in slicer.
 
