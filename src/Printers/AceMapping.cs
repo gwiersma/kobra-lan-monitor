@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>One filament of the G-code (0-based, as T0, T1, ...) printed from one ACE slot.</summary>
 public record SlotAssignment(int Filament, int Box, int Slot);

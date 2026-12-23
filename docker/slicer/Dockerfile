@@ -17,11 +17,11 @@ ARG ORCA_COMMIT=40c05129f566f3aef354ef4f9a6b3761fc678365
 ARG ORCA_SHA256_AMD64=9f267beb0d6264d0326c888616d2a5a81461acb847de1c44a5a3178b3049b89a
 ARG ORCA_SHA256_ARM64=c81ccb6553e92d138d3a67e887029cf82f7f68c44df7a6c9fea9eb0675f53810
 
-LABEL org.opencontainers.image.source="https://github.com/gwiersma/kobra-lan-monitor" \
+LABEL org.opencontainers.image.source="https://github.com/gwiersma/kobracharmer" \
       org.opencontainers.image.licenses="AGPL-3.0-only AND MIT" \
       org.opencontainers.image.version="${ORCA_VERSION}" \
-      org.opencontainers.image.title="Kobra LAN Monitor slicer" \
-      org.opencontainers.image.description="Headless OrcaSlicer for the Kobra LAN Monitor print queue"
+      org.opencontainers.image.title="Kobracharmer slicer" \
+      org.opencontainers.image.description="Headless OrcaSlicer for the Kobracharmer print queue"
 
 ENV DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
 

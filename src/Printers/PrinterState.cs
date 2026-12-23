@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 internal sealed record SlicerPrinterModel(string Host, string Id, string Name);
 
@@ -323,7 +323,7 @@ public class PrinterState
                 case "ota":
                     // Passive-only: this fires whenever gkapi's own reportVersion publish, or (if
                     // gkapi relays it locally) the real cloud server's reply, crosses this broker --
-                    // never in response to anything Kobra LAN Monitor itself sends.
+                    // never in response to anything Kobracharmer itself sends.
                     LatestOtaData = data.Clone();
                     LatestOtaAt = DateTimeOffset.UtcNow;
                     break;

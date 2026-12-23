@@ -1,9 +1,9 @@
 # /// script
 # requires-python = ">=3.10"
 # [tool.orcaslicer.plugin]
-# name = "Kobra LAN Monitor"
-# description = "Send prints and calibration choices to Kobra LAN Monitor and sync ACE slots."
-# author = "Kobra LAN Monitor contributors"
+# name = "Kobracharmer"
+# description = "Send prints and calibration choices to Kobracharmer and sync ACE slots."
+# author = "Kobracharmer contributors"
 # version = "0.2.5"
 # ///
 
@@ -27,13 +27,13 @@ import orca
 
 pa = orca.printer_agent
 AGENT_ID = "kobra_lan_monitor"
-AGENT_NAME = "Kobra LAN Monitor"
+AGENT_NAME = "Kobracharmer"
 AGENT_VERSION = "0.2.5"
 OPTIONS_FIELD = "kobra_start_options"
 DRY_DURING_FEATURE = "kobra_dry_during"
 OBJECT_ON_PLATE = "object_on_build_plate"
 PLATE_ISSUE_TITLE = "Build plate issue"
-PLATE_CLEAR_INSTRUCTIONS = "Please remove the object, then select “Plate is clear” on the Queue tab in Kobra LAN Monitor."
+PLATE_CLEAR_INSTRUCTIONS = "Please remove the object, then select “Plate is clear” on the Queue tab in Kobracharmer."
 QUEUE_NOTICES = {
     OBJECT_ON_PLATE: f"Job queued due to an object on the build plate. {PLATE_CLEAR_INSTRUCTIONS}",
     "plate_not_confirmed": "Job queued: waiting for the build plate to be confirmed clear.",
@@ -59,7 +59,7 @@ class Monitor:
     def __init__(self, base_url, key, ca_file=None):
         parsed = urlsplit(base_url)
         if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username is not None:
-            raise ValueError("Set the Kobra LAN Monitor URL in the printer preset.")
+            raise ValueError("Set the Kobracharmer URL in the printer preset.")
         if parsed.query or parsed.fragment:
             raise ValueError("Use a print host URL without a query or fragment.")
         if not key:
@@ -77,7 +77,7 @@ class Monitor:
             with self.opener.open(request, timeout=timeout) as response:
                 return json.load(response)["result"]
         except HTTPError as error:
-            message = f"Kobra LAN Monitor returned HTTP {error.code}."
+            message = f"Kobracharmer returned HTTP {error.code}."
             with error:
                 try:
                     details = json.load(error).get("error") or {}
@@ -162,7 +162,7 @@ def choose_print_options(info, busy, queued, cancelled, *, resonance_on=False, p
     printer_status = ("The printer is busy. This job will wait for the printer and a clear build plate."
                       if busy else "The monitor starts the job when the printer and build plate are ready.")
     if not queued:
-        printer_status = "This job stays on hold until you release it in Kobra LAN Monitor."
+        printer_status = "This job stays on hold until you release it in Kobracharmer."
     elif plate_block_reason == OBJECT_ON_PLATE:
         printer_status = f"{PLATE_ISSUE_TITLE}: An object was detected on the build plate. {PLATE_CLEAR_INSTRUCTIONS}"
     elif plate_block_reason == "plate_not_confirmed":
@@ -180,7 +180,7 @@ def choose_print_options(info, busy, queued, cancelled, *, resonance_on=False, p
     # The print worker can wait for the Submit or Cancel callback without blocking the UI.
     ui = orca.host.ui
     window = ui.create_window(
-        title="Kobra LAN Monitor · Print options", width=480, height=450 if presets else 330,
+        title="Kobracharmer · Print options", width=480, height=450 if presets else 330,
         style=ui.WINDOW_MODAL, on_submit=submit, on_close=done.set,
         html=f"""<form id="job-options">
   <p>{printer_status}</p>
@@ -412,7 +412,7 @@ class KobraAgent(pa.PrinterAgentBase):
         try:
             host = params.host
             if not host:
-                raise ValueError("Set the Kobra LAN Monitor URL in the printer preset.")
+                raise ValueError("Set the Kobracharmer URL in the printer preset.")
             preset_id, address = preset_address()
             password = params.password
             if params.dev_id and params.dev_id == preset_id:
@@ -546,7 +546,7 @@ class KobraAgent(pa.PrinterAgentBase):
         try:
             connection = self.connection
             if connection is None or (params.dev_id and connection[2] != params.dev_id):
-                raise ValueError("Connect to Kobra LAN Monitor first.")
+                raise ValueError("Connect to Kobracharmer first.")
             stop, client, _ = connection
 
             def cancelled():

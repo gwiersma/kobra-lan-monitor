@@ -17,7 +17,7 @@
 /* Form controls don't inherit the page font by default (they showed a serif face). */
 button, input, select, textarea { font-family: inherit; }
 body {
-  margin: 0; font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+  margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   background: var(--bg); color: var(--text); padding: 0 0 40px;
 }
 .tab-bar {
@@ -32,6 +32,7 @@ body {
 }
 .tab-links a.active { color: var(--accent); border-bottom-color: var(--accent); }
 .theme-toggle {
+  display: inline-flex; align-items: center; justify-content: center;
   background: transparent; border: 1px solid var(--border); border-radius: 8px;
   width: 40px; height: 40px; font-size: 1rem; cursor: pointer; color: var(--text);
 }
@@ -42,9 +43,9 @@ h1 { font-size: 1.3rem; margin: 0 0 2px; }
 
 .plate {
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
-  border-left: 4px solid var(--warn);
+  background: color-mix(in srgb, var(--warn) 12%, var(--card)); border-color: color-mix(in srgb, var(--warn) 45%, var(--card));
 }
-.plate.clear { border-left-color: var(--good); }
+.plate.clear { background: color-mix(in srgb, var(--good) 12%, var(--card)); border-color: color-mix(in srgb, var(--good) 45%, var(--card)); }
 .plate-text { flex: 1 1 220px; }
 .plate-text strong { display: block; margin-bottom: 2px; }
 .plate-text span { color: var(--muted); font-size: 0.85rem; }
@@ -146,7 +147,7 @@ button.primary:disabled { opacity: 0.5; cursor: default; }
 .list-head h2 { font-size: 1rem; margin: 0; }
 .head-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 button.secondary.small { min-height: 40px; font-size: 0.85rem; }
-.paused-card { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; border-left: 4px solid var(--bad); }
+.paused-card { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; background: color-mix(in srgb, var(--bad) 10%, var(--card)); border-color: color-mix(in srgb, var(--bad) 45%, var(--card)); }
 .paused-card[hidden] { display: none; }
 .paused-card button { flex: 1 1 200px; }
 .job-controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-start; }

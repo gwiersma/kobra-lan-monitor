@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Version>1.4.2</Version>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- The Web SDK's build time static web assets pipeline stamps every wwwroot file,
+         including index.html, with "Cache-Control: max-age=31536000, immutable", a
+         policy meant for fingerprinted/hashed asset URLs that never change under the same
+         name. index.html has no such hash in its URL and its content changes every release,
+         so a browser that ever loaded the dashboard once caches that exact page for a full
+         year and never re-requests it, even after reinstalling a newer build server side.
+         Confirmed live: two consecutive layout fixes were invisible in the browser because
+         of exactly this. Disabling the feature reverts to plain static file serving with
+         ASP.NET Core's normal, non-aggressive default caching, which is correct for a
+         single-user LAN dashboard with no CDN in front of it. -->
+    <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Kobracharmer.Tests" />
+  </ItemGroup>
+
+  <!-- Vulnerable packages, transitive ones included, fail the build at HIGH (NU1903) and CRITICAL (NU1904). -->
+  <PropertyGroup>
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>moderate</NuGetAuditLevel>
+    <WarningsAsErrors>$(WarningsAsErrors);NU1903;NU1904</WarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.16" />
+    <PackageReference Include="MQTTnet" Version="5.2.0.1603" />
+    <!-- Pinned above the version Microsoft.IdentityModel.Tokens pulls in (10.0.2), which has
+         GHSA-jhxf-6qff-p2jg. Drop the pin once IdentityModel depends on a fixed version. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Data\firmware-manifest.json" Condition="Exists('Data\firmware-manifest.json')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Local publish output folders inside the project root aren't app source; keep them out of the
+         Web SDK's default Content glob so stray dev data isn't re-published. -->
+    <Compile Remove="tests/**" />
+    <Content Remove="tests/**" />
+    <None Remove="tests/**" />
+    <Content Remove="publish/**" />
+    <Content Remove="publish-local/**" />
+  </ItemGroup>
+
+</Project>

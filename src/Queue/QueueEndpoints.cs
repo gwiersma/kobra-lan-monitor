@@ -1,4 +1,4 @@
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>The print queue of the active printer: jobs, ACE slots, start options, thumbnails and layers.</summary>
 internal static class QueueEndpoints

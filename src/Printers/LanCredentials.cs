@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 public record LanCredentials(
     string Broker,

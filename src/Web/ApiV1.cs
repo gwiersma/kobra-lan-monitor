@@ -1,4 +1,4 @@
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>
 /// Stable, token-authenticated API for home automation (Home Assistant's `rest`, `rest_command`

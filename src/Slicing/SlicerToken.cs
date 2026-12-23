@@ -1,7 +1,7 @@
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>
 /// The token the app sends to the slicer sidecar (#55): Slicer:Token, or a file at Slicer:TokenFile

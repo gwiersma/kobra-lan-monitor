@@ -33,7 +33,7 @@ def newer(candidate, installed):
 
 
 def _get_json(url, limit=4 * 1024 * 1024):
-    request = Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "kobra-lan-monitor-slicer"})
+    request = Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "kobracharmer-slicer"})
     with urlopen(request, timeout=15) as response:
         body = response.read(limit + 1)
     if len(body) > limit:

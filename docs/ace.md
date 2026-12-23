@@ -1,0 +1,37 @@
+# ACE Pro
+
+## What you see
+
+Per ACE unit, on the dashboard's **Filament** card:
+- The four slots with **colour and material**, and which slot is feeding. The spool icon shows the **percentage remaining** when the ACE reports it.
+- **Temperature and humidity** of the unit, for example *27 °C, 21% humidity*.
+- Spools **without RFID** show no remaining percentage instead of a misleading 0%: the printer doesn't know how much is left on them. Colour and material are whatever was set for the slot on the printer or in Slicer Next.
+
+## Drying
+
+Choose what to dry under **Dry for** to fill in the preset, or pick **Custom** to set a temperature from 35 °C up to the unit's limit and a time from 1 to 24 hours. ACE Pro is limited to 55 °C and ACE 2 Pro to 65 °C. If the printer does not identify the model, the app uses 55 °C. When several materials are loaded, the lowest preset temperature is suggested. [ACE Pro manual](https://wiki.anycubic.com/%E5%90%84%E6%9C%BA%E5%9E%8B%E8%AF%B4%E6%98%8E%E4%B9%A6/k3c/anycubic_kobra_3_combo_user_manual-en-v1.7.pdf#page=22) · [ACE 2 Pro specifications](https://store.anycubic.com/products/ace-2-pro)
+
+| Preset | ACE Pro | ACE 2 Pro | Time |
+|---|---|---|---|
+| PLA | 45 °C | 45 °C | 6 h |
+| PETG / PET | 55 °C | 60 °C | 8 h |
+| TPU | 50 °C | 50 °C | 8 h |
+| ABS | 55 °C | 65 °C | 8 h |
+| ASA | 55 °C | 65 °C | 8 h |
+| PA (nylon) | 55 °C | 65 °C | 12 h |
+| PC | 55 °C | 65 °C | 12 h |
+| PVA / BVOH | 50 °C | 50 °C | 10 h |
+| HIPS | 55 °C | 55 °C | 8 h |
+
+These are starting points within the unit's range. Some materials benefit from higher drying temperatures. Follow the filament maker's instructions when drying material outside the ACE. [Anycubic drying guidance](https://wiki.anycubic.com/en/fdm-3d-printer/ace-pro/ace-pro-dryerguide)
+
+The presets are also available as `GET /api/drying/presets`, and as **Drying preset** / **Start drying** in [Home Assistant](home-assistant.md).
+
+## Mapping filaments to slots
+
+For a queued job, **Slots** chooses which ACE slot feeds each filament of the G-code. The app suggests a mapping from the live ACE status: a loaded slot with the same material first, then the closest colour. It warns when a slot holds another material, is empty or isn't reported, and the mapping is sent along with the print start. See [Print queue](queue.md) for the details.
+
+## Syncing the ACE to your slicer
+
+- **Anycubic Slicer Next** syncs with the printer itself, as usual. The app doesn't change that.
+- **OrcaSlicer 2.5+** can read the ACE slots from this app: see [OrcaSlicer: sync the ACE slots](slicers.md#orcaslicer-sync-the-ace-slots).

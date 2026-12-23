@@ -4,7 +4,7 @@ using System.Text.Json;
 using MQTTnet;
 using MQTTnet.Formatter;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 public class MqttMonitorService(PrinterState state, AppSettings appSettings, IConfiguration config, ILogger<MqttMonitorService> logger)
     : BackgroundService
@@ -643,7 +643,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
 
                 logger.LogInformation("MQTT <- {Topic} ({Type})", topic, reportType);
                 // The raw payload, for when a report is parsed wrong (#83): enable with
-                // Logging__LogLevel__KobraLanMonitor.MqttMonitorService=Debug.
+                // Logging__LogLevel__Kobracharmer.MqttMonitorService=Debug.
                 logger.LogDebug("MQTT payload {Type}: {Payload}", reportType, payloadText);
                 if (reportType == "print") OnPrintReport(doc.RootElement);
                 if (!ct.IsCancellationRequested) state.ApplyMessage(reportType, doc.RootElement);

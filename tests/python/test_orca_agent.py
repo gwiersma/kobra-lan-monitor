@@ -180,7 +180,7 @@ class OrcaAgentTests(unittest.TestCase):
         self.assertEqual(client.upload.call_args.args[4], {"vibrationCompensation": True})
         ui.message.assert_called_once_with(
             "Job queued due to an object on the build plate. Please remove the object, "
-            "then select “Plate is clear” on the Queue tab in Kobra LAN Monitor.",
+            "then select “Plate is clear” on the Queue tab in Kobracharmer.",
             title="Build plate issue", icon="info")
 
     def test_object_detected_after_upload_notifies_once_per_wait(self):
@@ -195,7 +195,7 @@ class OrcaAgentTests(unittest.TestCase):
         self.agent._notify_waiting_jobs(blocked)
         ui.push_notification.assert_called_once_with(
             1, "Build plate issue: Job queued due to an object on the build plate. Please remove the object, "
-               "then select “Plate is clear” on the Queue tab in Kobra LAN Monitor.")
+               "then select “Plate is clear” on the Queue tab in Kobracharmer.")
         self.agent._notify_waiting_jobs({})
         self.agent._notify_waiting_jobs(blocked)
         self.assertEqual(ui.push_notification.call_count, 2)

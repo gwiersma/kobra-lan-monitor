@@ -1,4 +1,4 @@
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>One printer's statistics as the API, the Maintenance page and Home Assistant show them.</summary>
 public record StatisticsView(

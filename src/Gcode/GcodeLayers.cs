@@ -1,7 +1,7 @@
 using System.Buffers.Binary;
 using System.Text.Json;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>One layer in the index: its height, how many segments it has, and where they are.</summary>
 public record LayerInfo(float Z, int Segments, long Offset);

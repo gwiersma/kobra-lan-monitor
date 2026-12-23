@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>
 /// What the printer does before a print starts (#57), sent as print/start data.task_settings.

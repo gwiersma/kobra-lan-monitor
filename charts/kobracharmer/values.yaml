@@ -1,0 +1,143 @@
+image:
+  repository: ghcr.io/gwiersma/kobracharmer
+  # Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# App settings as environment variables (same names as in appsettings.json / docker-compose).
+env:
+  QueryIntervalSeconds: "2"
+# Web UI login. Empty values leave it to the setup form / settings page; anything set here wins
+# over what's saved in the app (and shows as "set by environment" in the UI).
+auth:
+  # local | basic | oidc | none
+  mode: ""
+  # External URL when behind an Ingress, used for the OIDC redirect URI.
+  publicUrl: ""
+  # Recovery: force the local login form, e.g. when the OIDC provider is broken.
+  forceLocal: false
+  oidc:
+    authority: ""      # e.g. https://auth.example.com/application/o/kobra/
+    clientId: ""
+    # The client secret comes from a Secret, never from values.
+    existingSecret: ""
+    existingSecretKey: client-secret
+    scopes: ""         # default "openid profile email"
+    requiredClaim: ""  # e.g. groups=kobra
+    displayName: ""    # text on the login button
+    allowLocalLogin: "" # "true"/"false"; empty = keep the app setting
+
+# Extra env entries in Kubernetes form, e.g. values from a Secret.
+extraEnv: []
+#  - name: SOME_SETTING
+#    valueFrom:
+#      secretKeyRef: { name: kobra-secrets, key: some-setting }
+
+# Settings, the print queue and its G-code files live in /app/data. There is always exactly one
+# replica: state is a local JSON file, and only one MQTT session per printer makes sense.
+persistence:
+  enabled: true
+  # Use an existing PVC instead of creating one.
+  existingClaim: ""
+  storageClass: ""
+  accessModes: [ReadWriteOnce]
+  # Queued G-code files are stored here too; size it for your queue.
+  size: 2Gi
+  annotations: {}
+
+service:
+  type: ClusterIP
+  port: 8899
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+    # G-code uploads are often hundreds of MB. With ingress-nginx, raise the body limit:
+    # nginx.ingress.kubernetes.io/proxy-body-size: "2g"
+    # nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
+    # nginx.ingress.kubernetes.io/proxy-send-timeout: "600"
+  hosts:
+    - host: kobra.example.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: kobra-tls
+  #    hosts: [kobra.example.local]
+
+resources: {}
+#  requests: { cpu: 50m, memory: 128Mi }
+#  limits: { memory: 512Mi }
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1654   # the "app" user of the .NET base image
+  runAsGroup: 1654
+  fsGroup: 1654
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+livenessProbe:
+  httpGet: { path: /healthz, port: http }
+  initialDelaySeconds: 10
+  periodSeconds: 30
+readinessProbe:
+  httpGet: { path: /healthz, port: http }
+  periodSeconds: 10
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# Built-in slicer: headless OrcaSlicer with its Anycubic profiles (image for amd64 and arm64).
+slicer:
+  enabled: true
+  # deployment: own Deployment + Service (default).
+  # sidecar: container in the monitor Pod.
+  mode: deployment
+  # Annotations on the slicer Pod (deployment mode; as a sidecar it uses podAnnotations),
+  # e.g. secret.reloader.stakater.com/reload for an existingTokenSecret.
+  podAnnotations: {}
+  image:
+    repository: ghcr.io/gwiersma/kobracharmer-slicer
+    # Defaults to the chart's appVersion.
+    tag: ""
+    pullPolicy: IfNotPresent
+  # Whole slice request timeout and CLI limits per plate.
+  timeoutSeconds: 120
+  maxTriangles: 1000000
+  maxSliceTime: 120
+  resources:
+    requests:
+      cpu: "500m"
+      memory: 512Mi
+    limits:
+      cpu: "4"
+      memory: 2Gi
+  # Size limit of the slicer's scratch space (/tmp).
+  tmpSize: 2Gi
+  # The monitor authenticates to the slicer with a token from a Secret. By default the chart
+  # generates one and keeps it across upgrades (helm install/upgrade). With GitOps tools that render
+  # templates without cluster access (Argo CD, helm template), set your own Secret with a "token" key
+  # here instead, or the token changes on every sync.
+  existingTokenSecret: ""
+  # deployment mode: only the monitor Pods may reach the slicer (needs a CNI that enforces NetworkPolicy).
+  networkPolicy: true
+  # Scheduling for a separate Deployment (a sidecar uses the monitor Pod's).
+  nodeSelector: {}
+  tolerations: []

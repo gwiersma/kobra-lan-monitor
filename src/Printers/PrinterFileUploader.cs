@@ -1,4 +1,4 @@
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 public record PrinterUploadResult(bool Ok, int StatusCode, string? PrinterResponse, string? Error);
 

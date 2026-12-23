@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 // NetworkCameraHost being set is what "a network camera is configured" means throughout the
 // app -- CameraSourceOverride is null until the user has actually picked a side; null means
@@ -88,7 +88,7 @@ public class AppSettings
     // Without it (local development) settings go to the per-user data folder, outside the build output.
     public static readonly string DataDirectory =
         Environment.GetEnvironmentVariable("KOBRA_LAN_MONITOR_DATA_DIR")
-            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KobraLanMonitor");
+            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KobraLanMonitor");   // the app's first name; existing data lives there
 
     private static readonly string SettingsPath = Path.Combine(DataDirectory, "settings.json");
 

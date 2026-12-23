@@ -1,4 +1,4 @@
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>The selectable Anycubic profiles in OrcaSlicer, as the slicer sidecar lists them (GET /catalog).</summary>
 internal record SlicerCatalog(string Version, CatalogMachine[] Machines, CatalogProfile[] Processes, CatalogProfile[] Filaments)

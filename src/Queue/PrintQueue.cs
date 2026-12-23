@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 [JsonConverter(typeof(JsonStringEnumConverter<QueueJobStatus>))]
 public enum QueueJobStatus

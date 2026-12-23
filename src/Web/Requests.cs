@@ -1,5 +1,5 @@
 // Request bodies of the minimal-API endpoints (global namespace, as they were in Program.cs).
-using KobraLanMonitor;
+using Kobracharmer;
 
 record HomeAssistantRequest(bool Enabled, string? Host, int Port, string? Username, string? Password, bool ClearPassword,
     bool UseTls, string? DiscoveryPrefix, string? BaseTopic);

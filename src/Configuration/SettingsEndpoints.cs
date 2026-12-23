@@ -1,4 +1,4 @@
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>Keys and integrations managed from the browser: slicer API key, API token, Home Assistant.</summary>
 internal static class SettingsEndpoints

@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>Talking to the active printer: camera stream, print start/stop and settings, files, firmware,
 /// light, ACE drying and the advanced commands.</summary>

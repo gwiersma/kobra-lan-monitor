@@ -1,11 +1,11 @@
 services:
-  kobra-lan-monitor:
+  kobracharmer:
     # Published for linux/amd64 and linux/arm64 (Raspberry Pi). Use a version tag (e.g. :1.1.0)
     # to pin, :latest for the newest release, or :edge for the current master branch.
-    image: ghcr.io/gwiersma/kobra-lan-monitor:latest
+    image: ghcr.io/gwiersma/kobracharmer:latest
     # To build from this checkout instead, run `docker compose up --build`.
     build: .
-    container_name: kobra-lan-monitor
+    container_name: kobracharmer
     restart: unless-stopped
     ports:
       - "8899:8899"
@@ -28,7 +28,7 @@ services:
     profiles: [slicer]
     # Headless OrcaSlicer, published for linux/amd64 and linux/arm64 with the same tags as the app
     # image; keep both on the same tag.
-    image: ghcr.io/gwiersma/kobra-lan-monitor-slicer:latest
+    image: ghcr.io/gwiersma/kobracharmer-slicer:latest
     # To build from this checkout instead, run `docker compose --profile slicer up --build`.
     build:
       context: .

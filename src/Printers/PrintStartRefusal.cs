@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>
 /// The printer's "no" to a print/start command, as captured on a real S1 Max (23/12/2026):
