@@ -76,8 +76,8 @@
   document.addEventListener('DOMContentLoaded', () => {
     const rail = document.querySelector('.rail');
     if (!rail) return;
-    // Advanced is a part of Settings.
-    const path = { '/index.html': '/', '/advanced.html': '/options.html' }[location.pathname] ?? location.pathname;
+    // Pages that belong to another one.
+    const path = { '/index.html': '/', '/advanced.html': '/options.html', '/climate.html': '/' }[location.pathname] ?? location.pathname;
     rail.setAttribute('aria-label', 'Main');
     rail.innerHTML = `<a class="rail-name" href="/"><img src="/logo.svg" alt="" width="30" height="30"><span>Kobracharmer</span></a>
       <div class="rail-links">${PAGES.map(([name, href, shape]) =>

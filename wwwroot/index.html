@@ -111,6 +111,7 @@
               <div><p class="climate-value"><strong></strong><svg class="trend" viewBox="0 0 12 16" aria-hidden="true"><path d="m2 3 4 4 4-4"/><path d="m2 9 4 4 4-4"/></svg></p><span></span></div>
             </div>
           </div>
+          <a class="btn climate-link" href="/climate.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M7 15l4-5 3 3 5-7"/></svg>Climate history</a>
           <div class="spool-grid" data-ace-slots></div>
           <form class="drying-form" novalidate>
             <details>
@@ -1168,7 +1169,7 @@
         return;
       }
       lastQueue = view;
-      renderUpNext(view.jobs);
+      renderUpNext(view.jobs, view.filamentShortages);
 
       const banner = document.getElementById('queueBanner');
       const title = document.getElementById('queueBannerTitle');
@@ -1189,6 +1190,15 @@
         btn.textContent = 'Open queue';
         btn.disabled = false;
         btn.onclick = () => { location.href = '/queue.html'; };
+        thumb.hidden = true;
+        banner.hidden = false;
+      } else if (view.printerIdle && next && view.filamentShortages?.[next.id]) {
+        banner.className = 'queue-banner paused';
+        title.textContent = 'Not enough filament for the next print';
+        hint.textContent = `${next.fileName}: ${view.filamentShortages[next.id]} Put in a fuller spool, or start it anyway.`;
+        btn.textContent = 'Start anyway';
+        btn.disabled = false;
+        btn.onclick = () => acceptLowFilament(next, view);
         thumb.hidden = true;
         banner.hidden = false;
       } else if (view.printerIdle && !view.plateClear && next) {
@@ -1219,7 +1229,7 @@
 
     let shownUpNext = null;
 
-    function renderUpNext(jobs) {
+    function renderUpNext(jobs, shortages) {
       const waiting = jobs.filter(job => ['Queued', 'Held'].includes(job.status));
       const list = document.getElementById('upNextList');
       const note = document.getElementById('upNextNote');
@@ -1232,6 +1242,7 @@
           job.copies > 1 ? `copy ${job.copiesDone + 1} of ${job.copies}` : '',
           job.status === 'Held' ? 'on hold' : '',
         ].filter(Boolean).join(', '),
+        short: shortages?.[job.id] ? 'Not enough filament left' : '',
       }));
       list.hidden = !rows.length;
       const more = waiting.length - rows.length;
@@ -1248,8 +1259,22 @@
         picture.src = `/api/queue/${encodeURIComponent(row.id)}/thumbnail`;
         item.querySelector('.job-name').textContent = row.name;
         item.querySelector('.job-facts').textContent = row.facts;
+        if (row.short) {
+          const warning = document.createElement('div');
+          warning.className = 'job-short';
+          warning.textContent = row.short;
+          item.lastElementChild.append(warning);
+        }
         return item;
       }));
+    }
+
+    async function acceptLowFilament(job, view) {
+      const after = view.plateClear ? 'The print starts right away.' : 'It starts once you confirm that the plate is clear.';
+      if (!confirm(`${view.filamentShortages[job.id]} It may stop halfway. Print "${job.fileName}" anyway? ${after}`)) return;
+      const res = await fetch(`/api/queue/${encodeURIComponent(job.id)}/accept-low-filament`, { method: 'POST' }).catch(() => null);
+      if (!res?.ok) alert('Could not start this print. Try again.');
+      pollQueue();
     }
 
     async function confirmPlateFromDashboard() {

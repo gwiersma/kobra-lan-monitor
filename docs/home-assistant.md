@@ -11,7 +11,7 @@ Entities, per printer profile (only the active printer gets live updates):
 | Type | Entities |
 |---|---|
 | Sensors | Status, Progress, Current layer, Total layers, Time remaining, Time elapsed, File, Nozzle temperature/target, Bed temperature/target, Fan speed, Queue waiting, Next in queue |
-| Binary sensors | Printer connected, Printing, Queue paused, Plate clear, Plate needs clearing |
+| Binary sensors | Printer connected, Printing, Queue paused, Plate clear, Plate needs clearing, Not enough filament (message as attribute) |
 | Buttons | Pause print, Resume print, Stop print (same as Stop on the dashboard), Plate is clear |
 | Switch | Light |
 | Select | Print speed (Silent, Standard, Sport) |

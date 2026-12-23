@@ -71,6 +71,23 @@ public class FakePrinterTests
     }
 
     [Fact]
+    public async Task A_job_that_needs_more_than_the_loaded_spool_waits_until_accepted()
+    {
+        object[] low = [new { id = 0, loaded_slot = 0, slots = new object[] { new { index = 0, type = "PLA", color = new[] { 255, 0, 0 }, status = 5, consumables_percent = 1 } } }];
+        await using var run = await Run.StartAsync(low);
+        var job = await run.AddAsync("big.gcode", OneColour.Replace("; filament_type", "; filament used [g] = 240\n; filament_type"));
+
+        await Task.Delay(TimeSpan.FromSeconds(3), run.Timeout);
+        Assert.Empty(run.Printer.Uploads);
+        Assert.Equal(QueueJobStatus.Queued, run.Queue.Find(job.Id)!.Status);
+        Assert.Contains("needs 240 g", run.Queue.View().FilamentShortages![job.Id]);
+
+        Assert.True(run.Queue.AcceptLowFilament(job.Id));
+        await run.Printer.WaitForCommandAsync("/print", IsStart, run.Timeout);
+        Assert.Single(run.Printer.Uploads);
+    }
+
+    [Fact]
     public async Task Axis_movement_requires_idle_and_waits_for_the_matching_completion()
     {
         await using var run = await Run.StartAsync(Ace);

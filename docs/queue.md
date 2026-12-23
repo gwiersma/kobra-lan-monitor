@@ -54,3 +54,12 @@ The check analyses a 640 × 480 greyscale image to retain detail from thin objec
 - Multi-colour G-code without a saved choice uses the suggestion. Single-colour G-code starts without a mapping, unless you save one.
 - A start is refused, and the job marked failed, when a mapped slot is empty or missing, because the printer would refuse it too.
 - The mapping is sent with the print start (`ams_settings`). The message format comes from community captures (Rinkhals, Kobralink, kobracontrol). A spool holder next to an ACE (Kobra X) isn't supported.
+
+## Enough filament?
+
+A job that needs more filament than its spool holds doesn't start. The Print page says how much is left and how much the print needs. Put in a fuller spool and the job goes on by itself, or press **Start anyway**. This counts for one copy.
+
+- The app looks at the slots chosen for the job, the suggested slots of a multi-colour print, or the loaded slot for a single-colour print.
+- What is left is an estimate: the percentage the ACE reports, on a 1 kg spool. Spools without an Anycubic RFID tag report nothing, so those are never held back.
+- With the ACE's run-out refill on, other spools of the same material and colour count too.
+- Home Assistant shows it as **Not enough filament**.

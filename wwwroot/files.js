@@ -204,7 +204,7 @@
     const connected = status?.connectionStatus === 'connected';
     const busy = ['printing', 'paused'].includes(status?.state);
     // Without a known status the server decides.
-    const note = status && !connected ? 'The printer is not connected.'
+    const note = target === 'usb' ? 'The app can’t start a print from USB. Start it on the printer’s own screen.' : status && !connected ? 'The printer is not connected.'
       : isPrinting(selected) ? 'This file is being printed now.'
       : busy ? 'Another print is running. This one can start after it.' : '';
     $('printFile').disabled = working || Boolean(note);
@@ -257,7 +257,7 @@
 
   async function startPrint(f) {
     if (!confirm(`Start printing "${f.fileName}" now?`)) return;
-    const error = await act('/api/print/start', { fileName: f.fileName, path }, 'Failed to start print.');
+    const error = await act('/api/print/start', { fileName: f.fileName, path, target }, 'Failed to start print.');
     if (f === selected) message('fileActionStatus', error || 'Sent to the printer. Follow it on the Print page.', error ? 'err' : 'ok');
     else if (error) alert(error);
     pollStatus();

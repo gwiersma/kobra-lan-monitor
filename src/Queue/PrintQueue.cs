@@ -49,6 +49,10 @@ public class QueueJob
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PrePrintDryingCycle? PrePrintDrying { get; set; }
 
+    /// <summary>The user wants this copy printed although the spool looks too short for it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool LowFilamentAccepted { get; set; }
+
     [JsonIgnore]
     public bool IsPending => Status is QueueJobStatus.Queued or QueueJobStatus.Held;
 
@@ -353,6 +357,7 @@ public class PrintQueue
     /// <summary>Called by the service after the upload + start command went out.</summary>
     public void MarkStartSent(QueueJob job, DateTimeOffset now)
     {
+        job.LowFilamentAccepted = false; // the next copy asks again
         job.PrePrintDrying = null;
         job.Status = QueueJobStatus.Starting;
         job.StartedAt ??= now; // first copy's start, so the duration covers every copy

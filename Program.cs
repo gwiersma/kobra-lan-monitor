@@ -14,6 +14,8 @@ builder.Services.AddSingleton<PrintQueueService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<PrintQueueService>());
 builder.Services.AddSingleton<PrintStatisticsService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<PrintStatisticsService>());
+builder.Services.AddSingleton(new ClimateHistory(AppSettings.DataDirectory));
+builder.Services.AddHostedService<ClimateHistoryService>();
 builder.Services.AddSingleton<PlateCheckService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<PlateCheckService>());
 builder.Services.AddSingleton<SlicerClient>();
@@ -67,5 +69,6 @@ app.MapOctoPrintEndpoints();
 app.MapMoonrakerEndpoints();
 app.MapPlateEndpoints();
 app.MapStatisticsEndpoints();
+app.MapClimateEndpoints();
 
 app.Run();

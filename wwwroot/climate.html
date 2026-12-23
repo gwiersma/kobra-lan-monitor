@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ACE climate - Kobracharmer</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<script src="/shell.js"></script>
+<link rel="stylesheet" href="/shell.css">
+<link rel="stylesheet" href="/settings.css">
+<link rel="stylesheet" href="/climate.css">
+</head>
+<body>
+<nav class="rail"></nav>
+<main class="climate-page">
+  <header class="climate-head">
+    <div>
+      <h1>ACE climate</h1>
+      <p class="hint" id="printerLine">Loading…</p>
+    </div>
+    <div class="ranges" role="group" aria-label="Period">
+      <button type="button" data-hours="24">24 hours</button>
+      <button type="button" data-hours="72">3 days</button>
+      <button type="button" data-hours="168">7 days</button>
+    </div>
+  </header>
+  <div id="units"></div>
+  <p class="hint" id="note" role="status"></p>
+</main>
+<script src="/climate.js"></script>
+<script src="/auth.js"></script>
+</body>
+</html>
