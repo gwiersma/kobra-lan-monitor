@@ -4,17 +4,17 @@ The **Queue** page holds a list of print jobs per printer, like OctoPrint's queu
 
 ## The plate rule
 
-**A print never starts until you confirm the build plate is clear.** After every print, and after the app restarts, the queue waits until you press **Plate is clear** (on the Queue page, the dashboard banner, in Home Assistant or through the API). Only then does the next job upload and start. A print you start outside the queue (file browser, Slicer Next) counts too: the queue waits until it's done and you've confirmed the plate.
+**By default, a print never starts until you confirm the build plate is clear.** The [plate camera](#camera-check-of-the-plate) can take over that confirmation once you have calibrated and tested it. Without it, after every print, and after the app restarts, the queue waits until you press **Plate is clear** (on the Queue page, the dashboard banner, in Home Assistant or through the API). Only then does the next job upload and start. A print you start outside the queue (file browser, Slicer Next) counts too: the queue waits until it's done and you've confirmed the plate.
 
 The printer's state names aren't documented. The queue only starts a job from a state it knows means "idle", and logs any state it doesn't recognise instead of guessing.
 
 ## Camera check of the plate
 
-The camera helps with the plate rule; it doesn't replace it. Set it up once under **Settings → Plate camera** (the plate card on the Queue page links there):
+The camera warns about objects on the plate, and can confirm an empty plate for you. Set it up once under **Settings → Plate camera** (the plate card on the Queue page links there):
 
 1. **Calibrate** the camera: a picture of the empty plate at every millimetre of its height (see below).
 2. **Draw the detection area** around the plate. The camera also sees the print head and the sides of the printer, and only changes inside the area count. Pick one of the calibration pictures with the slider and tap around the plate; you draw it once. The plate sits lower and smaller in the picture the further it goes down, so when you save, the app follows the plate through the calibration pictures and moves the area along with it to every height (a few seconds). Slide through the heights to check it. Where the plate could not be matched (for instance right under the camera), that height uses the area of the height next to it. **Whole picture** removes the area.
-3. Turn the check on. Optionally set the **sensitivity** (1–10; raise it for faint parts, lower it if light changes cause false alarms) and **continue automatically** on an empty plate. That is off by default: a thin or transparent part can look like an empty plate, so only turn it on once the check has been right for a while.
+3. Turn the check on. Optionally set the **sensitivity** (1–10; raise it for faint parts, lower it if light changes cause false alarms) and **continue automatically** on an empty plate. That is off by default: a thin or transparent part can look like an empty plate, so only turn it on once the check has been right for a while. The queue then goes on without you if the plate is empty at the check, about 15 seconds after the print. If the camera still sees the print then, take it off and press **Plate is clear**: the app does not look again by itself.
 
 After every print, once the printer is idle, the app reads the plate height (Z) from the printer, takes a camera picture and compares it with the one calibration picture nearest that height (within 2 mm), inside the area where the plate is at that height. The comparison allows the whole picture to be up to about 2 pixels off, because a plate a fraction of a millimetre higher or lower looks slightly shifted.
 
