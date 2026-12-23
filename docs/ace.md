@@ -9,6 +9,8 @@ Per ACE unit, on the dashboard's **Filament** card:
 
 ## Changing a spool
 
+![Setting the weight, material and colour of a spool](images/spool.png)
+
 Click a spool on the Print page:
 
 - **Material and colour** go to the printer, just like on its own screen. The app waits until the printer reports the change and says so when it doesn't take it over. Not possible during a print.

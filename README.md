@@ -11,17 +11,26 @@ Run your Anycubic Kobra from the browser: watch the print, dry filament, and que
 ## What it does
 
 - **Follow the print.** Live camera, time left, temperatures, and how far the print is. Pause or stop from any device.
-- **Know your spools.** What each ACE slot holds, with the percentage and estimated grams left for spools with an Anycubic tag.
-- **Dry filament.** Presets per material for ACE Pro and ACE 2 Pro, with the time left next to the print. [ACE guide](docs/ace.md)
+- **Know your spools.** What each ACE slot holds and about how many grams are left. Click a spool to set its weight, material and colour. [ACE guide](docs/ace.md#changing-a-spool)
+- **Never run out halfway.** A job that needs more filament than the spool holds waits, and says so.
+- **Dry filament.** Presets per material for ACE Pro and ACE 2 Pro, with the time left next to the print. See the humidity and temperature in the ACE, now and over the last week. [ACE guide](docs/ace.md)
 - **Queue prints.** The next job starts only after you confirm that the plate is empty. A camera check can warn about objects left behind. [Queue guide](docs/queue.md)
 - **Print from your slicer.** Send jobs from OrcaSlicer, PrusaSlicer or Cura, and sync the ACE slots to OrcaSlicer. [Slicer guide](docs/slicers.md)
 - **Slice in the browser.** Upload STL, STEP or 3MF and slice with the built-in OrcaSlicer. [Built-in slicer](docs/built-in-slicer.md)
 - **Automate.** Home Assistant finds the printer through MQTT, and there is a REST API. [Home Assistant](docs/home-assistant.md), [API](docs/api.md)
+- **Make it yours.** Light or dark, six colour schemes or your own colour. It works on a phone too.
 
 <table>
   <tr>
     <td width="68%"><img src="docs/images/queue.png" alt="The print queue with a job waiting for an empty plate"></td>
     <td><img src="docs/images/phone.png" alt="The Print page on a phone"></td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/spool.png" alt="Setting the weight, material and colour of a spool"></td>
+    <td width="50%"><img src="docs/images/climate.png" alt="Humidity and temperature in the ACE over a day, with the drying time marked"></td>
   </tr>
 </table>
 
@@ -69,6 +78,7 @@ The printer must be reachable on your network in **LAN mode** (the connection Sl
 ## Known limitations
 
 - This uses an undocumented protocol. A firmware update can change or break it without warning.
+- Files on a USB drive can only be started on the printer's own screen.
 - No raw G-code (homing, arbitrary M/G-codes): the stock LAN protocol doesn't offer it. Only custom firmware such as Rinkhals has that.
 - No firmware updates or update notifications: the printer doesn't report available updates over LAN, and Anycubic publishes no list the app could check (see #91). Update on the printer's own screen.
 - One printer is connected at a time.
