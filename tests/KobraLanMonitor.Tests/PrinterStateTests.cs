@@ -133,9 +133,11 @@ public class PrinterStateTests
         Assert.Equal("waiting", state.StopStatusAt(now.AddSeconds(5)));
         Assert.Equal("unconfirmed", state.StopStatusAt(now.AddSeconds(31)));
         Apply(state, Report("busy", "stopping"));
-        Assert.Equal("unconfirmed", state.StopStatusAt(now.AddSeconds(31)));
-        Apply(state, Report("free", "stopped"));
-        Assert.Null(state.StopStatusAt(now.AddSeconds(31)));
+        Assert.Equal("waiting", state.StopStatusAt(now.AddSeconds(78)));   // as long as a real one took
+        Assert.Equal("unconfirmed", state.StopStatusAt(now.AddSeconds(181)));
+        Apply(state, Report("free", "stoped"));   // the printer's spelling
+        Assert.Null(state.StopStatusAt(now.AddSeconds(181)));
+        Assert.Equal("stopped", state.State);
     }
 
     [Fact]

@@ -92,6 +92,10 @@ public static class PrinterStates
         "free", "idle", "ready", "standby",
     };
 
+    /// <summary>The firmware spells it "stoped"; the rest of the app and its users see "stopped".</summary>
+    public static string? FixSpelling(string? state) =>
+        string.Equals(state, "stoped", StringComparison.OrdinalIgnoreCase) ? "stopped" : state;
+
     public static bool IsBusy(string? state) => state != null && Busy.Contains(state);
 
     public static bool IsIdle(string? state) =>
