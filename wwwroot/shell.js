@@ -30,7 +30,7 @@
     // Advanced is a part of Settings.
     const path = { '/index.html': '/', '/advanced.html': '/options.html' }[location.pathname] ?? location.pathname;
     rail.setAttribute('aria-label', 'Main');
-    rail.innerHTML = `<a class="rail-name" href="/">Kobracharmer</a>
+    rail.innerHTML = `<a class="rail-name" href="/"><img src="/logo.svg" alt="" width="30" height="30"><span>Kobracharmer</span></a>
       <div class="rail-links">${PAGES.map(([name, href, shape]) =>
         `<a href="${href}"${href === path ? ' aria-current="page"' : ''}>${svg(shape)}${name}</a>`).join('')}</div>
       <div class="rail-foot"><button type="button" class="theme-toggle"></button></div>`;

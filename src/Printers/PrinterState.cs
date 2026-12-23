@@ -519,6 +519,8 @@ public record FilamentSlot(int Index, string Type, string ColorHex, int? Status 
     public const int Ready = 5;
     /// <summary>False only when the printer reports a status other than ready.</summary>
     public bool Usable => Status is null or Ready;
+    /// <summary>An estimate: the ACE only takes 1 kg spools.</summary>
+    public int? RemainingGrams => RemainingPercent * AceMapping.SpoolGrams / 100;
 }
 
 

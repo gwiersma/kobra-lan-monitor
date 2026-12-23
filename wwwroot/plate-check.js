@@ -1,6 +1,6 @@
 // Camera check of the build plate (#81) on the queue page: the latest picture and verdict next to
 // "Plate is clear", and a stronger confirmation when the camera still sees something.
-// The settings and the calibration are on the Options tab (plate-options.js).
+// The settings and the calibration are under Settings (plate-options.js).
 window.plateCheck = (() => {
   let state = null;
   let shownImage = null;
@@ -34,11 +34,11 @@ window.plateCheck = (() => {
       : result.status === 'empty' ? 'The camera sees an empty plate'
       : 'The camera could not check the plate';
     $('plateDetail').textContent = [
-      result?.message,
+      result?.message?.replace(/\.$/, ''),
       result?.changedPercent > 0 ? `${result.changedPercent}% of the plate area changed` : '',
       result?.checkedAt ? `checked ${new Date(result.checkedAt).toLocaleTimeString()}` : '',
       state.settings.autoConfirm ? 'continues automatically when empty' : '',
-    ].filter(Boolean).join(' · ');
+    ].filter(Boolean).join(', ');
 
     const img = $('plateImage');
     const src = result && result.status !== 'unknown' ? `/api/plate/current.jpg?t=${Date.parse(result.checkedAt)}` : null;

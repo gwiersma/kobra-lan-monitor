@@ -40,7 +40,7 @@ main { padding: 20px 24px 40px; }
   display: flex; flex-direction: column; gap: 18px; background: var(--rail); color: var(--rail-text);
 }
 .rail :focus-visible { outline-color: var(--rail-on); }
-.rail-name { padding: 0 10px; color: var(--rail-on); font-size: 1.125rem; font-weight: 650; letter-spacing: -0.01em; text-decoration: none; }
+.rail-name { display: flex; align-items: center; gap: 9px; padding: 0 6px; color: var(--rail-on); font-size: 1.125rem; font-weight: 650; letter-spacing: -0.01em; text-decoration: none; }
 .rail-links { display: grid; gap: 4px; }
 .rail-links a {
   display: flex; align-items: center; gap: 11px; min-height: 44px; padding: 0 10px; border-radius: 8px;
@@ -65,9 +65,11 @@ main { padding: 20px 24px 40px; }
   main { padding: 12px 12px 24px; }
   .rail { position: static; width: auto; flex-direction: row; align-items: center; gap: 8px; padding: 8px 12px; }
   .rail-name { padding: 0; }
+  .rail:has(.rail-tools) .rail-name span { display: none; }
   .rail-tools { display: flex; margin-left: auto; min-width: 0; }
   .rail-tools select { max-width: 130px; }
   .rail-foot { margin: 0; flex-wrap: nowrap; }
+  .rail:not(:has(.rail-tools)) .rail-foot { margin-left: auto; }
   .rail-foot .theme-name { display: none; }
   .rail :is(select, button) { min-height: 44px; }
   .rail-links {

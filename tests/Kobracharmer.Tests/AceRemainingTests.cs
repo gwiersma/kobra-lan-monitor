@@ -30,6 +30,7 @@ public class AceRemainingTests
 
         var slots = state.AceBoxes.Single().Slots!;
         Assert.Equal([8, 60, null, null], slots.Select(slot => slot.RemainingPercent));
+        Assert.Equal([80, 600, null, null], slots.Select(slot => slot.RemainingGrams));
     }
 
     [Fact]

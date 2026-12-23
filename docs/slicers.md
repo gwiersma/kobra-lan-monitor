@@ -2,7 +2,7 @@
 
 The app speaks the small part of the OctoPrint API that slicers use for network upload, and (for OrcaSlicer) the part of Moonraker's API that syncs filament. Both use the same **slicer API key**.
 
-**Get a key:** on the **Queue** tab, press **Generate API key**. It's shown once and copied to your clipboard; generate a new one if you lose it. The key can only upload and put jobs in line. It can't control the printer, and it works the same in every login mode.
+**Get a key:** on the **Queue** page, press **Generate API key**. It's shown once and copied to your clipboard; generate a new one if you lose it. The key can only upload and put jobs in line. It can't control the printer, and it works the same in every login mode.
 
 ## Which slicer, which route
 
@@ -39,7 +39,7 @@ OrcaSlicer 2.5 and later can read the ACE slots through the monitor's Moonraker-
 2. Switch to **Advanced** mode, open the printer settings (**Basic information → Advanced**) and set **Printer Agent** to `Moonraker`. This is not the *Moonraker (Klipper)* host type in the connection dialog: that one only uploads and doesn't sync filaments.
 3. Connect the printer: the app's address (for example `kobra.example.com` on port 443 with HTTPS, or `http://<host>:8899`) and your slicer API key in the API key / password field.
 4. On the **Prepare** tab, use the filament **Sync** button. Each ACE slot becomes a filament with its material and colour; a slot that isn't ready comes through empty. Slots are numbered across units: unit 1 is slots 1–4, unit 2 is 5–8.
-   - The printer only reports the material (and doesn't pass on NFC/RFID data for most spools), so the brand is a setting on the **Queue** tab: **ACE filaments in OrcaSlicer**. With *Anycubic presets* (the default) a PETG slot syncs as *Anycubic PETG*; with *Generic presets* as *Generic PETG*. Materials without an Anycubic preset in OrcaSlicer always sync as Generic.
+   - The printer only reports the material (and doesn't pass on NFC/RFID data for most spools), so the brand is a setting on the **Queue** page: **ACE filaments in OrcaSlicer**. With *Anycubic presets* (the default) a PETG slot syncs as *Anycubic PETG*; with *Generic presets* as *Generic PETG*. Materials without an Anycubic preset in OrcaSlicer always sync as Generic.
 5. **Send** puts the job on hold in the queue; **Print** puts it in line. Both wait for a clear plate.
 
 To check the app side without OrcaSlicer:

@@ -1,3 +1,5 @@
+<img src="wwwroot/logo.svg" alt="" width="72">
+
 # Kobracharmer
 
 Run your Anycubic Kobra from the browser: watch the print, dry filament, and queue the next job. Kobracharmer talks to the printer over your own network, with the same local protocol as Anycubic Slicer Next. It needs no cloud account and no Anycubic app.
@@ -8,7 +10,8 @@ Run your Anycubic Kobra from the browser: watch the print, dry filament, and que
 
 ## What it does
 
-- **Follow the print.** Live camera, time left, temperatures, and a height gauge that rises in the colour of your filament. Pause or stop from any device.
+- **Follow the print.** Live camera, time left, temperatures, and a progress bar of printed layers in the colour of your filament. Pause or stop from any device.
+- **Know your spools.** What each ACE slot holds, with the percentage and estimated grams left for spools with an Anycubic tag.
 - **Dry filament.** Presets per material for ACE Pro and ACE 2 Pro, with the time left next to the print. [ACE guide](docs/ace.md)
 - **Queue prints.** The next job starts only after you confirm that the plate is empty. A camera check can warn about objects left behind. [Queue guide](docs/queue.md)
 - **Print from your slicer.** Send jobs from OrcaSlicer, PrusaSlicer or Cura, and sync the ACE slots to OrcaSlicer. [Slicer guide](docs/slicers.md)
@@ -51,7 +54,7 @@ The printer must be reachable on your network in **LAN mode** (the connection Sl
 | Guide | What is in it |
 |---|---|
 | [Installation](docs/installation.md) | Docker, Compose, Helm, cameras, development |
-| [Dashboard](docs/dashboard.md) | Everything on the Home tab |
+| [Dashboard](docs/dashboard.md) | The Print and Files pages |
 | [ACE Pro](docs/ace.md) | Slots, drying, mapping filament |
 | [Print queue](docs/queue.md) | Plate rule, camera check, jobs |
 | [Slicers](docs/slicers.md) | OrcaSlicer, PrusaSlicer, Cura |
@@ -59,8 +62,8 @@ The printer must be reachable on your network in **LAN mode** (the connection Sl
 | [Home Assistant](docs/home-assistant.md) | MQTT discovery, automations |
 | [REST API](docs/api.md) | Endpoints and examples |
 | [Login options](docs/login.md) | Local login, single sign-on, recovery |
-| [Maintenance](docs/maintenance.md) | Statistics, costs, nozzle, spools |
-| [Advanced tab](docs/advanced.md) | Firmware, diagnostics, time-lapses |
+| [Upkeep](docs/maintenance.md) | Statistics, costs, nozzle, spools |
+| [Settings](docs/advanced.md) | Firmware, diagnostics, time-lapses |
 | [Security updates](docs/security.md) | Scans and rebuilt images |
 
 ## Known limitations

@@ -1,4 +1,4 @@
-// Options tab: the camera check of the build plate (#81), its calibration and the detection area.
+// Settings, plate camera: the camera check of the build plate (#81), its calibration and the detection area.
 // One way to set it up: calibrate (a picture of the empty plate at every height), then mark the plate
 // on one of those pictures. The server follows the plate to every other height; the check compares
 // inside the area where the plate is at the height of the picture it compares with.
@@ -77,8 +77,8 @@
     const lines = [];
     if (running) {
       lines.push(`Calibrating: ${calibration.phase ?? ''}`
-        + (calibration.z != null ? ` · Z ${calibration.z.toFixed(1)} mm` : '')
-        + ` · ${calibration.pictures} pictures. Do not touch the printer.`);
+        + (calibration.z != null ? `, Z ${calibration.z.toFixed(1)} mm` : '')
+        + `, ${calibration.pictures} pictures. Do not touch the printer.`);
     } else {
       if (calibration?.error) lines.push(calibration.error);
       lines.push(info

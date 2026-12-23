@@ -1,6 +1,6 @@
 # Login options
 
-You choose during setup, and can change it later under **Advanced → Login & security**:
+You choose during setup, and can change it later under **Settings → Login and security**:
 
 | Mode | What it does |
 |---|---|

@@ -71,7 +71,7 @@ internal static class QueueEndpoints
                 slots = boxes.SelectMany(box => (box.Slots ?? []).Select(slot => new
                 {
                     box = box.Id, slot = slot.Index, type = slot.Type, colour = slot.ColorHex, usable = slot.Usable && slot.Type != "",
-                    remaining = slot.RemainingPercent,
+                    remaining = slot.RemainingPercent, remainingGrams = slot.RemainingGrams,
                 })),
             });
         });

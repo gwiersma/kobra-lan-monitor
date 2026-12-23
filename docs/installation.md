@@ -129,7 +129,7 @@ Kobracharmer is the new name of `gwiersma/kobra-lan-monitor`. Your settings, que
 
 - **Docker:** change the image to `ghcr.io/gwiersma/kobracharmer` (and `ghcr.io/gwiersma/kobracharmer-slicer`), and keep the same volumes. With Compose, run `docker compose up -d --remove-orphans` from the same folder, because the service has a new name too.
 - **Helm:** the chart is now `oci://ghcr.io/gwiersma/charts/kobracharmer`. Set `nameOverride: kobra-lan-monitor` for an existing release. Without it, Kubernetes resources get new names and the app starts with an empty volume.
-- **Home Assistant:** new installs use the MQTT topic `kobracharmer`; an existing install keeps its saved `kobra_lan_monitor`. To move, change **Base topic** under **Advanced → Home Assistant (MQTT)**, or set `HomeAssistant__BaseTopic=kobracharmer`, and allow the new topic in your broker's access rules. Entities keep their names and history, because those do not depend on the topic.
+- **Home Assistant:** new installs use the MQTT topic `kobracharmer`; an existing install keeps its saved `kobra_lan_monitor`. To move, change **Base topic** under **Settings → Home Assistant**, or set `HomeAssistant__BaseTopic=kobracharmer`, and allow the new topic in your broker's access rules. Entities keep their names and history, because those do not depend on the topic.
 - **OrcaSlicer agent:** nothing changes. The file is still called `kobra_lan_monitor.py`.
 - **Environment variables** keep their names, such as `KOBRA_LAN_MONITOR_DATA_DIR`.
 

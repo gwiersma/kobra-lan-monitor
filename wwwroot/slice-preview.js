@@ -32,7 +32,7 @@
     return h ? `${h} h ${m} min` : `${m} min`;
   }
 
-  // "PLA · 4.2 m · 12.5 g" per filament, falling back to the totals.
+  // "PLA, 4.2 m, 12.5 g" per filament, falling back to the totals.
   function filaments(meta) {
     const count = Math.max(meta.filamentMmPerFilament?.length ?? 0, meta.filamentGramsPerFilament?.length ?? 0);
     const rows = [];
@@ -41,14 +41,14 @@
       if (!mm && !grams) continue;
       rows.push({
         colour: meta.filamentColours?.[i], type: meta.filamentTypes?.[i] || `Filament ${i + 1}`,
-        text: [mm ? `${(mm / 1000).toFixed(2)} m` : null, grams ? `${grams.toFixed(1)} g` : null].filter(Boolean).join(' · '),
+        text: [mm ? `${(mm / 1000).toFixed(2)} m` : null, grams ? `${grams.toFixed(1)} g` : null].filter(Boolean).join(', '),
       });
     }
     if (!rows.length && (meta.filamentMm || meta.filamentGrams)) {
       rows.push({
         colour: meta.filamentColours?.[0], type: meta.filamentTypes?.[0] || 'Filament',
         text: [meta.filamentMm ? `${(meta.filamentMm / 1000).toFixed(2)} m` : null,
-          meta.filamentGrams ? `${meta.filamentGrams.toFixed(1)} g` : null].filter(Boolean).join(' · '),
+          meta.filamentGrams ? `${meta.filamentGrams.toFixed(1)} g` : null].filter(Boolean).join(', '),
       });
     }
     return rows;
@@ -276,8 +276,8 @@
       }
       model3d.draw(size, ratio, colour, index.layers[current].z);
       const missing = need.length - loaded.length;
-      label.textContent = `Layer ${current + 1} of ${index.layers.length} · ${index.layers[current].z.toFixed(2)} mm`
-        + (missing ? ' · loading…' : '');
+      label.textContent = `Layer ${current + 1} of ${index.layers.length}, ${index.layers[current].z.toFixed(2)} mm`
+        + (missing ? ', loading…' : '');
       if (missing) load();
     }
 
@@ -331,8 +331,8 @@
         }
         context.stroke();
       }
-      label.textContent = `Layer ${current + 1} of ${index.layers.length} · ${index.layers[current].z.toFixed(2)} mm`
-        + (missing ? ' · loading…' : '');
+      label.textContent = `Layer ${current + 1} of ${index.layers.length}, ${index.layers[current].z.toFixed(2)} mm`
+        + (missing ? ', loading…' : '');
       if (missing) load();
     }
 

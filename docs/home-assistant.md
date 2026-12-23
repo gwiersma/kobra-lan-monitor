@@ -3,7 +3,7 @@
 The easiest way: the app publishes the printer and queue to your MQTT broker, and Home Assistant creates the device and entities by itself. No custom component or YAML needed.
 
 1. In Home Assistant, install the **Mosquitto broker** add-on (or use any broker) and the **MQTT** integration. Create a broker user for this app.
-2. In the dashboard, open **Advanced → Home Assistant (MQTT)**: tick *Enabled*, fill in the broker host (e.g. `homeassistant.local`), port `1883`, and the username and password. Save. The card shows "Connected to the broker" or the error.
+2. In the dashboard, open **Settings → Home Assistant**: tick *Enabled*, fill in the broker host (e.g. `homeassistant.local`), port `1883`, and the username and password. Save. The card shows "Connected to the broker" or the error.
 3. A device named after your printer appears under *Settings → Devices & services → MQTT*.
 
 Entities, per printer profile (only the active printer gets live updates):

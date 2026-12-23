@@ -145,7 +145,7 @@ public static class HaDiscovery
             var slot = $"{{% set s = ({ace}.slots if {ace} else []) | selectattr('slot', 'eq', {n}) | first %}}";
             var config = Sensor(slot + "{{ (s.type or 'empty') if s else none }}", icon: "mdi:printer-3d-nozzle-outline");
             config["json_attributes_template"] = slot
-                + "{{ {'color': s.color, 'remaining_percent': s.remainingPercent, 'ready': s.ready} | tojson if s else '{}' }}";
+                + "{{ {'color': s.color, 'remaining_percent': s.remainingPercent, 'remaining_grams': s.remainingGrams, 'ready': s.ready} | tojson if s else '{}' }}";
             yield return new("sensor", $"ace_slot_{n}", $"ACE slot {n}", config);
             yield return new("sensor", $"ace_slot_{n}_remaining", $"ACE slot {n} remaining",
                 Sensor(slot + "{{ s.remainingPercent if s and s.remainingPercent is not none else none }}", "%",

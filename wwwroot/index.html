@@ -5,127 +5,103 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kobracharmer</title>
 <link rel="icon" type="image/png" href="favicon.png">
-<script>
-  // Applied before first paint (blocking, in <head>) to avoid a flash of the wrong theme.
-  // Same three-state model as the Kobra Time Lapse desktop app (Auto/Light/Dark): "auto" (or
-  // no stored value at all) follows the OS/browser preference live via the media query below;
-  // an explicit choice persists via localStorage, shared across both tabs (same origin).
-  (function () {
-    try {
-      var stored = localStorage.getItem('theme');
-      if (stored === 'light' || stored === 'dark') {
-        document.documentElement.setAttribute('data-theme', stored);
-      }
-    } catch (e) {}
-  })();
-</script>
+<script src="shell.js"></script>
+<link rel="stylesheet" href="shell.css">
 <link rel="stylesheet" href="dashboard.css">
 </head>
 <body>
-  <nav class="tab-bar">
-    <div class="nav-tools">
-      <button class="theme-toggle" id="themeToggle" onclick="cycleTheme()" title="Theme: Auto"></button>
+  <nav class="rail"></nav>
+  <div data-rail-tools>
+    <div class="printer-pick">
       <select class="printer-select" id="printerSelect" onchange="switchPrinter(this.value)" aria-label="Printer"></select>
-      <button class="printer-manage-btn" onclick="openPrinterModal()" title="Manage printers" aria-label="Manage printers"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
+      <button type="button" class="printer-manage-btn" onclick="openPrinterModal()" title="Manage printers" aria-label="Manage printers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V3h10v5M7 17H4V8h16v9h-3M7 14h10v7H7z"/></svg></button>
     </div>
-    <div class="tab-links">
-      <a href="/" class="active">Home</a>
-      <a href="/queue.html">Queue</a>
-      <a href="/maintenance.html">Maintenance</a>
-      <a href="/options.html">Options</a>
-      <a href="/advanced.html">Advanced</a>
-    </div>
-    <div class="tab-actions">
-    </div>
-  </nav>
+  </div>
 <main>
-
-  <!-- Shown while the camera calibration moves the plate: the printer is busy. -->
-  <div class="queue-banner calibrating" id="calibBanner" role="status" aria-live="polite" hidden>
-    <div class="calib-spinner" aria-hidden="true"></div>
-    <div class="queue-banner-text">
-      <strong>Printer busy: calibrating the build plate detection</strong>
-      <span id="calibBannerHint"></span>
+  <section class="camera" aria-label="Camera">
+    <div class="camera-frame">
+      <img id="cameraImg" alt="Live camera picture" hidden>
+      <span class="placeholder" id="cameraPlaceholder">Camera stopped.</span>
     </div>
-    <button class="queue-banner-btn" id="calibBannerStop">Stop calibration</button>
-  </div>
-
-  <!-- Print queue banner (#8): shown only when the queue is waiting on the user. -->
-  <div class="queue-banner" id="queueBanner" hidden>
-    <img class="queue-banner-thumb" id="queueBannerThumb" alt="" hidden>
-    <div class="queue-banner-text">
-      <strong id="queueBannerTitle"></strong>
-      <span id="queueBannerHint"></span>
+    <p class="connection"><span class="dot" id="connDot"></span><span id="connText">Connecting…</span> <span class="updated">updated <span id="lastUpdate">--</span></span></p>
+    <div class="camera-btns">
+      <div class="camera-source-switch" id="cameraSourceSwitch" hidden>
+        <button id="camSourceOnboard" onclick="setCameraSource('onboard')">Onboard</button>
+        <button id="camSourceNetwork" onclick="setCameraSource('network')">Network</button>
+      </div>
+      <button class="reconnect-btn" id="camRotateBtn" onclick="rotateCameraStream()">Rotate</button>
+      <button class="reconnect-btn" id="camStartBtn" onclick="startCameraStream()">Start camera</button>
+      <button class="reconnect-btn stop" id="camStopBtn" onclick="stopCameraStream()" hidden>Stop camera</button>
     </div>
-    <button class="queue-banner-btn" id="queueBannerBtn"></button>
-  </div>
+  </section>
 
   <section class="stage" id="stage" data-active="false" aria-label="Current print">
-    <div class="camera">
-      <div class="camera-frame">
-        <img id="cameraImg" alt="Live camera picture" hidden>
-        <span class="placeholder" id="cameraPlaceholder">Camera stopped.</span>
-      </div>
-      <div class="camera-btns">
-        <div class="camera-source-switch" id="cameraSourceSwitch" hidden>
-          <button id="camSourceOnboard" onclick="setCameraSource('onboard')">Onboard</button>
-          <button id="camSourceNetwork" onclick="setCameraSource('network')">Network</button>
-        </div>
-        <button class="reconnect-btn" id="camRotateBtn" onclick="rotateCameraStream()">Rotate</button>
-        <button class="reconnect-btn" id="camStartBtn" onclick="startCameraStream()">Start camera</button>
-        <button class="reconnect-btn stop" id="camStopBtn" onclick="stopCameraStream()" hidden>Stop camera</button>
-      </div>
-    </div>
-
-    <!-- Rises with the print, in the colour of the loaded filament. -->
-    <div class="gauge" id="gauge" role="progressbar" aria-label="Print progress" aria-valuemin="0" aria-valuemax="100">
+    <!-- Grows with the print, layer by layer, in the colour of the loaded filament. -->
+    <div class="gauge" id="gauge" role="progressbar" aria-label="Print progress" aria-valuemin="0" aria-valuemax="100" hidden>
       <div class="gauge-fill"></div>
       <span class="gauge-label" id="progressPct"></span>
     </div>
-
-    <div class="readout">
-      <div class="readout-top">
-        <span class="state-badge" id="stateBadge">Unknown</span>
-        <span class="connection"><span class="dot" id="connDot"></span><span id="connText">Connecting…</span></span>
-      </div>
-      <div>
-        <h1 class="headline" id="headline">Connecting to the printer</h1>
+    <div class="status">
+      <img class="print-thumb" id="printThumb" alt="" hidden>
+      <div class="status-text">
+        <div class="status-line">
+          <h1 class="headline" id="headline">Connecting to the printer</h1>
+          <span class="state-badge" id="stateBadge" hidden>Unknown</span>
+        </div>
         <p class="subline" id="subline"></p>
-      </div>
-      <div class="print-file">
-        <img class="print-thumb" id="printThumb" alt="" hidden>
-        <div class="filename" id="filename"></div>
+        <p class="print-file"><span class="filename" id="filename"></span> <span class="elapsed" id="elapsedLine" hidden>printing for <span id="elapsedTime">--</span></span></p>
+        <div class="error-box" id="errorBox"></div>
       </div>
       <div class="print-actions" id="printActions" hidden>
         <button type="button" class="toggle-btn" id="pauseBtn" onclick="togglePause()">Pause</button>
         <button type="button" class="stop-btn" id="stopBtn" onclick="stopPrint()">Stop</button>
         <span class="control-status" id="pauseStatus" role="status"></span>
       </div>
-      <div class="drying-now" id="dryingNow"></div>
-      <div class="error-box" id="errorBox"></div>
-      <dl class="readings">
-        <div><dt>Nozzle</dt><dd id="nozzleTemp">--</dd></div>
-        <div><dt>Bed</dt><dd id="bedTemp">--</dd></div>
-        <div><dt>Fan</dt><dd id="fanSpeed">--</dd></div>
-        <div><dt>Light</dt><dd id="lightStatus">--</dd></div>
-        <div class="wide"><dt>Printing time</dt><dd id="elapsedTime">--</dd></div>
-        <div class="wide"><dt>Last update</dt><dd id="lastUpdate">--</dd></div>
-      </dl>
+      <div class="print-actions" id="idleActions" hidden>
+        <a class="btn primary" href="/queue.html">Add a print</a>
+        <a class="btn" href="/files.html">Files on the printer</a>
+      </div>
+      <div class="print-actions" id="offlineActions" hidden>
+        <button type="button" class="btn" onclick="openPrinterModal()">Check the printer address</button>
+      </div>
+    </div>
+
+    <!-- Shown while the camera calibration moves the plate: the printer is busy. -->
+    <div class="queue-banner calibrating" id="calibBanner" role="status" aria-live="polite" hidden>
+      <div class="calib-spinner" aria-hidden="true"></div>
+      <div class="queue-banner-text">
+        <strong>Printer busy: calibrating the build plate detection</strong>
+        <span id="calibBannerHint"></span>
+      </div>
+      <button class="queue-banner-btn" id="calibBannerStop">Stop calibration</button>
+    </div>
+
+    <!-- Print queue banner (#8): shown only when the queue is waiting on the user. -->
+    <div class="queue-banner" id="queueBanner" hidden>
+      <img class="queue-banner-thumb" id="queueBannerThumb" alt="" hidden>
+      <div class="queue-banner-text">
+        <strong id="queueBannerTitle"></strong>
+        <span id="queueBannerHint"></span>
+      </div>
+      <button class="queue-banner-btn" id="queueBannerBtn"></button>
     </div>
   </section>
 
-  <div class="work">
-    <section class="panel" id="materialCard" hidden>
-      <div class="panel-head"><h2>Filament</h2></div>
-        <div id="aceUnits"></div>
-        <template id="aceUnitTemplate">
-          <section class="ace-unit">
-            <div class="ace-unit-heading">
-              <h3 data-ace-name></h3>
-              <span class="box-info" data-ace-temp></span>
-            </div>
-            <div class="spool-grid" data-ace-slots></div>
-            <form class="drying-form" novalidate>
+  <div class="side">
+    <div class="drying-now" id="dryingNow"></div>
+
+    <section class="filament" id="materialCard" aria-label="Filament" hidden>
+      <div id="aceUnits"></div>
+      <template id="aceUnitTemplate">
+        <section class="ace-unit">
+          <div class="ace-unit-heading">
+            <h2 data-ace-name></h2>
+            <span class="box-info" data-ace-temp></span>
+          </div>
+          <div class="spool-grid" data-ace-slots></div>
+          <form class="drying-form" novalidate>
+            <details>
+              <summary>Dry the filament</summary>
               <div class="drying-fields">
                 <label>Dry for
                   <select name="preset"><option value="">Custom</option></select>
@@ -138,105 +114,93 @@
                 </label>
               </div>
               <div class="drying-hint" data-drying-hint></div>
-              <div class="drying-go">
-                <button type="submit" class="toggle-btn">Start drying</button>
-                <span class="drying-status" data-drying-status></span>
-              </div>
-              <div class="control-status" data-drying-command role="status"></div>
-            </form>
-          </section>
-        </template>
+              <button type="submit" class="toggle-btn">Start drying</button>
+            </details>
+            <div class="control-status" data-drying-command role="status"></div>
+          </form>
+        </section>
+      </template>
     </section>
 
-    <section class="panel">
-      <div class="panel-head"><h2>Controls</h2></div>
-        <div class="control-row">
-          <span class="control-label">Light</span>
-          <button class="toggle-btn" id="lightToggleBtn" onclick="toggleLight()">--</button>
-        </div>
-        <div class="control-row">
-          <label class="control-label" for="nozzleSetInput">Nozzle</label>
-          <input type="number" id="nozzleSetInput" min="0" max="300" placeholder="°C">
-          <button class="apply-btn" onclick="applyTemp('nozzle')">Set</button>
-        </div>
-        <div class="control-row">
-          <label class="control-label" for="bedSetInput">Bed</label>
-          <input type="number" id="bedSetInput" min="0" max="120" placeholder="°C">
-          <button class="apply-btn" onclick="applyTemp('bed')">Set</button>
-        </div>
-        <div class="control-row">
-          <span class="control-label">Fan</span>
-          <input type="range" id="fanSetSlider" min="0" max="100" value="100" oninput="document.getElementById('fanSetVal').textContent = this.value + '%'">
-          <span class="control-value" id="fanSetVal">100%</span>
-          <button class="apply-btn" onclick="applyFan()">Set</button>
-        </div>
-        <div class="control-row">
-          <span class="control-label">Speed</span>
-          <button class="speed-btn" onclick="applySpeed(1)">Silent</button>
-          <button class="speed-btn" onclick="applySpeed(2)">Standard</button>
-          <button class="speed-btn" onclick="applySpeed(3)">Sport</button>
-        </div>
-        <div class="control-status" id="controlStatus"></div>
-      <details class="motion">
-        <summary>Move the nozzle and plate</summary>
-        <fieldset class="motion-controls" id="motionControls" aria-describedby="motionStatus" disabled>
-          <div class="motion-pad">
-            <div class="dpad" role="group" aria-label="Move X and Y">
-              <button type="button" class="apply-btn dpad-up" data-axis="y" data-direction="1" aria-label="Move Y positive" title="Y+"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg><small>Y+</small></button>
-              <button type="button" class="apply-btn dpad-left" data-axis="x" data-direction="-1" aria-label="Move X negative" title="X−"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><small>X−</small></button>
-              <button type="button" class="apply-btn dpad-home" data-axis="all" aria-label="Home X, Y and Z" title="Home X, Y and Z">
-                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h5v-6h3v6h5V9.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>
-                <small>Home</small></button>
-              <button type="button" class="apply-btn dpad-right" data-axis="x" data-direction="1" aria-label="Move X positive" title="X+"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><small>X+</small></button>
-              <button type="button" class="apply-btn dpad-down" data-axis="y" data-direction="-1" aria-label="Move Y negative" title="Y−"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg><small>Y−</small></button>
-            </div>
-            <div class="zpad" role="group" aria-label="Move Z">
-              <!-- The plate moves, not the nozzle: Z+ lowers the plate, so the arrows show the plate's direction. -->
-              <button type="button" class="apply-btn" data-axis="z" data-direction="-1" aria-label="Move the plate up (Z−)" title="Plate up (Z−)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg><small>Z−</small></button>
-              <span class="zpad-label" aria-hidden="true">Plate</span>
-              <button type="button" class="apply-btn" data-axis="z" data-direction="1" aria-label="Move the plate down (Z+)" title="Plate down (Z+)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg><small>Z+</small></button>
-            </div>
-          </div>
-          <div class="control-row">
-            <label class="control-label" for="motionStep">Step size</label>
-            <select id="motionStep">
-              <option value="1">1 mm</option>
-              <option value="5">5 mm</option>
-              <option value="10">10 mm</option>
-            </select>
-          </div>
-        </fieldset>
-        <div class="control-status" id="motionStatus" role="status">Movement requires a connected, idle printer.</div>
-      </details>
+    <section class="upnext">
+      <div class="side-head"><h2>Up next</h2><a href="/queue.html">Open queue</a></div>
+      <ol id="upNextList" hidden></ol>
+      <p class="upnext-note" id="upNextNote">Loading the queue…</p>
     </section>
+  </div>
 
-    <section class="panel">
-      <div class="panel-head">
-        <h2>Files on the printer</h2>
-        <button class="reconnect-btn" onclick="loadFiles()">Refresh</button>
+  <section class="deck" id="deck" aria-label="Controls">
+    <div class="tiles">
+      <div class="tile">
+        <label class="tile-name" for="nozzleSetInput">Nozzle</label>
+        <div class="reading"><span id="nozzleTemp">--</span></div>
+        <div class="setter">
+          <span class="unit-field"><input type="number" id="nozzleSetInput" min="0" max="300" placeholder="Off" aria-label="Nozzle target in °C"><span aria-hidden="true">°C</span></span>
+          <button class="apply-btn" onclick="applyTemp('nozzle')" aria-label="Set nozzle temperature">Set</button>
+        </div>
       </div>
-        <div class="upload-row">
-          <input type="file" id="uploadInput" accept=".gcode,.3mf,.gco,.gc">
-          <button class="apply-btn" onclick="uploadFile()">Upload</button>
+      <div class="tile">
+        <label class="tile-name" for="bedSetInput">Bed</label>
+        <div class="reading"><span id="bedTemp">--</span></div>
+        <div class="setter">
+          <span class="unit-field"><input type="number" id="bedSetInput" min="0" max="120" placeholder="Off" aria-label="Bed target in °C"><span aria-hidden="true">°C</span></span>
+          <button class="apply-btn" onclick="applyTemp('bed')" aria-label="Set bed temperature">Set</button>
         </div>
-        <div class="control-status" id="uploadStatus"></div>
-        <div class="file-tabs">
-          <button class="file-tab active" id="tabLocal" onclick="switchFileTarget('local')">Local</button>
-          <button class="file-tab" id="tabUsb" onclick="switchFileTarget('usb')">USB</button>
+      </div>
+      <div class="tile">
+        <label class="tile-name" for="fanSetSlider">Fan</label>
+        <div class="reading"><span id="fanSpeed">--</span> <small id="fanSetVal"></small></div>
+        <div class="setter">
+          <input type="range" id="fanSetSlider" min="0" max="100" value="0">
+          <button class="apply-btn" onclick="applyFan()" aria-label="Set fan speed">Set</button>
         </div>
-        <div class="file-breadcrumb" id="fileBreadcrumb" hidden></div>
-        <div id="fileListStatus" class="file-list-status">Loading...</div>
-        <div class="file-list" id="fileList"></div>
-    </section>
-  </div>
-  </main>
-
-  <div class="modal-backdrop" id="previewModal" hidden onclick="closePreviewModal(event)">
-    <div class="modal-content">
-      <button class="modal-close" onclick="closePreviewModal(event)">&times;</button>
-      <img id="previewModalImg">
+      </div>
+      <div class="tile">
+        <span class="tile-name">Speed</span>
+        <div class="segments" role="group" aria-label="Print speed">
+          <button class="speed-btn" data-speed="1" onclick="applySpeed(1)">Silent</button>
+          <button class="speed-btn" data-speed="2" onclick="applySpeed(2)">Standard</button>
+          <button class="speed-btn" data-speed="3" onclick="applySpeed(3)">Sport</button>
+        </div>
+      </div>
+      <div class="tile">
+        <span class="tile-name">Light</span>
+        <button class="toggle-btn" id="lightToggleBtn" onclick="toggleLight()" aria-label="Light" aria-pressed="false"><span id="lightStatus">--</span></button>
+      </div>
     </div>
-  </div>
+    <details class="motion" id="motion">
+      <summary>Move the nozzle and plate</summary>
+      <fieldset class="motion-controls" id="motionControls" aria-describedby="motionStatus" disabled>
+        <div class="motion-pad">
+          <div class="dpad" role="group" aria-label="Move X and Y">
+            <button type="button" class="apply-btn dpad-up" data-axis="y" data-direction="1" aria-label="Move Y positive" title="Y+"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg><small>Y+</small></button>
+            <button type="button" class="apply-btn dpad-left" data-axis="x" data-direction="-1" aria-label="Move X negative" title="X−"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><small>X−</small></button>
+            <button type="button" class="apply-btn dpad-home" data-axis="all" aria-label="Home X, Y and Z" title="Home X, Y and Z">
+              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h5v-6h3v6h5V9.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>
+              <small>Home</small></button>
+            <button type="button" class="apply-btn dpad-right" data-axis="x" data-direction="1" aria-label="Move X positive" title="X+"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg><small>X+</small></button>
+            <button type="button" class="apply-btn dpad-down" data-axis="y" data-direction="-1" aria-label="Move Y negative" title="Y−"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg><small>Y−</small></button>
+          </div>
+          <div class="zpad" role="group" aria-label="Move Z">
+            <!-- The plate moves, not the nozzle: Z+ lowers the plate, so the arrows show the plate's direction. -->
+            <button type="button" class="apply-btn" data-axis="z" data-direction="-1" aria-label="Move the plate up (Z−)" title="Plate up (Z−)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg><small>Z−</small></button>
+            <span class="zpad-label" aria-hidden="true">Plate</span>
+            <button type="button" class="apply-btn" data-axis="z" data-direction="1" aria-label="Move the plate down (Z+)" title="Plate down (Z+)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg><small>Z+</small></button>
+          </div>
+        </div>
+        <label class="step-size">Step size
+          <select id="motionStep">
+            <option value="1">1 mm</option>
+            <option value="5">5 mm</option>
+            <option value="10">10 mm</option>
+          </select>
+        </label>
+      </fieldset>
+      <div class="control-status" id="motionStatus" role="status">Movement requires a connected, idle printer.</div>
+    </details>
+    <div class="control-status deck-status" id="controlStatus" role="status"></div>
+  </section>
+</main>
 
   <div class="modal-backdrop" id="printerModal" hidden onclick="closePrinterModal(event)">
     <div class="printer-modal-content">
@@ -265,46 +229,6 @@
 
 
   <script>
-    // Three-state theme model matching the Kobra Time Lapse desktop app (Auto/Light/Dark).
-    // "auto" means no explicit choice -- the head script's absence of data-theme lets the
-    // prefers-color-scheme media query drive it live, same as ThemeManager.cs's null override.
-    const themeIcon = shape => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${shape}</svg>`;
-    const THEME_ICONS = {
-      auto: themeIcon('<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>'),
-      light: themeIcon('<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>'),
-      dark: themeIcon('<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>'),
-    };
-    const THEME_LABELS = { auto: 'Auto', light: 'Light', dark: 'Dark' };
-
-    function currentTheme() {
-      try {
-        const stored = localStorage.getItem('theme');
-        return (stored === 'light' || stored === 'dark') ? stored : 'auto';
-      } catch (e) { return 'auto'; }
-    }
-
-    function renderThemeToggle() {
-      const theme = currentTheme();
-      const btn = document.getElementById('themeToggle');
-      if (!btn) return;
-      btn.innerHTML = THEME_ICONS[theme];
-      btn.title = `Theme: ${THEME_LABELS[theme]} (click to change)`;
-      btn.setAttribute('aria-label', btn.title);
-    }
-
-    function cycleTheme() {
-      const next = { auto: 'light', light: 'dark', dark: 'auto' }[currentTheme()];
-      try {
-        if (next === 'auto') localStorage.removeItem('theme');
-        else localStorage.setItem('theme', next);
-      } catch (e) {}
-      if (next === 'auto') document.documentElement.removeAttribute('data-theme');
-      else document.documentElement.setAttribute('data-theme', next);
-      renderThemeToggle();
-    }
-
-    renderThemeToggle();
-
     function formatDuration(seconds) {
       if (seconds == null) return '--';
       const h = Math.floor(seconds / 3600);
@@ -378,18 +302,64 @@
       return day + clockTime(date);
     }
 
-    function temperatureText(now, target) {
-      if (now == null) return '--';
-      return target > 0 ? `${now} of ${target} °C` : `${now} °C`;
+    // Target fields follow the printer, except while the user is changing one or it was just sent.
+    const targetFields = {
+      nozzle: { input: document.getElementById('nozzleSetInput'), edited: false, holdUntil: 0 },
+      bed: { input: document.getElementById('bedSetInput'), edited: false, holdUntil: 0 },
+      fan: { input: document.getElementById('fanSetSlider'), edited: false, holdUntil: 0 },
+    };
+
+    function markEdited(field, edited) {
+      field.edited = edited;
+      field.input.closest('.setter').classList.toggle('edited', edited);
+      if (field === targetFields.fan)
+        document.getElementById('fanSetVal').textContent = edited ? `to ${field.input.value}%` : '';
     }
 
-    // The print in words, and the gauge that rises with it.
+    function followTarget(field, value) {
+      if (field.edited || document.activeElement === field.input && field.input.type === 'number' || Date.now() < field.holdUntil) return;
+      field.input.value = value;
+    }
+
+    function forgetEdits() {
+      for (const field of Object.values(targetFields)) {
+        field.holdUntil = 0;
+        markEdited(field, false);
+      }
+    }
+
+    for (const field of Object.values(targetFields)) {
+      field.input.addEventListener('input', () => markEdited(field, true));
+      field.input.addEventListener('keydown', event => {
+        if (event.key === 'Enter') field.input.closest('.setter').querySelector('button').click();
+      });
+    }
+
+    // Movement folds away when a print starts and opens on an idle printer, unless the user chose otherwise.
+    const motionPanel = document.getElementById('motion');
+    let motionChosen = false;
+    let wasPrinting = false;
+    motionPanel.querySelector('summary').addEventListener('click', () => { motionChosen = true; });
+
+    function foldMotion(printing, canMove) {
+      if (printing && !wasPrinting) {
+        motionPanel.open = false;
+        motionChosen = false;
+      } else if (canMove && !motionChosen && matchMedia('(min-width: 861px)').matches) motionPanel.open = true;
+      wasPrinting = printing;
+    }
+
+    let lastStatus = null;
+    let lastQueue = null;
+
+    // The print in words, and the gauge that grows with it.
     function renderPrint(s) {
       const connected = s.connectionStatus === 'connected';
       const active = ['printing', 'step', 'attention'].includes(s.stateTone);
       const finished = active ? false : s.stateTone === 'good' && s.stateLabel === 'Finished';
       const pct = active ? s.progress ?? 0 : finished ? 100 : 0;
       const gauge = document.getElementById('gauge');
+      gauge.hidden = !connected || !(active || finished);
       document.getElementById('stage').dataset.active = active || finished;
       gauge.style.setProperty('--done', pct + '%');
       gauge.setAttribute('aria-valuenow', pct);
@@ -406,14 +376,27 @@
         : s.stateTone === 'bad' ? 'The print failed'
         : s.state === 'stopped' ? 'Print stopped'
         : s.stateLabel ? 'Ready for the next print' : 'Waiting for the printer';
+      // Only when it adds something to the headline.
+      document.getElementById('stateBadge').hidden = !connected || !(knowsTime || s.stateTone === 'attention' && s.stateLabel !== document.getElementById('headline').textContent);
+      const actionsShown = !document.getElementById('printActions').hidden;
+      document.getElementById('idleActions').hidden = !connected || active || actionsShown || !s.stateLabel;
+      document.getElementById('offlineActions').hidden = connected || actionsShown;
       document.getElementById('subline').textContent = !connected ? 'Check that it is on and in LAN mode.' : active ? [
         knowsTime ? `Done around ${readyAt(s.remainTimeSeconds)}` : '',
-        s.totalLayers > 0 ? `layer ${s.currLayer ?? 0} of ${s.totalLayers}` : '',
-      ].filter(Boolean).join(', ') : '';
+        s.totalLayers > 0 ? `${knowsTime ? 'layer' : 'Layer'} ${s.currLayer ?? 0} of ${s.totalLayers}` : '',
+      ].filter(Boolean).join(', ') : idleLine();
 
       const estimate = parseEstimatedSecondsFromFilename(s.filename);
       document.getElementById('elapsedTime').textContent = !active ? '--'
         : formatDuration(s.elapsedTimeSeconds) + (estimate != null ? ` of ${formatDuration(estimate)}` : '');
+      document.getElementById('elapsedLine').hidden = !active || s.elapsedTimeSeconds == null;
+    }
+
+    // What an idle printer can do next, from the queue. The banner says it when the plate must be cleared first.
+    function idleLine() {
+      if (!lastQueue || !document.getElementById('queueBanner').hidden) return '';
+      const next = lastQueue.jobs.find(job => job.status === 'Queued');
+      return next ? `Next in the queue: ${next.fileName}` : 'Nothing is waiting in the queue.';
     }
 
     // Drying is easy to forget, so every ACE that is drying shows up next to the print.
@@ -427,8 +410,8 @@
           block = document.createElement('section');
           block.className = 'drying-block';
           block.innerHTML = `<header><h2><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4c-2 3 2 5 0 8s2 5 0 8M13 4c-2 3 2 5 0 8s2 5 0 8M19 4c-2 3 2 5 0 8s2 5 0 8"/></svg><span></span></h2>
-            <button type="button" class="btn">Stop drying</button></header>
-            <div class="drying-left"></div><div class="drying-track"><div></div></div><p></p>`;
+            </header>
+            <div class="drying-main"><div class="drying-left"></div><button type="button" class="btn">Stop drying</button></div><div class="drying-track"><div></div></div><p></p><div class="control-status" role="status"></div>`;
           block.querySelector('button').addEventListener('click', () => aceUnits.get(Number(block.dataset.box))?.form.requestSubmit());
           container.append(block);
         }
@@ -453,6 +436,7 @@
       try {
         const res = await fetch('/api/status', { cache: 'no-store' });
         const s = await res.json();
+        lastStatus = s;
         motionAvailable = s.canMove === true;
         renderMotionControls();
 
@@ -470,13 +454,17 @@
         updatePrintThumb(s.filename);
 
         renderPrint(s);
+        foldMotion(['printing', 'step'].includes(s.stateTone), motionAvailable && s.connectionStatus === 'connected');
         document.getElementById('lastUpdate').textContent = s.lastUpdated
           ? new Date(s.lastUpdated).toLocaleTimeString()
           : '--';
-        document.getElementById('nozzleTemp').textContent =
-          temperatureText(s.nozzleTemp, s.nozzleTargetTemp);
-        document.getElementById('bedTemp').textContent =
-          temperatureText(s.bedTemp, s.bedTargetTemp);
+        document.getElementById('nozzleTemp').textContent = s.nozzleTemp != null ? `${s.nozzleTemp} °C` : '--';
+        document.getElementById('bedTemp').textContent = s.bedTemp != null ? `${s.bedTemp} °C` : '--';
+        followTarget(targetFields.nozzle, s.nozzleTargetTemp > 0 ? s.nozzleTargetTemp : '');
+        followTarget(targetFields.bed, s.bedTargetTemp > 0 ? s.bedTargetTemp : '');
+        if (s.fanSpeedPct != null) followTarget(targetFields.fan, s.fanSpeedPct);
+        for (const button of document.querySelectorAll('.speed-btn'))
+          button.setAttribute('aria-pressed', Number(button.dataset.speed) === s.printSpeedMode);
         document.getElementById('fanSpeed').textContent =
           s.fanSpeedPct != null ? `${s.fanSpeedPct}%` : '--';
         document.getElementById('lightStatus').textContent =
@@ -485,8 +473,8 @@
         lastLightType = s.lightType ?? lastLightType;
         const toggleBtn = document.getElementById('lightToggleBtn');
         if (s.lightOn != null) {
-          toggleBtn.textContent = s.lightOn ? 'On' : 'Off';
           toggleBtn.classList.toggle('on', s.lightOn);
+          toggleBtn.setAttribute('aria-pressed', s.lightOn);
         }
 
         document.getElementById('errorBox').textContent = s.error || '';
@@ -782,7 +770,7 @@
         unit.box = box;
         unit.element.querySelector('[data-ace-name]').textContent = `ACE ${box.id + 1}`;
         // Temperature and humidity inside the unit (#87), also while it isn't drying.
-        unit.element.querySelector('[data-ace-temp]').textContent = [
+        unit.element.querySelector('[data-ace-temp]').textContent = box.dryingOn === true ? '' : [
           box.temperature == null ? '' : `${box.temperature} °C`,
           box.humidity == null ? '' : `${box.humidity}% humidity`,
         ].filter(Boolean).join(', ');
@@ -795,15 +783,25 @@
     function renderAceSlot(slot, loadedSlot) {
       const element = document.createElement('div');
       element.className = 'spool' + (loadedSlot === slot.index ? ' active' : '');
-      element.innerHTML = '<div class="spool-icon"></div><div class="type"></div><div class="index"></div>';
-      const icon = element.querySelector('.spool-icon');
-      icon.style.setProperty('--spool-color', slot.colorHex);
-      if (slot.remainingPercent != null) {
-        icon.textContent = `${slot.remainingPercent}%`;
-        icon.title = 'Filament remaining';
+      // Seen from the side: two flanges with the filament wound between them, thinner as it runs out.
+      const wound = !slot.type ? 0 : 34 + 0.5 * Math.min(100, Math.max(0, slot.remainingPercent ?? 100));
+      const lines = Array.from({ length: 8 }, (_, i) => `M${15 + i * 6} ${50 - wound / 2}v${wound}`).join('');
+      element.innerHTML = `<svg class="spool-icon" viewBox="0 0 72 100" aria-hidden="true">
+          <rect class="core" x="8" y="37" width="56" height="26"/>
+          ${wound ? `<rect class="wound" x="9" y="${50 - wound / 2}" width="54" height="${wound}" rx="2"/><path class="windings" d="${lines}"/>` : ''}
+          <rect class="flange" x="1" y="2" width="9" height="96" rx="3"/><rect class="flange" x="62" y="2" width="9" height="96" rx="3"/>
+        </svg><div class="left"></div><div class="grams"></div><div class="type"></div><div class="index"></div>`;
+      element.querySelector('.spool-icon').style.setProperty('--spool-color', slot.colorHex);
+      if (slot.type) {
+        // The ACE only takes 1 kg spools.
+        const grams = slot.remainingGrams ?? (slot.remainingPercent == null ? null : slot.remainingPercent * 10);
+        element.querySelector('.left').textContent = slot.remainingPercent != null ? `${slot.remainingPercent}%` : '';
+        const weight = element.querySelector('.grams');
+        weight.textContent = grams != null ? `~${Math.round(grams)} g` : 'Amount unknown';
+        weight.title = grams != null ? 'Estimate, based on a 1 kg spool' : 'The printer only knows this for spools with an Anycubic tag';
       }
-      element.querySelector('.type').textContent = slot.type || '--';
-      element.querySelector('.index').textContent = loadedSlot === slot.index ? `${slot.index + 1}, loaded` : `Slot ${slot.index + 1}`;
+      element.querySelector('.type').textContent = slot.type || 'Empty';
+      element.querySelector('.index').textContent = loadedSlot === slot.index ? 'Loaded' : `Slot ${slot.index + 1}`;
       return element;
     }
 
@@ -877,8 +875,6 @@
       button.disabled = !available;
       form.elements.temperature.disabled = form.elements.hours.disabled = !available || on;
       if (dryingPresets.length) renderDryingPreset(aceUnits.get(box.id));
-      form.querySelector('[data-drying-status]').textContent = on && box.dryingRemainingMinutes != null
-        ? `Ready at ${readyAt(box.dryingRemainingMinutes * 60)}` : '';
     }
 
     async function toggleDrying(event, boxId, unit) {
@@ -897,7 +893,9 @@
       unit.pending = true;
       renderDrying(unit);
       try {
-        await sendControl('/api/drying', body, form.querySelector('[data-drying-command]'));
+        // The form is folded away while drying: answer next to the button that was used.
+        const status = document.querySelector(`.drying-block[data-box="${boxId}"] .control-status`) ?? form.querySelector('[data-drying-command]');
+        await sendControl('/api/drying', body, status);
       } finally {
         unit.pending = false;
         await poll();
@@ -909,12 +907,19 @@
       const value = parseInt(input.value, 10);
       if (isNaN(value)) { alert('Enter a target temperature first.'); return; }
       const body = which === 'nozzle' ? { targetNozzleTemp: value } : { targetHotbedTemp: value };
-      await sendControl('/api/print/settings', body, 'controlStatus');
+      await sendTarget(targetFields[which], body);
     }
 
     async function applyFan() {
       const value = parseInt(document.getElementById('fanSetSlider').value, 10);
-      await sendControl('/api/print/settings', { fanSpeedPct: value }, 'controlStatus');
+      await sendTarget(targetFields.fan, { fanSpeedPct: value });
+    }
+
+    async function sendTarget(field, body) {
+      const sent = field.input.value;
+      if (!await sendControl('/api/print/settings', body, 'controlStatus') || field.input.value !== sent) return;
+      markEdited(field, false);
+      field.holdUntil = Date.now() + 8000; // the printer needs a moment to report the new target
     }
 
     async function applySpeed(mode) {
@@ -924,13 +929,15 @@
     async function sendControl(url, body, statusTarget) {
       const statusEl = typeof statusTarget === 'string' ? document.getElementById(statusTarget) : statusTarget;
       statusEl.textContent = 'Sending...';
+      let ok = false;
       try {
         const res = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         });
-        if (res.ok) {
+        ok = res.ok;
+        if (ok) {
           statusEl.textContent = 'Sent.';
         } else {
           const errBody = await res.json().catch(() => null);
@@ -941,25 +948,7 @@
       } finally {
         setTimeout(() => { statusEl.textContent = ''; }, 5000);
       }
-    }
-
-    async function previewFile(f) {
-      try {
-        const res = await fetch(`/api/files/thumbnail?target=${currentFileTarget}&fileName=${encodeURIComponent(f.fileName)}`, { cache: 'no-store' });
-        if (!res.ok) { alert('No preview available for this file.'); return; }
-        const data = await res.json();
-        document.getElementById('previewModalImg').src = `data:image/png;base64,${data.thumbnailBase64}`;
-        document.getElementById('previewModal').hidden = false;
-      } catch (err) {
-        alert('Could not reach server.');
-      }
-    }
-
-    function closePreviewModal(e) {
-      // Only close on a click on the backdrop itself or the close button, not the image.
-      if (e.target.id === 'previewModal' || e.target.className === 'modal-close') {
-        document.getElementById('previewModal').hidden = true;
-      }
+      return ok;
     }
 
     // Multi-printer support (14/09/2026): most people have one Anycubic printer, but some have
@@ -1008,7 +997,7 @@
             <button onclick="startEditPrinter('${p.id}', '${p.name.replace(/'/g, "\\'")}', '${p.host}', '${(p.networkCameraHost || '').replace(/'/g, "\\'")}', '${(p.networkCameraUsername || '').replace(/'/g, "\\'")}', '${(p.networkCameraPassword || '').replace(/'/g, "\\'")}', '${(p.networkCameraRtspPath || '').replace(/'/g, "\\'")}')">Edit</button>
             <button class="delete-btn" onclick="deletePrinter('${p.id}')">Delete</button>
           </div>
-        </div>`).join('') || '<div class="file-list-status">No printers yet.</div>';
+        </div>`).join('') || '<div class="printer-host">No printers yet.</div>';
     }
 
     function openPrinterModal() {
@@ -1104,174 +1093,13 @@
         const response = await fetch(`/api/printers/${id}/activate`, { method: 'POST' });
         if (response.ok) renderAceUnits([]);
         await loadPrinters();
-        loadFiles();
+        forgetEdits();
       } catch (err) {
         // poll()'s own error handling will surface a "cannot reach backend" state if this failed badly.
       } finally {
         switchingPrinter = false;
         motionAvailable = false;
         poll();
-      }
-    }
-
-    async function uploadFile() {
-      const input = document.getElementById('uploadInput');
-      const statusEl = document.getElementById('uploadStatus');
-      if (!input.files.length) { alert('Choose a file first.'); return; }
-
-      const formData = new FormData();
-      formData.append('file', input.files[0]);
-      statusEl.textContent = 'Uploading...';
-
-      try {
-        const res = await fetch('/api/files/upload', { method: 'POST', body: formData });
-        if (res.ok) {
-          statusEl.textContent = 'Uploaded. Refreshing file list...';
-          loadFiles();
-        } else {
-          const body = await res.json().catch(() => null);
-          statusEl.textContent = body?.error || `Upload failed (${res.status}).`;
-        }
-      } catch (err) {
-        statusEl.textContent = 'Could not reach server.';
-      } finally {
-        setTimeout(() => { statusEl.textContent = ''; }, 8000);
-      }
-    }
-
-    let currentFileTarget = 'local';
-    let currentPath = '/';
-
-    function switchFileTarget(target) {
-      currentFileTarget = target;
-      currentPath = '/';
-      document.getElementById('tabLocal').classList.toggle('active', target === 'local');
-      document.getElementById('tabUsb').classList.toggle('active', target === 'usb');
-      loadFiles();
-    }
-
-    function joinPath(base, name) {
-      return base === '/' ? name : `${base}/${name}`;
-    }
-
-    function openFolder(f) {
-      currentPath = joinPath(currentPath, f.fileName);
-      loadFiles();
-    }
-
-    function renderBreadcrumb() {
-      const el = document.getElementById('fileBreadcrumb');
-      if (currentPath === '/') {
-        el.hidden = true;
-        return;
-      }
-      el.hidden = false;
-      const segments = currentPath.split('/').filter(Boolean);
-      const rootLabel = currentFileTarget === 'usb' ? 'USB' : 'Local';
-      const parts = [rootLabel, ...segments];
-      el.innerHTML = parts.map((p, i) => `<span data-i="${i}">${p}</span>`).join(' / ');
-      el.querySelectorAll('span').forEach(span => {
-        span.onclick = () => {
-          const i = parseInt(span.dataset.i, 10);
-          currentPath = i === 0 ? '/' : '/' + segments.slice(0, i).join('/');
-          loadFiles();
-        };
-      });
-    }
-
-    function formatBytes(bytes) {
-      if (bytes == null) return '';
-      if (bytes < 1024) return `${bytes} B`;
-      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-      return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-    }
-
-    async function loadFiles() {
-      const statusEl = document.getElementById('fileListStatus');
-      const listEl = document.getElementById('fileList');
-      statusEl.textContent = 'Loading...';
-      statusEl.hidden = false;
-      listEl.innerHTML = '';
-      renderBreadcrumb();
-
-      try {
-        const res = await fetch(`/api/files?target=${currentFileTarget}&path=${encodeURIComponent(currentPath)}`, { cache: 'no-store' });
-        if (!res.ok) {
-          statusEl.textContent = res.status === 503
-            ? 'No live connection to printer.'
-            : 'Failed to load files.';
-          return;
-        }
-
-        const files = await res.json();
-        if (!files.length) {
-          statusEl.textContent = currentFileTarget === 'usb' ? 'No USB drive or no files found.' : 'No files found.';
-          return;
-        }
-
-        statusEl.hidden = true;
-        for (const f of files) {
-          const row = document.createElement('div');
-          row.className = 'file-row' + (f.isDirectory ? ' dir' : '');
-          const meta = f.isDirectory ? '' : [formatBytes(f.sizeBytes), f.modifiedAt ? new Date(f.modifiedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : null]
-            .filter(Boolean).join(', ');
-          row.innerHTML = `
-            <div class="file-info">
-              <div class="file-name">${f.fileName}</div>
-              <div class="file-meta">${meta}</div>
-            </div>
-            <div class="file-actions">
-              ${f.isDirectory ? '' : '<button class="file-preview-btn">Preview</button><button class="file-print-btn">Print</button><button class="file-delete-btn">Delete</button>'}
-            </div>`;
-          if (f.isDirectory) {
-            row.querySelector('.file-name').onclick = () => openFolder(f);
-          } else {
-            row.querySelector('.file-preview-btn').onclick = () => previewFile(f);
-            row.querySelector('.file-print-btn').onclick = () => startPrint(f);
-            row.querySelector('.file-delete-btn').onclick = () => deleteFile(f);
-          }
-          listEl.appendChild(row);
-        }
-      } catch (err) {
-        statusEl.textContent = 'Could not reach server.';
-      }
-    }
-
-    async function startPrint(f) {
-      if (!confirm(`Start printing "${f.fileName}" now?`)) return;
-
-      try {
-        const res = await fetch('/api/print/start', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ fileName: f.fileName, path: currentPath }),
-        });
-        if (!res.ok) {
-          const body = await res.json().catch(() => null);
-          alert(body?.error || 'Failed to start print.');
-        }
-      } catch (err) {
-        alert('Could not reach server.');
-      }
-    }
-
-    async function deleteFile(f) {
-      if (!confirm(`Delete "${f.fileName}" from the printer? This cannot be undone.`)) return;
-
-      try {
-        const res = await fetch('/api/files/delete', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ target: currentFileTarget, path: currentPath, fileName: f.fileName }),
-        });
-        if (!res.ok) {
-          const body = await res.json().catch(() => null);
-          alert(body?.error || 'Delete failed.');
-          return;
-        }
-        loadFiles();
-      } catch (err) {
-        alert('Could not reach server.');
       }
     }
 
@@ -1282,9 +1110,14 @@
       let view;
       try {
         const res = await fetch('/api/queue');
-        if (!res.ok || res.redirected) return;
+        if (!res.ok || res.redirected) throw new Error();
         view = await res.json();
-      } catch (e) { return; }
+      } catch (e) {
+        if (!lastQueue) document.getElementById('upNextNote').textContent = 'Could not load the queue.';
+        return;
+      }
+      lastQueue = view;
+      renderUpNext(view.jobs);
 
       const banner = document.getElementById('queueBanner');
       const title = document.getElementById('queueBannerTitle');
@@ -1311,7 +1144,7 @@
         const copy = next.copies > 1 ? ` (copy ${next.copiesDone + 1}/${next.copies})` : '';
         const more = queued.length > 1 ? `, then ${queued.length - 1} more` : '';
         const est = next.metadata?.estimatedSeconds;
-        const time = est != null ? `, about ${est >= 3600 ? Math.floor(est / 3600) + 'h ' : ''}${Math.max(1, Math.round((est % 3600) / 60))} min` : '';
+        const time = est != null ? `, about ${formatDuration(Math.max(60, est))}` : '';
         banner.className = 'queue-banner';
         title.textContent = 'Clear the build plate to start the next print';
         hint.textContent = `Next: ${next.fileName}${copy}${time}${more}`;
@@ -1326,6 +1159,46 @@
       } else {
         banner.hidden = true;
       }
+      if (lastStatus) renderPrint(lastStatus);
+    }
+
+    function jobTime(seconds) {
+      return seconds == null ? '' : seconds < 60 ? 'under a minute' : formatDuration(seconds);
+    }
+
+    let shownUpNext = null;
+
+    function renderUpNext(jobs) {
+      const waiting = jobs.filter(job => ['Queued', 'Held'].includes(job.status));
+      const list = document.getElementById('upNextList');
+      const note = document.getElementById('upNextNote');
+      const rows = waiting.slice(0, 3).map(job => ({
+        id: job.id,
+        name: job.fileName,
+        facts: [
+          jobTime(job.metadata?.estimatedSeconds),
+          [...new Set(job.metadata?.filamentTypes ?? [])].join(' and '),
+          job.copies > 1 ? `copy ${job.copiesDone + 1} of ${job.copies}` : '',
+          job.status === 'Held' ? 'on hold' : '',
+        ].filter(Boolean).join(', '),
+      }));
+      list.hidden = !rows.length;
+      const more = waiting.length - rows.length;
+      note.textContent = !rows.length ? 'The queue is empty. Add a print, or send one from your slicer.' : more > 0 ? `And ${more} more in the queue.` : '';
+      // Rebuilding on every poll would reload the pictures.
+      const key = JSON.stringify(rows);
+      if (key === shownUpNext) return;
+      shownUpNext = key;
+      list.replaceChildren(...rows.map(row => {
+        const item = document.createElement('li');
+        item.innerHTML = '<img alt=""><div><div class="job-name"></div><div class="job-facts"></div></div>';
+        const picture = item.querySelector('img');
+        picture.addEventListener('error', () => { picture.style.visibility = 'hidden'; });
+        picture.src = `/api/queue/${encodeURIComponent(row.id)}/thumbnail`;
+        item.querySelector('.job-name').textContent = row.name;
+        item.querySelector('.job-facts').textContent = row.facts;
+        return item;
+      }));
     }
 
     async function confirmPlateFromDashboard() {
@@ -1381,7 +1254,6 @@
     poll();
     setInterval(poll, 2000);
     startCameraStream();
-    loadFiles();
     loadPrinters();
     // { passive: false } is required so preventDefault() inside the handler can actually stop
     // the page itself from scrolling while the cursor is over the camera feed.
