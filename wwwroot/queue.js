@@ -447,7 +447,7 @@ async function cleanUpQueue() {
   const result = await cleanup.open({
     title: 'Clean up finished prints',
     place: 'Deletes them from the history with their G-code, so you can no longer view them in 3D or print them again from here. Waiting jobs, statistics and the files on the printer stay.',
-    from: 'the history',
+    question: count => `Delete ${count} from the history? This cannot be undone.`,
     items: lastView.jobs.filter(j => ['Completed', 'Failed'].includes(j.status))
       .map(j => ({ id: j.id, name: j.fileName, size: storage?.jobs[j.id] ?? j.sizeBytes, date: j.finishedAt || j.addedAt })),
     async remove(item) {
@@ -497,6 +497,7 @@ function renderKeyState(configured, freshKey) {
     keyEl.textContent = configured ? 'Set (hidden). Generate a new one if you lost it.' : 'Not set: slicer access is off.';
   }
   document.getElementById('keyBtn').textContent = configured ? 'Generate new API key' : 'Generate API key';
+  document.getElementById('keyBtn').dataset.replace = configured ? '1' : '';
   document.getElementById('revokeBtn').hidden = !configured;
 }
 
@@ -509,7 +510,7 @@ async function loadKeyState() {
 
 async function generateKey() {
   const btn = document.getElementById('keyBtn');
-  if (btn.textContent.includes('new') && !confirm('Replace the API key? Slicers using the old key stop working.')) return;
+  if (btn.dataset.replace && !confirm('Replace the API key? Slicers using the old key stop working.')) return;
   const res = await fetch('/api/settings/slicer-api-key', { method: 'POST' });
   if (!res.ok) { setMsg('Could not generate a key.', 'err'); return; }
   const { key } = await res.json();
@@ -546,6 +547,7 @@ function renderTokenState(configured, fresh) {
     ? fresh + '  (copy it now: it is only shown once)'
     : configured ? 'Set (hidden). Generate a new one if you lost it.' : 'Not set: API access is off.';
   document.getElementById('tokenBtn').textContent = configured ? 'Generate new API token' : 'Generate API token';
+  document.getElementById('tokenBtn').dataset.replace = configured ? '1' : '';
   document.getElementById('revokeTokenBtn').hidden = !configured;
 }
 
@@ -558,7 +560,7 @@ async function loadTokenState() {
 
 async function generateToken() {
   const btn = document.getElementById('tokenBtn');
-  if (btn.textContent.includes('new') && !confirm('Replace the API token? Home Assistant stops working until you update it.')) return;
+  if (btn.dataset.replace && !confirm('Replace the API token? Home Assistant stops working until you update it.')) return;
   const res = await fetch('/api/settings/api-token', { method: 'POST' });
   if (!res.ok) { setMsg('Could not generate a token.', 'err'); return; }
   const { token } = await res.json();

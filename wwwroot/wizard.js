@@ -3,7 +3,7 @@
 (() => {
   const $ = id => document.getElementById(id);
   const mode = new URLSearchParams(location.search).get('printer');   // new, added or null
-  const NAMES = { printer: 'Printer', camera: 'Camera', plate: 'Plate', slicer: 'Slicer', 'home-assistant': 'Home Assistant', done: 'Done' };
+  const NAMES = { language: 'Language', printer: 'Printer', camera: 'Camera', plate: 'Plate', slicer: 'Slicer', 'home-assistant': 'Home Assistant', done: 'Done' };
   // The slicer and Home Assistant belong to the app, not to one printer.
   const steps = mode === 'new' || mode === 'added' ? ['printer', 'camera', 'plate', 'done'] : Object.keys(NAMES);
   let step = null;
@@ -193,8 +193,25 @@
     ];
   }
 
+  // --- Language ---
+  $('languages').addEventListener('change', async event => {
+    const saved = await send('/api/settings/language', { language: event.target.value }, 'PUT');
+    if (saved.ok) location.reload();
+    else show('languageMsg', 'Could not save the language.', 'bad');
+  });
+
   // What each step does when it opens.
   const open = {
+    async language() {
+      const { language, languages } = await get('/api/settings/language') ?? { languages: [] };
+      $('languages').replaceChildren(...languages.map(({ id, name }) => {
+        const label = document.createElement('label');
+        const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'language', value: id, checked: id === language });
+        label.lang = id;
+        label.append(input, name);
+        return label;
+      }));
+    },
     async printer() {
       const adding = mode === 'new';
       $('switchNote').hidden = !adding;
@@ -255,7 +272,7 @@
   function buttons() {
     const connecting = step === 'printer' && !connected;
     $('back').hidden = step === steps[0];
-    $('skip').hidden = step === 'done' || connecting && mode === 'new';
+    $('skip').hidden = step === 'done' || step === 'language' || connecting && mode === 'new';
     $('skip').textContent = step === 'printer' ? 'Finish later' : 'Skip';
     $('next').textContent = connecting ? 'Connect' : step === 'done' ? 'Go to the Print page' : 'Continue';
     $('next').disabled = false;

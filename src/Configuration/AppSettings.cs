@@ -56,6 +56,9 @@ public class AppSettings
     // were set up before the guide existed.
     public bool SetupPending { get; set; }
 
+    // The language of the web pages, for everyone. See Languages.
+    public string Language { get; set; } = Languages.Default;
+
     public string? AuthUsername { get; set; }
     public string? AuthPasswordHash { get; set; }
 

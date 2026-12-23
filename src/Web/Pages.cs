@@ -20,11 +20,11 @@ public static class Pages
             font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif; background: var(--bg); color: var(--text);
           }
           .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 28px; width: 340px; max-width: calc(100vw - 24px); }
-          input, button { min-height: 44px; font-size: 1rem; font-family: inherit; }
+          input, select, button { min-height: 44px; font-size: 1rem; font-family: inherit; }
           h1 { font-size: 1.2rem; margin: 0 0 4px; }
           p.sub { color: var(--muted); margin: 0 0 20px; font-size: 0.85rem; }
           label { display: block; font-size: 0.8rem; color: var(--muted); margin: 12px 0 4px; }
-          input {
+          input, select {
             width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border);
             background: var(--bg); color: var(--text); font-size: 0.95rem;
           }
@@ -50,7 +50,7 @@ public static class Pages
         error != null ? $"<div class=\"error\">{Enc(error)}</div>" : "";
 
     /// <summary>One-time setup: printer + how people log in. Fields depend on the chosen mode.</summary>
-    public static string Setup(EffectiveAuth auth, string? error = null)
+    public static string Setup(EffectiveAuth auth, string language, string? error = null)
     {
         var modeFixed = auth.FromEnvironment.Contains("Mode") || auth.ForcedLocal;
         string Radio(AuthMode m, string title, string text) => $$"""
@@ -60,12 +60,15 @@ public static class Pages
         var oidcFromEnv = auth.OidcConfigured && auth.FromEnvironment.Contains("Oidc:Authority");
         return $$"""
         <!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>Set up Kobracharmer</title>{{Style}}</head>
+        <title>Set up Kobracharmer</title><script src="/language.js?lang={{language}}"></script>{{Style}}</head>
         <body>
           <div class="card">
             <h1>Set up Kobracharmer</h1>
             <p class="sub">First the printer's address and how you log in. The setup guide takes you through the rest.</p>
             <form method="post" action="/setup">
+              <label for="language">Language</label>
+              <select id="language" name="language">{{string.Concat(Languages.All.Select(l => $"<option value=\"{l.Key}\"{(l.Key == language ? " selected" : "")}>{l.Value}</option>"))}}</select>
+
               <label>Printer IP address</label>
               <input name="printerHost" placeholder="192.168.1.50" required>
 
@@ -106,6 +109,7 @@ public static class Pages
             </form>
           </div>
           <script>
+            document.getElementById('language').addEventListener('change', event => location.assign('/setup?lang=' + event.target.value));
             const publicUrl = {{System.Text.Json.JsonSerializer.Serialize(auth.PublicUrl)}};
             const ru = document.getElementById('redirectUri');
             if (ru) ru.textContent = (publicUrl || location.origin) + '/signin-oidc';
@@ -133,12 +137,12 @@ public static class Pages
               <input name="username" required {{(showOidc ? "" : "autofocus")}}>
               <label>Password</label>
               <input name="password" type="password" required>
-              <button type="submit" class="{{(showOidc ? "secondary" : "")}}">Log In</button>
+              <button type="submit" class="{{(showOidc ? "secondary" : "")}}">Log in</button>
             </form>
             """ : "";
         return $$"""
         <!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>Log in - Kobracharmer</title>{{Style}}</head>
+        <title>Log in - Kobracharmer</title><script src="/language.js"></script>{{Style}}</head>
         <body>
           <div class="card">
             <h1>Kobracharmer</h1>
@@ -156,7 +160,7 @@ public static class Pages
 
     public static string AccessDenied(string? user) => $$"""
         <!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>No access - Kobracharmer</title>{{Style}}</head>
+        <title>No access - Kobracharmer</title><script src="/language.js"></script>{{Style}}</head>
         <body>
           <div class="card">
             <h1>No access</h1>

@@ -210,14 +210,15 @@ public static class AuthSetup
 
     public static void MapKobraAuthEndpoints(this WebApplication app)
     {
-        app.MapGet("/setup", (AuthState state) =>
-            state.IsConfigured ? Results.Redirect("/login") : Results.Content(Pages.Setup(state.Current), "text/html"));
+        app.MapGet("/setup", (AuthState state, string? lang, AppSettings settings) =>
+            state.IsConfigured ? Results.Redirect("/login") : Results.Content(Pages.Setup(state.Current, Languages.Known(lang ?? settings.Language)), "text/html"));
 
         app.MapPost("/setup", async (HttpContext ctx, AuthState state, AppSettings settings, IHttpClientFactory http) =>
         {
             if (state.IsConfigured) return Results.Redirect("/login");
 
             var form = await ctx.Request.ReadFormAsync();
+            var language = Languages.Known(form["language"].ToString());
             var printerHost = form["printerHost"].ToString().Trim();
             var username = form["username"].ToString().Trim();
             var password = form["password"].ToString();
@@ -225,7 +226,7 @@ public static class AuthSetup
             var mode = envMode ? state.Current.Mode
                 : Enum.TryParse<AuthMode>(form["authMode"].ToString(), ignoreCase: true, out var m) ? m : AuthMode.Local;
 
-            IResult Error(string message) => Results.Content(Pages.Setup(state.Current, message), "text/html");
+            IResult Error(string message) => Results.Content(Pages.Setup(state.Current, language, message), "text/html");
 
             if (string.IsNullOrEmpty(printerHost)) return Error("Enter the printer's IP address.");
             var hasCreds = !string.IsNullOrEmpty(username) && !string.IsNullOrEmpty(password);
@@ -254,6 +255,7 @@ public static class AuthSetup
                 settings.AuthPasswordHash = PasswordHasher.Hash(password);
             }
             settings.Auth = candidate;
+            settings.Language = language;
             settings.SetupPending = true;
             settings.Save();
             state.Changed();

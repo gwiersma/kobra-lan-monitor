@@ -64,6 +64,7 @@ app.UseStaticFiles(new StaticFileOptions
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" }));
 
 app.MapKobraAuthEndpoints();
+app.MapLanguageEndpoints();
 app.MapSlicerEndpoints();
 
 app.MapPrinterEndpoints();
