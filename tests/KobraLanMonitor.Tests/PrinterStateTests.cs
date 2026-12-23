@@ -34,6 +34,11 @@ public class PrinterStateTests
         var state = Info("free", "preheating");
         Assert.Equal("free", state.State);
         Assert.True(state.Snapshot().CanMove);
+        Assert.Equal("vlinderstandaard_y15.gcode", state.StuckTask);
+
+        using var cleared = JsonDocument.Parse("""{"type":"info","data":{"state":"free","project":null}}""");
+        state.ApplyMessage("info", cleared.RootElement);
+        Assert.Null(state.StuckTask);
     }
 
     [Fact]
@@ -46,5 +51,7 @@ public class PrinterStateTests
         var preheating = Info("free", "preheating", target: 60);
         Assert.Equal("preheating", preheating.State);
         Assert.False(preheating.Snapshot().CanMove);
+        Assert.Null(preheating.StuckTask);
+        Assert.Null(Info("free", "finished").StuckTask);
     }
 }

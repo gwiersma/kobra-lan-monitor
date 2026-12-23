@@ -279,6 +279,33 @@ public class FakePrinterTests
     }
 
     [Fact]
+    public async Task A_start_refused_for_an_old_task_keeps_the_job_and_a_retry_starts_it()
+    {
+        await using var run = await Run.StartAsync(Ace);
+        var job = await run.AddAsync("one.gcode", OneColour);
+        await run.Printer.WaitForCommandAsync("/print", IsStart, run.Timeout);
+        // As captured on a real S1 Max (23/12/2026).
+        await run.Printer.ReportAsync("print", new
+        {
+            type = "print", action = "start", state = "failed", code = 10101, msg = "已存在打印任务", data = new { taskid = "-1" },
+        });
+
+        while (!run.Queue.View().Paused) await Task.Delay(50, run.Timeout);
+        Assert.Equal(QueueJobStatus.Queued, job.Status);
+        Assert.Contains("10101", job.Error);
+
+        // The old refusal must not count against the next attempt.
+        run.Printer.Commands.Clear();
+        Assert.True(run.Queue.SetPaused(false));
+        Assert.True(run.Queue.ConfirmPlateClear());
+        await run.Printer.WaitForCommandAsync("/print", IsStart, run.Timeout);
+        await run.WaitForStatusAsync(job.Id, QueueJobStatus.Starting);
+        run.Printer.State = "printing";
+        await run.WaitForStatusAsync(job.Id, QueueJobStatus.Printing);
+        Assert.Null(job.Error);
+    }
+
+    [Fact]
     public async Task Start_to_an_empty_slot_is_refused_before_uploading()
     {
         await using var run = await Run.StartAsync(Ace);

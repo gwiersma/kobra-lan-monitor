@@ -69,12 +69,18 @@ function render(view) {
   if (view.printerConnected && !view.printerStateKnown && view.printerState) {
     hint.textContent += ` (Unrecognised printer state "${view.printerState}": the queue won't start jobs from it.)`;
   }
+  if (view.stuckTask && !active) {
+    hint.textContent += ` The printer still holds an old print task (${view.stuckTask}) and may refuse new prints. Turn the printer off and on first.`;
+  }
   btn.disabled = view.plateClear || !view.printerConnected || active || ['printing', 'paused'].includes(view.printerState);
 
   document.getElementById('pausedCard').hidden = !view.paused;
   document.getElementById('pauseBtn').hidden = view.paused;
   const failed = view.jobs.find(j => j.status === 'Failed' && view.paused);
-  document.getElementById('pausedHint').textContent = failed
+  const refused = view.jobs.find(j => j.status === 'Queued' && j.error);
+  document.getElementById('pausedHint').textContent = refused
+    ? `"${refused.fileName}" is still in line. ${refused.error}, then resume the queue and confirm the plate.`
+    : failed
     ? `"${failed.fileName}" failed: ${failed.error || 'unknown error'}. Check the printer, then retry it or resume the queue.`
     : 'No new jobs start until you resume.';
   if (view.paused) btn.disabled = true;

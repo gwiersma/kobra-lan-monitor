@@ -153,7 +153,12 @@ public class PrintQueue
 
     public void Pause(string printerId) => _paused.Add(printerId);
 
-    public void Resume(string printerId) => _paused.Remove(printerId);
+    public void Resume(string printerId)
+    {
+        _paused.Remove(printerId);
+        // A waiting job only has an error when the printer refused it (StartRefused): that's dealt with now.
+        foreach (var job in _jobs.Where(j => j.PrinterId == printerId && j.IsPending)) job.Error = null;
+    }
 
     /// <summary>
     /// Moves a pending (queued or held) job one place up or down among that printer's pending
@@ -312,6 +317,27 @@ public class PrintQueue
         job.FinishedAt = now;
         // Something went wrong: stop here until the user has looked at it.
         _paused.Add(job.PrinterId);
+    }
+
+    /// <summary>
+    /// The printer refused the start command. When it still holds an old task the job itself is fine:
+    /// it keeps its place in line. Any other refusal fails the job. Either way the queue pauses.
+    /// Returns false when the job wasn't waiting for the printer to start.
+    /// </summary>
+    public bool StartRefused(QueueJob job, PrintStartRefusal refusal, DateTimeOffset now)
+    {
+        if (job.Status != QueueJobStatus.Starting) return false;
+        if (!refusal.IsTaskExists)
+        {
+            MarkFailed(job, refusal.Describe(), now);
+            return true;
+        }
+        job.Status = QueueJobStatus.Queued;
+        job.PendingDryingBoxes = null;
+        job.Error = refusal.Describe();
+        if (job.CopiesDone == 0) job.StartedAt = null;   // it never started
+        _paused.Add(job.PrinterId);
+        return true;
     }
 
     private void MarkCopyCompleted(QueueJob job, DateTimeOffset now)

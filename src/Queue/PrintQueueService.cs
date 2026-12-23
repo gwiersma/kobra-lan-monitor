@@ -18,7 +18,9 @@ public record QueueView(
     // ACE warnings per waiting job (#58): wrong material, empty slot, too little filament left.
     IReadOnlyDictionary<string, string[]>? AceWarnings = null,
     DateTimeOffset? PlateWaitStarted = null,
-    string? PlateBlockReason = null);
+    string? PlateBlockReason = null,
+    // The file of an old task the printer still holds; it may refuse new prints because of it.
+    string? StuckTask = null);
 
 /// <summary>
 /// Runs the print queue against the active printer: every few seconds (and right after the user
@@ -88,7 +90,8 @@ public class PrintQueueService(
                 obs.State, obs.Connected, PrinterStates.IsKnown(obs.State),
                 obs.Connected && PrinterStates.IsIdle(obs.State),
                 printer != null && Queue.IsPaused(printer.Id), jobs, printer?.StartOptions, warnings,
-                printer == null ? null : Queue.PlateWaitStarted(printer.Id));
+                printer == null ? null : Queue.PlateWaitStarted(printer.Id),
+                StuckTask: obs.Connected ? printerState.StuckTask : null);
         }
     }
 
@@ -506,6 +509,14 @@ public class PrintQueueService(
         QueueJob? toDry = null;
         lock (_lock)
         {
+            if (mqtt.StartRefusal is { } refusal
+                && Queue.Jobs.FirstOrDefault(job => job.PrinterId == printer.Id && job.Status == QueueJobStatus.Starting) is { } refused
+                && Queue.StartRefused(refused, refusal, DateTimeOffset.UtcNow))
+            {
+                logger.LogWarning("Queue: {FileName} did not start: {Reason}", refused.FileName, refusal.Describe());
+                _store.Save(Queue);
+            }
+
             toStart = Queue.Observe(printer.Id, obs, DateTimeOffset.UtcNow, out var changed, job =>
             {
                 // Never start a print while the app moves the printer (the camera calibration).
