@@ -1,54 +1,145 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": [
+    "Images keep their tag without a digest: the weekly build and the rebuild after a security finding pick up fixes in the base image that way."
+  ],
   "extends": [
     "config:recommended",
     ":dependencyDashboard",
     ":semanticCommitsDisabled",
-    "docker:pinDigests",
     "helpers:pinGitHubActionDigests"
   ],
-  "baseBranches": ["develop"],
+  "baseBranchPatterns": [
+    "develop"
+  ],
   "timezone": "Europe/Amsterdam",
-  "schedule": ["before 6am on monday"],
-  "labels": ["dependencies"],
+  "schedule": [
+    "before 6am on monday"
+  ],
+  "labels": [
+    "dependencies"
+  ],
+  "minimumReleaseAge": "3 days",
+  "internalChecksFilter": "strict",
   "prConcurrentLimit": 5,
   "vulnerabilityAlerts": {
-    "labels": ["security"],
-    "schedule": ["at any time"],
-    "prPriority": 10
+    "labels": [
+      "security"
+    ],
+    "schedule": [
+      "at any time"
+    ]
   },
   "osvVulnerabilityAlerts": true,
   "packageRules": [
     {
+      "description": "The app's own images follow the release, not Renovate",
+      "matchPackageNames": [
+        "ghcr.io/gwiersma/kobracharmer",
+        "ghcr.io/gwiersma/kobracharmer-slicer"
+      ],
+      "enabled": false
+    },
+    {
       "description": "Keep the .NET SDK and runtime images on the same version, in one PR",
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["mcr.microsoft.com/dotnet/sdk", "mcr.microsoft.com/dotnet/aspnet"],
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "mcr.microsoft.com/dotnet/sdk",
+        "mcr.microsoft.com/dotnet/aspnet"
+      ],
       "groupName": ".NET container images"
     },
     {
       "description": ".NET major upgrades (e.g. 10 -> 11) change TargetFramework too, so they need a human",
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["mcr.microsoft.com/dotnet/sdk", "mcr.microsoft.com/dotnet/aspnet"],
-      "matchUpdateTypes": ["major"],
+      "matchPackageNames": [
+        "mcr.microsoft.com/dotnet/sdk",
+        "mcr.microsoft.com/dotnet/aspnet",
+        "dotnet-sdk",
+        "Microsoft.AspNetCore.**",
+        "Microsoft.Bcl.**"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
       "dependencyDashboardApproval": true
     },
     {
       "description": "Test-only packages in one PR",
-      "matchManagers": ["nuget"],
-      "matchPackageNames": ["xunit", "xunit.runner.visualstudio", "Microsoft.NET.Test.Sdk"],
+      "matchManagers": [
+        "nuget"
+      ],
+      "matchPackageNames": [
+        "xunit",
+        "xunit.runner.visualstudio",
+        "Microsoft.NET.Test.Sdk"
+      ],
       "groupName": "test packages"
     },
     {
       "description": "GitHub Actions in one PR",
-      "matchManagers": ["github-actions"],
+      "matchManagers": [
+        "github-actions"
+      ],
       "groupName": "GitHub Actions"
     },
     {
       "description": "MQTTnet talks to the printer: majors need a live test against real hardware",
-      "matchManagers": ["nuget"],
-      "matchPackageNames": ["MQTTnet"],
-      "matchUpdateTypes": ["major"],
+      "matchManagers": [
+        "nuget"
+      ],
+      "matchPackageNames": [
+        "MQTTnet",
+        "MQTTnet.Server"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": "The printer connection and the simulated printer in the tests use the same MQTTnet",
+      "matchManagers": [
+        "nuget"
+      ],
+      "matchPackageNames": [
+        "MQTTnet",
+        "MQTTnet.Server"
+      ],
+      "groupName": "MQTTnet"
+    },
+    {
+      "description": "Microsoft packages of the same .NET release in one PR",
+      "matchManagers": [
+        "nuget"
+      ],
+      "matchPackageNames": [
+        "Microsoft.AspNetCore.**",
+        "Microsoft.Bcl.**"
+      ],
+      "groupName": ".NET packages"
+    },
+    {
+      "description": "The slicer image needs the Ubuntu that OrcaSlicer builds its AppImage for",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "ubuntu"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Images without a release date still get a PR",
+      "matchDatasources": [
+        "docker"
+      ],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
     }
   ]
 }
