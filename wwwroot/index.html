@@ -1701,7 +1701,9 @@
         const failed = view.jobs.filter(j => j.status === 'Failed').sort((a, b) => new Date(b.finishedAt) - new Date(a.finishedAt))[0];
         banner.className = 'queue-banner paused';
         title.textContent = 'Print queue paused';
-        hint.textContent = failed ? `"${failed.fileName}" failed: ${failed.error || 'unknown error'}` : 'No new jobs start until you resume it.';
+        const refused = queued.find(j => j.error);
+        hint.textContent = refused ? `"${refused.fileName}" is still in line. ${refused.error}.`
+          : failed ? `"${failed.fileName}" failed: ${failed.error || 'unknown error'}` : 'No new jobs start until you resume it.';
         btn.textContent = 'Open queue';
         btn.disabled = false;
         btn.onclick = () => { location.href = '/queue.html'; };
@@ -1715,6 +1717,7 @@
         banner.className = 'queue-banner';
         title.textContent = 'Clear the build plate to start the next print';
         hint.textContent = `Next: ${next.fileName}${copy}${time}${more}`;
+        if (view.stuckTask) hint.textContent += `. The printer still holds an old print task (${view.stuckTask}) and may refuse this one: turn it off and on first.`;
         const src = next.metadata?.thumbnailContentType ? `/api/queue/${encodeURIComponent(next.id)}/thumbnail` : null;
         if (src && thumb.getAttribute('src') !== src) thumb.src = src;
         thumb.hidden = !src;

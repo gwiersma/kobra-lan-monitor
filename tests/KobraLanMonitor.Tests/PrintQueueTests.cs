@@ -43,6 +43,45 @@ public class PrintQueueTests
     }
 
     [Fact]
+    public void A_job_refused_for_an_old_task_stays_first_in_line_and_pauses_the_queue()
+    {
+        var q = new PrintQueue([Job("a"), Job("b")]);
+        q.ConfirmPlateClear(Printer, Idle());
+        var job = Tick(q, Idle())!;
+        q.MarkStartSent(job, T0);
+
+        Assert.True(q.StartRefused(job, new PrintStartRefusal(10101, "x"), T0));
+
+        Assert.Equal(QueueJobStatus.Queued, job.Status);
+        Assert.Contains("10101", job.Error);
+        Assert.Null(job.StartedAt);
+        Assert.True(q.IsPaused(Printer));
+        Assert.Equal("a", q.NextQueued(Printer)!.Id);
+
+        q.Resume(Printer);
+        Assert.Null(job.Error);
+        Assert.Null(Tick(q, Idle()));   // the plate needs a fresh confirmation
+        q.ConfirmPlateClear(Printer, Idle());
+        Assert.Equal("a", Tick(q, Idle())!.Id);
+    }
+
+    [Fact]
+    public void Another_refusal_fails_the_job_and_a_running_print_ignores_refusals()
+    {
+        var q = new PrintQueue([Job("a")]);
+        q.ConfirmPlateClear(Printer, Idle());
+        var job = Tick(q, Idle())!;
+        q.MarkStartSent(job, T0);
+        Assert.True(q.StartRefused(job, new PrintStartRefusal(10999, "no file"), T0));
+        Assert.Equal(QueueJobStatus.Failed, job.Status);
+        Assert.Contains("no file (code 10999)", job.Error);
+
+        job.Status = QueueJobStatus.Printing;
+        Assert.False(q.StartRefused(job, new PrintStartRefusal(10101, null), T0));
+        Assert.Equal(QueueJobStatus.Printing, job.Status);
+    }
+
+    [Fact]
     public void Plate_confirmation_is_refused_while_printing_or_disconnected()
     {
         var q = new PrintQueue();

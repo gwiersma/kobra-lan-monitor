@@ -18,6 +18,10 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
     private volatile IMqttClient? _currentClient;
     private volatile string? _queryTopicBase;
     private volatile string? _connectedPrinterId;
+    private volatile PrintStartRefusal? _startRefusal;
+
+    /// <summary>The printer's refusal of the last start command, or null while it hasn't refused it.</summary>
+    internal PrintStartRefusal? StartRefusal => _startRefusal;
     private volatile string? _printCommandTopic;
     private volatile string? _fileCommandTopic;
     private volatile string? _webFileCommandTopic;
@@ -144,6 +148,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
         logger.LogInformation("Starting print: {FileName}{Mapping}{Options}", fileName,
             amsSettings == null ? "" : " with ACE mapping " + JsonSerializer.Serialize(amsSettings),
             taskSettings == null ? "" : " with task settings " + JsonSerializer.Serialize(taskSettings));
+        _startRefusal = null;   // before publishing: the answer can come back right away
         await client.PublishAsync(message, ct);
         return true;
     }
@@ -634,6 +639,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
                 // The raw payload, for when a report is parsed wrong (#83): enable with
                 // Logging__LogLevel__KobraLanMonitor.MqttMonitorService=Debug.
                 logger.LogDebug("MQTT payload {Type}: {Payload}", reportType, payloadText);
+                if (reportType == "print") OnPrintReport(doc.RootElement);
                 if (!ct.IsCancellationRequested) state.ApplyMessage(reportType, doc.RootElement);
             }
             catch (Exception ex)
@@ -710,6 +716,17 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
         }
 
         state.ConnectionStatus = "disconnected";
+    }
+
+    // Always logged with code and message: this is the only place the printer says why a print didn't start.
+    private void OnPrintReport(JsonElement report)
+    {
+        var refusal = PrintStartRefusal.From(report);
+        if (refusal != null) _startRefusal = refusal;
+        logger.Log(refusal != null ? LogLevel.Warning : LogLevel.Information,
+            "Print report: action={Action} state={State} code={Code} msg={Message}",
+            PrintStartRefusal.Text(report, "action"), PrintStartRefusal.Text(report, "state"),
+            PrintStartRefusal.Text(report, "code"), PrintStartRefusal.Text(report, "msg"));
     }
 
     /// <summary>

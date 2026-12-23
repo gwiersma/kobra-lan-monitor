@@ -54,6 +54,13 @@ public class PrinterState
 
     public Dictionary<string, JsonElement> Raw => RawByTopic;
 
+    /// <summary>
+    /// The file of a print task the printer still holds while it says it is free itself, or null. The
+    /// printer may refuse every new print because of it (code 10101), until it is turned off and on.
+    /// </summary>
+    [JsonIgnore]
+    public string? StuckTask { get; private set; }
+
     private readonly Lock _lock = new();
     private DateTimeOffset? _idleForMotionAt;
 
@@ -83,6 +90,7 @@ public class PrinterState
         {
             ConnectionStatus = "connecting";
             _idleForMotionAt = null;
+            StuckTask = null;
             Error = null;
             State = null;
             Progress = null;
@@ -173,10 +181,15 @@ public class PrinterState
                     // project as "preheating" while it says "free" itself (seen live 08/12/2026). With
                     // no heater on it is not preheating: the printer's own state wins. A real preheat
                     // has a target temperature, so it stays busy.
+                    StuckTask = null;
                     if (string.Equals(State, "preheating", StringComparison.OrdinalIgnoreCase) &&
                         printerStatus != null && PrinterStates.PlainIdle.Contains(printerStatus) &&
                         NozzleTargetTemp == 0 && BedTargetTemp == 0)
+                    {
                         State = projectStatus = printerStatus;
+                        // Still worth a warning: the task can make the printer refuse new prints.
+                        StuckTask = string.IsNullOrEmpty(Filename) ? "unknown file" : Filename;
+                    }
 
                     if (project.ValueKind != JsonValueKind.Undefined)
                     {
