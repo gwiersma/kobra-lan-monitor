@@ -75,7 +75,54 @@ public static class PrinterStates
     {
         "printing", "paused", "pausing", "resuming", "stopping", "preheating", "downloading",
         "checking", "busy", "auto_leveling", "leveling", "updating",
+        // The steps of a print as Anycubic Slicer Next (2.0.0.7) lists them. "nozzle_purging" was seen live
+        // (23/12/2026). Its "drying" is left out: that may also be the ACE drying without a print.
+        "slicing", "vibrating", "flow_calibrating", "fod", "waiting", "hotbed_heating", "hotbed_cooling",
+        "hotbed_cooling_off", "nozzle_heating", "nozzle_cooling", "nozzle_cooling_off", "ace_filament_feeding",
+        "extfilbox_filament_feeding", "filament_cutting", "ace_filament_unfeeding", "extfilbox_filament_unfeeding",
+        "nozzle_purging", "auto_refill", "frequency_sweeping", "nozzle_wiping", "z_offset_calibrating",
     };
+
+    // Only where the printer's own word doesn't read well with the underscores taken out.
+    private static readonly Dictionary<string, string> Labels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["free"] = "Ready", ["idle"] = "Ready", ["standby"] = "Ready",
+        ["finish"] = "Finished", ["done"] = "Finished", ["complete"] = "Finished", ["completed"] = "Finished",
+        ["stoped"] = "Stopped", ["canceled"] = "Cancelled",
+        ["checking"] = "Checking file", ["leveling"] = "Auto leveling",
+        ["vibrating"] = "Vibration compensation", ["frequency_sweeping"] = "Vibration compensation",
+        ["flow_calibrating"] = "Calibrating flow", ["z_offset_calibrating"] = "Calibrating Z offset",
+        ["fod"] = "Checking for objects", ["waiting"] = "Waiting for confirmation",
+        ["drying"] = "Drying filament",
+        ["hotbed_heating"] = "Heating bed", ["hotbed_cooling"] = "Cooling bed", ["hotbed_cooling_off"] = "Cooling bed",
+        ["nozzle_heating"] = "Heating nozzle", ["nozzle_cooling"] = "Cooling nozzle", ["nozzle_cooling_off"] = "Cooling nozzle",
+        ["nozzle_purging"] = "Purging nozzle", ["nozzle_wiping"] = "Wiping nozzle",
+        ["ace_filament_feeding"] = "Loading filament", ["extfilbox_filament_feeding"] = "Loading filament",
+        ["ace_filament_unfeeding"] = "Unloading filament", ["extfilbox_filament_unfeeding"] = "Unloading filament",
+        ["filament_cutting"] = "Cutting filament", ["auto_refill"] = "Switching to refill spool",
+    };
+
+    /// <summary>Which colour the state gets: "printing", "step", "attention", "good", "bad" or "none".</summary>
+    public static string Tone(string? state) => state?.ToLowerInvariant() switch
+    {
+        null => "none",
+        "printing" => "printing",
+        "paused" or "pausing" or "resuming" or "stopping" or "waiting" => "attention",
+        "failed" => "bad",
+        "drying" => "step",
+        var s when PlainIdle.Contains(s) || FinishedOk.Contains(s) => "good",
+        var s when IsBusy(s) => "step",
+        _ => "none",
+    };
+
+    /// <summary>The state as people read it. The API and Home Assistant keep the printer's own word.</summary>
+    public static string? Label(string? state)
+    {
+        if (string.IsNullOrWhiteSpace(state)) return null;
+        if (Labels.TryGetValue(state, out var label)) return label;
+        var words = state.Trim().Replace('_', ' ').ToLowerInvariant();
+        return char.ToUpperInvariant(words[0]) + words[1..];
+    }
 
     public static readonly HashSet<string> FinishedOk = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -388,7 +435,12 @@ public class PrintQueue
                 }
                 if (state != null && PrinterStates.FinishedFailed.Contains(state))
                 {
-                    MarkFailed(job, $"Print ended as '{state}'", now);
+                    MarkFailed(job, state.ToLowerInvariant() switch
+                    {
+                        "failed" => "The printer reported that the print failed",
+                        "canceled" or "cancelled" => "The print was cancelled",
+                        _ => "The print was stopped",
+                    }, now);
                     return true;
                 }
                 if (state != null && PrinterStates.PlainIdle.Contains(state))

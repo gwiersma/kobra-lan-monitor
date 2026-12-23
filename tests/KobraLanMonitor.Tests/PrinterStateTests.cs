@@ -140,6 +140,49 @@ public class PrinterStateTests
         Assert.Equal("stopped", state.State);
     }
 
+    [Theory]
+    [InlineData("nozzle_purging", "Purging nozzle")]
+    [InlineData("auto_leveling", "Auto leveling")]
+    [InlineData("printing", "Printing")]
+    [InlineData("free", "Ready")]
+    [InlineData("stoped", "Stopped")]
+    [InlineData("some_new_state", "Some new state")]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void States_have_a_readable_name(string? state, string? label) => Assert.Equal(label, PrinterStates.Label(state));
+
+    [Theory]
+    [InlineData("printing", "printing")]
+    [InlineData("nozzle_purging", "step")]
+    [InlineData("paused", "attention")]
+    [InlineData("stopping", "attention")]
+    [InlineData("free", "good")]
+    [InlineData("finished", "good")]
+    [InlineData("failed", "bad")]
+    [InlineData("stopped", "none")]
+    [InlineData("some_new_state", "none")]
+    [InlineData(null, "none")]
+    public void States_have_a_colour(string? state, string tone) => Assert.Equal(tone, PrinterStates.Tone(state));
+
+    [Fact]
+    public void The_snapshot_has_the_readable_name_next_to_the_printers_own()
+    {
+        var snapshot = Info("busy", "nozzle_purging").Snapshot();
+        Assert.Equal("nozzle_purging", snapshot.State);
+        Assert.Equal("Purging nozzle", snapshot.StateLabel);
+    }
+
+    [Theory]
+    [InlineData("nozzle_purging")]
+    [InlineData("flow_calibrating")]
+    [InlineData("filament_cutting")]
+    public void Steps_of_a_print_count_as_busy(string state)
+    {
+        Assert.True(PrinterStates.IsBusy(state));
+        var queue = new PrintQueue();
+        Assert.False(queue.ConfirmPlateClear("p", new PrinterObservation(true, state, true)));
+    }
+
     [Fact]
     public void The_task_number_follows_the_print()
     {

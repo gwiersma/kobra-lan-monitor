@@ -505,6 +505,9 @@ public record PrinterStateSnapshot(
 
     /// <summary>After a stop from this app: "waiting", or "unconfirmed" when that takes too long.</summary>
     public string? StopStatus { get; init; }
+    /// <summary>The state in readable words, for the dashboard.</summary>
+    public string? StateLabel => PrinterStates.Label(State);
+    public string StateTone => PrinterStates.Tone(State);
 }
 
 // Status 5 means loaded and ready (community captures: Rinkhals, Kobralink, kobracontrol).

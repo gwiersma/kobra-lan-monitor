@@ -37,11 +37,13 @@ function render(view) {
   startDefaults = view.startDefaults;
   const busy = ['Uploading', 'Starting', 'Printing'];
   document.getElementById('printerLine').textContent = view.printerId
-    ? `${view.printerName} · ${view.printerConnected ? (view.printerState || 'connected') : 'not connected'}`
+    ? `${view.printerName} · ${view.printerConnected ? (view.printerStateLabel || 'connected') : 'not connected'}`
     : 'No printer configured.';
 
   const waiting = view.jobs.filter(j => j.status === 'Queued').length;
   const active = view.jobs.some(j => busy.includes(j.status));
+  // Any step of a print counts: leveling, heating, purging the nozzle.
+  const printerBusy = view.printerConnected && view.printerStateKnown && !view.printerIdle;
   const card = document.getElementById('plateCard');
   const btn = document.getElementById('plateBtn');
   const title = document.getElementById('plateTitle');
@@ -53,7 +55,7 @@ function render(view) {
   } else if (!view.printerConnected) {
     title.textContent = 'Printer not connected';
     hint.textContent = 'The queue waits until the printer is back.';
-  } else if (active || ['printing', 'paused'].includes(view.printerState)) {
+  } else if (active || printerBusy) {
     title.textContent = 'Printing';
     hint.textContent = 'Once this print is done, clear the plate and confirm here.';
   } else if (waiting && view.plateBlockReason === 'object_on_build_plate') {
@@ -72,7 +74,7 @@ function render(view) {
   if (view.stuckTask && !active) {
     hint.textContent += ` The printer still holds an old print task (${view.stuckTask}) and may refuse new prints. Turn the printer off and on first.`;
   }
-  btn.disabled = view.plateClear || !view.printerConnected || active || ['printing', 'paused'].includes(view.printerState);
+  btn.disabled = view.plateClear || !view.printerConnected || active || printerBusy;
 
   document.getElementById('pausedCard').hidden = !view.paused;
   document.getElementById('pauseBtn').hidden = view.paused;
