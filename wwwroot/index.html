@@ -1282,7 +1282,7 @@
         title.textContent = 'Print queue paused';
         const refused = queued.find(j => j.error);
         hint.textContent = refused ? `"${refused.fileName}" is still in line. ${refused.error}.`
-          : failed ? `"${failed.fileName}" failed: ${failed.error || 'unknown error'}` : 'No new jobs start until you resume it.';
+          : failed ? `"${failed.fileName}" failed: ${failed.error || 'unknown error'}` : 'No new jobs start until you press Continue queue.';
         if (view.stuckTask && !refused) hint.textContent += ` The printer still holds an old print task (${view.stuckTask}) and may refuse new prints: turn it off and on first.`;
         btn.textContent = 'Open queue';
         btn.disabled = false;
@@ -1337,7 +1337,7 @@
           jobTime(job.metadata?.estimatedSeconds),
           [...new Set(job.metadata?.filamentTypes ?? [])].join(' and '),
           job.copies > 1 ? `copy ${job.copiesDone + 1} of ${job.copies}` : '',
-          job.status === 'Held' ? 'on hold' : '',
+          job.status === 'Held' ? 'needs your OK' : '',
         ].filter(Boolean).join(', '),
         short: shortages?.[job.id] ? 'Not enough filament left' : '',
       }));

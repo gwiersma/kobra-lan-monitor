@@ -10,7 +10,7 @@ const ICONS = {
 };
 
 const STATUS_LABELS = {
-  Held: 'On hold', Queued: 'Queued', Uploading: 'Uploading', Starting: 'Starting', Printing: 'Printing',
+  Held: 'Needs your OK', Queued: 'Queued', Uploading: 'Uploading', Starting: 'Starting', Printing: 'Printing',
   Completed: 'Done', Failed: 'Failed',
 };
 
@@ -76,13 +76,15 @@ function render(view) {
 
   document.getElementById('pausedCard').hidden = !view.paused;
   document.getElementById('pauseBtn').hidden = view.paused;
+  document.getElementById('pauseBtn').textContent = active || printerBusy ? 'Pause after this print' : 'Pause new prints';
   const failed = view.jobs.find(j => j.status === 'Failed' && view.paused);
   const refused = view.jobs.find(j => j.status === 'Queued' && j.error);
   document.getElementById('pausedHint').textContent = refused
-    ? `"${refused.fileName}" is still in line. ${refused.error}, then resume the queue and confirm the plate.`
+    ? `"${refused.fileName}" is still in line. ${refused.error}, then press Continue queue and confirm the plate.`
     : failed
-    ? `"${failed.fileName}" failed: ${failed.error || 'unknown error'}. Check the printer, then retry it or resume the queue.`
-    : 'No new jobs start until you resume.';
+    ? `"${failed.fileName}" failed: ${failed.error || 'unknown error'}. Check the printer, then retry it or press Continue queue.`
+    : active || printerBusy ? 'The print that is running goes on. After that nothing starts until you press Continue queue.'
+    : 'Nothing starts until you press Continue queue.';
   if (view.paused) btn.disabled = true;
 
   const upcoming = view.jobs.filter(j => !['Completed', 'Failed'].includes(j.status));
@@ -114,11 +116,12 @@ function render(view) {
         <h3 class="job-name">${name}</h3>
         ${jobFacts(j)}
         <div class="job-meta">${j.status === 'Queued' && !drying ? '' : `<span class="badge ${drying ? 'Drying' : esc(j.status)}">${esc(status)}</span>`}${esc(meta)}</div>
+        ${j.status === 'Held' ? '<p class="held-note">Does not print until you press <b>OK to print</b>.</p>' : ''}
         ${isPending ? '' : progressLine()}
       </div>
       ${jobSize(j)}
       <div class="job-controls">
-        ${j.status === 'Held' ? `<button class="primary" onclick="releaseJob('${id}')">Release</button>` : ''}
+        ${j.status === 'Held' ? `<button class="primary" onclick="releaseJob('${id}')">OK to print</button>` : ''}
         <span class="copies" role="group" aria-label="Copies">
           <button class="icon-btn" aria-label="Fewer copies" title="Fewer copies" ${j.copies <= Math.max(1, j.copiesDone + 1) ? 'disabled' : ''} onclick="setCopies('${id}', ${j.copies - 1})">${ICONS.minus}</button>
           <span>${j.copies === 1 ? '1 copy' : j.copies + ' copies'}</span>
@@ -329,7 +332,7 @@ async function refresh() {
 let pendingCount = 0;
 async function clearQueue() {
   const n = pendingCount;
-  if (!n || !confirm(`Remove ${n} waiting job${n === 1 ? '' : 's'} (including jobs on hold) from the queue? A print that is already running is not affected.`)) return;
+  if (!n || !confirm(`Remove ${n} waiting job${n === 1 ? '' : 's'} (including jobs that need your OK) from the queue? A print that is already running is not affected.`)) return;
   const res = await fetch('/api/queue/clear', { method: 'POST' });
   if (!res.ok) { setMsg('Could not clear the queue.', 'err'); return; }
   const { removed } = await res.json();
@@ -417,7 +420,7 @@ async function releaseJob(id) {
   const res = await fetch('/api/queue/' + encodeURIComponent(id) + '/release', { method: 'POST' });
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    setMsg(body?.error || 'Could not release the job.', 'err');
+    setMsg(body?.error || 'Could not put the job in line.', 'err');
   }
   refresh();
 }

@@ -162,7 +162,7 @@ def choose_print_options(info, busy, queued, cancelled, *, resonance_on=False, p
     printer_status = ("The printer is busy. This job will wait for the printer and a clear build plate."
                       if busy else "The monitor starts the job when the printer and build plate are ready.")
     if not queued:
-        printer_status = "This job stays on hold until you release it in Kobracharmer."
+        printer_status = "This job waits until you press OK to print in Kobracharmer."
     elif plate_block_reason == OBJECT_ON_PLATE:
         printer_status = f"{PLATE_ISSUE_TITLE}: An object was detected on the build plate. {PLATE_CLEAR_INSTRUCTIONS}"
     elif plate_block_reason == "plate_not_confirmed":
