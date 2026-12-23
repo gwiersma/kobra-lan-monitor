@@ -20,7 +20,7 @@ public record PlateCalibrationStatus(string PrinterId, bool Running, string? Pha
 /// Camera check of the build plate (#81). When the plate is confirmed clear it saves a frame of the
 /// empty plate as the reference. When the queue then waits for the plate again (a print finished),
 /// it takes a new frame and compares it (<see cref="PlateComparison"/>). The result is advice next
-/// to the Plate is clear button; only with AutoConfirm on does an empty plate confirm itself.
+/// to the Plate is clear button; only with AutoConfirm on does an empty plate confirm itself (<see cref="PlateWatch"/>).
 ///
 /// Frames come from the same camera as the live stream (the printer's own, or a network camera)
 /// through ffmpeg: one JPEG to show, and the same frame as a small greyscale image to compare.
@@ -44,7 +44,6 @@ public sealed class PlateCheckService(
 {
     public const string ObjectOnBuildPlate = "object_on_build_plate";
     public const string PlateNotConfirmed = "plate_not_confirmed";
-    private static readonly TimeSpan SettleDelay = TimeSpan.FromSeconds(15);
     internal const double HeightTolerance = 2.0;
     // A new picture replaces those within half a calibration step, so calibrated heights stay
     // at most one step apart.
@@ -472,14 +471,13 @@ public sealed class PlateCheckService(
         }
     }
 
-    // Checks once each time the queue starts waiting for the plate (a print finished, or the app
-    // started with the printer idle), after a short wait so the printer has finished moving.
+    // Checks each time the queue starts waiting for the plate (a print finished, or the app started
+    // with the printer idle). PlateWatch says when, and whether an empty plate confirms itself.
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
         (string PrinterId, DateTimeOffset? Started)? currentWait = null;
-        var checkedThisWait = false;
-        DateTimeOffset? waitingFrom = null;
+        PlateWatch? watch = null;
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
             try
@@ -489,25 +487,26 @@ public sealed class PlateCheckService(
                 var waiting = printer != null && view.PrinterConnected && view.PrinterIdle && !view.PlateClear;
                 if (!waiting || printer == null)
                 {
-                    waitingFrom = null;
+                    watch = null;
                     currentWait = null;
                     continue;
                 }
                 var wait = (printer.Id, view.PlateWaitStarted);
-                if (currentWait != wait)
+                if (currentWait != wait || watch == null)
                 {
                     currentWait = wait;
-                    waitingFrom = DateTimeOffset.UtcNow;
-                    checkedThisWait = false;
+                    watch = new PlateWatch(DateTimeOffset.UtcNow);
                 }
                 var settings = Settings(printer);
-                if (!settings.Enabled || checkedThisWait || Calibrating ||
-                    DateTimeOffset.UtcNow - waitingFrom < SettleDelay) continue;
+                var jobWaiting = !view.Paused && view.Jobs.Any(job => job.PrinterId == printer.Id && job.Status == QueueJobStatus.Queued);
+                if (!settings.Enabled || Calibrating || !watch.Due(DateTimeOffset.UtcNow, settings.AutoConfirm, jobWaiting)) continue;
 
-                checkedThisWait = true;
-                var result = await CheckAsync(printer, stoppingToken);
+                PlateCheckResult? result = null;
+                bool confirm;
+                try { result = await CheckAsync(printer, stoppingToken); }
+                finally { confirm = watch.Record(result?.Status ?? PlateCheckResult.Unknown, DateTimeOffset.UtcNow, Settings(printer).AutoConfirm); }
                 var latest = queue.View();
-                if (settings.AutoConfirm && result.Status == PlateCheckResult.Empty && latest.PrinterIdle &&
+                if (confirm && latest.PrinterIdle &&
                     !latest.PlateClear && (latest.PrinterId, latest.PlateWaitStarted) == wait && queue.ConfirmPlateClear())
                     logger.LogInformation("Plate check: the camera sees an empty plate on {Printer}; confirmed automatically", printer.Name);
             }
