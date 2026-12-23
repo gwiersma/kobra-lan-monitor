@@ -87,6 +87,11 @@ internal static class PrinterControlEndpoints
             if (string.IsNullOrWhiteSpace(req.FileName))
                 return Results.BadRequest(new { error = "filename is required" });
 
+            // The start command only knows local files here: the value for USB isn't documented anywhere, and
+            // without it the printer could start a local file with the same name.
+            if (req.Target is not (null or "local"))
+                return Results.BadRequest(new { error = "A file on USB can only be started on the printer's own screen." });
+
             if (state.State is "printing" or "paused")
                 return Results.BadRequest(new { error = $"A print is already {state.State}. Stop it before starting another." });
             if (mqtt.Moving)

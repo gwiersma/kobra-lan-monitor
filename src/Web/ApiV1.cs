@@ -50,7 +50,9 @@ public static class ApiV1
         string? CurrentJob,
         bool PlateClear,
         bool Paused,
-        bool WaitingForPlate);
+        bool WaitingForPlate,
+        // Why the next job doesn't start: its spool holds too little filament.
+        string? FilamentShortage = null);
 
     public record TemperatureRequest(int? Nozzle, int? Bed);
     public record LightRequest(bool On);
@@ -67,7 +69,8 @@ public static class ApiV1
             PlateClear: q.PlateClear,
             Paused: q.Paused,
             // The same condition the dashboard banner uses: this is the "go clear the plate" signal.
-            WaitingForPlate: q.PrinterIdle && !q.PlateClear && !q.Paused && waiting.Count > 0);
+            WaitingForPlate: q.PrinterIdle && !q.PlateClear && !q.Paused && waiting.Count > 0,
+            FilamentShortage: waiting.FirstOrDefault() is { } next ? q.FilamentShortages?.GetValueOrDefault(next.Id) : null);
 
         return new StatusResponse(
             Connected: s.ConnectionStatus == "connected",

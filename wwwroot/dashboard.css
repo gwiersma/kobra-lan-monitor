@@ -165,6 +165,7 @@ main {
 @keyframes trend { 0%, 100% { opacity: 0.25; translate: 0 -1px; } 50% { opacity: 1; translate: 0 1px; } }
 @keyframes sink { 0% { translate: 0 -5px; opacity: 0.55; } 60%, 100% { translate: 0 0; opacity: 1; } }
 @keyframes climb { 0% { scale: 1 0.55; } 60%, 100% { scale: 1 1; } }
+.climate-link { width: 100%; margin-bottom: 14px; }
 .scale {
   position: relative; grid-column: 1 / -1; height: 6px; border-radius: 3px;
   background: linear-gradient(to right, var(--good) 0 25%, var(--accent) 25% 40%, var(--heat) 40%); opacity: 0.9;
@@ -193,6 +194,7 @@ main {
 .drying-fields :is(input, select) { width: 100%; }
 .drying-hint { margin: 8px 0 12px; color: var(--muted); font-size: 0.8125rem; }
 
+.job-short { color: var(--bad); font-size: 0.875rem; font-weight: 600; }
 #upNextList { margin: 0; padding: 0; list-style: none; }
 #upNextList li { display: flex; align-items: center; gap: 14px; padding: 8px 0; }
 #upNextList img { width: 52px; height: 52px; flex-shrink: 0; object-fit: contain; }

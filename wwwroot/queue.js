@@ -253,7 +253,10 @@ function jobFacts(j, withSize = false) {
 
 // The ACE slots button; a warning (wrong material, empty slot, too little filament left) shows on it (#58).
 function aceButton(j, id) {
-  const warnings = lastView?.aceWarnings?.[j.id] || [];
+  // The shortage also covers a single-colour print without chosen slots, from the loaded spool.
+  const known = lastView?.aceWarnings?.[j.id] || [];
+  const short = lastView?.filamentShortages?.[j.id];
+  const warnings = known.length || !short ? known : [short];
   const label = warnings.length ? 'Check slots' : j.slotMapping ? 'Slots (set)' : 'Slots';
   const title = warnings.length ? warnings.join('\n') : 'ACE slots';
   return `<button class="quiet${warnings.length ? ' warn' : ''}" title="${esc(title)}" onclick="aceMapping.open('${id}')">${esc(label)}</button>`;

@@ -116,6 +116,10 @@ public static class HaDiscovery
         yield return new("binary_sensor", "plate_clear", "Plate clear", Binary("value_json.queue.plateClear", icon: "mdi:checkbox-blank-outline"));
         yield return new("binary_sensor", "plate_needs_clearing", "Plate needs clearing", Binary("value_json.queue.waitingForPlate", "problem"));
 
+        var shortage = Binary("value_json.queue.filamentShortage", "problem");
+        shortage["json_attributes_template"] = "{{ {'message': value_json.queue.filamentShortage} | tojson }}";
+        yield return new("binary_sensor", "filament_short", "Not enough filament", shortage);
+
         yield return new("button", "pause", "Pause print", new JsonObject { ["icon"] = "mdi:pause" });
         yield return new("button", "resume", "Resume print", new JsonObject { ["icon"] = "mdi:play" });
         yield return new("button", "stop", "Stop print", new JsonObject { ["icon"] = "mdi:stop" });

@@ -19,6 +19,8 @@ public record QueueView(
     IReadOnlyDictionary<string, string[]>? AceWarnings = null,
     DateTimeOffset? PlateWaitStarted = null,
     string? PlateBlockReason = null,
+    // Waiting jobs that need more filament than their spool holds; the queue doesn't start those until accepted.
+    IReadOnlyDictionary<string, string>? FilamentShortages = null,
     // The file of an old task the printer still holds; it may refuse new prints because of it.
     string? StuckTask = null)
 {
@@ -81,6 +83,7 @@ public class PrintQueueService(
         {
             var jobs = printer == null ? [] : Queue.JobsFor(printer.Id);
             Dictionary<string, string[]>? warnings = null;
+            Dictionary<string, string>? shortages = null;
             if (includeAceWarnings)
             {
                 var boxes = printerState.AceBoxes;
@@ -88,6 +91,10 @@ public class PrintQueueService(
                     .Select(job => (job.Id, Warnings: AceMapping.Warnings(job.Metadata, job.SlotMapping, boxes)))
                     .Where(item => item.Warnings.Length > 0)
                     .ToDictionary(item => item.Id, item => item.Warnings);
+                shortages = jobs.Where(job => job.IsPending && !job.LowFilamentAccepted)
+                    .Select(job => (job.Id, Text: AceMapping.Shortage(job.Metadata, job.SlotMapping, boxes)))
+                    .Where(item => item.Text != null)
+                    .ToDictionary(item => item.Id, item => item.Text!);
             }
             return new QueueView(printer?.Id, printer?.Name,
                 printer != null && Queue.IsPlateClear(printer.Id),
@@ -95,6 +102,7 @@ public class PrintQueueService(
                 obs.Connected && PrinterStates.IsIdle(obs.State),
                 printer != null && Queue.IsPaused(printer.Id), jobs, printer?.StartOptions, warnings,
                 printer == null ? null : Queue.PlateWaitStarted(printer.Id),
+                FilamentShortages: shortages,
                 StuckTask: obs.Connected ? printerState.StuckTask : null);
         }
     }
@@ -440,6 +448,16 @@ public class PrintQueueService(
 
     public bool Release(string jobId) => Mutate(q => q.Release(jobId));
 
+    private string? _loggedShortage;
+
+    /// <summary>Print this waiting job although the spool looks too short for it.</summary>
+    public bool AcceptLowFilament(string jobId) => Mutate(q =>
+    {
+        if (q.Find(jobId) is not { IsPending: true } job) return false;
+        job.LowFilamentAccepted = true;
+        return true;
+    });
+
     /// <summary>Raised with the printer id after the plate was confirmed clear (by anyone).</summary>
     public event Action<string>? PlateConfirmed;
 
@@ -525,6 +543,13 @@ public class PrintQueueService(
             {
                 // Never start a print while the app moves the printer (the camera calibration).
                 if (mqtt.Moving) return false;
+                if (!job.LowFilamentAccepted && AceMapping.Shortage(job.Metadata, job.SlotMapping, printerState.AceBoxes) is { } shortage)
+                {
+                    if (_loggedShortage != job.Id + shortage)
+                        logger.LogWarning("Queue: {FileName} waits: {Shortage}", job.FileName, shortage);
+                    _loggedShortage = job.Id + shortage;
+                    return false;
+                }
                 var options = ResolveStartOptions(job);
                 if (options.DryFirst != true || !options.HasCustomDrying || job.PrePrintDrying?.Complete == true)
                     return true;

@@ -90,4 +90,34 @@ public class AceRemainingTests
         var slots = state.AceBoxes.Single().Slots!;
         Assert.Equal([null, null, null, 88], slots.Select(s => s.RemainingPercent));
     }
+
+    private static AceBox Box(int? loaded, bool? autoFeed, params FilamentSlot[] slots) =>
+        new(0, null, loaded, [.. slots], null, null, null, null, AutoFeed: autoFeed);
+
+    [Fact]
+    public void A_single_colour_print_is_short_when_the_loaded_spool_holds_too_little()
+    {
+        var print = new GcodeMetadata { FilamentTypes = ["PETG"], FilamentGramsPerFilament = [240] };
+        FilamentSlot low = new(0, "PETG", "#0000FF", 5, 17), full = new(1, "PETG", "#0000FF", 5, 90);
+
+        Assert.Equal("ACE 1 slot 1 has about 170 g left, this print needs 240 g.", AceMapping.Shortage(print, null, [Box(0, false, low, full)]));
+        Assert.Null(AceMapping.Shortage(print, null, [Box(1, false, low, full)]));
+        Assert.Null(AceMapping.Shortage(print, [new(0, 0, 1)], [Box(0, false, low, full)]));   // the chosen slot counts
+        Assert.Null(AceMapping.Shortage(print, null, [Box(0, true, low, full)]));              // run-out refill takes over
+        Assert.NotNull(AceMapping.Shortage(print, null, [Box(0, true, low, full with { ColorHex = "#FF0000" })]));
+    }
+
+    [Fact]
+    public void Unknown_amounts_are_never_short()
+    {
+        var print = new GcodeMetadata { FilamentTypes = ["PETG"], FilamentGrams = 240 };
+        Assert.Null(AceMapping.Shortage(print, null, [Box(0, false, new FilamentSlot(0, "PETG", "#0000FF", 5))]));
+        Assert.Null(AceMapping.Shortage(print, null, [Box(-1, false, new FilamentSlot(0, "PETG", "#0000FF", 5, 1))]));
+        Assert.Null(AceMapping.Shortage(null, null, [Box(0, false, new FilamentSlot(0, "PETG", "#0000FF", 5, 1))]));
+        Assert.NotNull(AceMapping.Shortage(print, null, [Box(0, false, new FilamentSlot(0, "PETG", "#0000FF", 5, 1))]));
+    }
+
+    [Fact]
+    public void Filaments_from_the_same_slot_are_added_up() =>
+        Assert.Contains("needs 135 g", AceMapping.Shortage(Print, [new(0, 0, 0), new(1, 0, 0)], [Box(0, false, new FilamentSlot(0, "PLA", "#FF0000", 5, 13))]));
 }

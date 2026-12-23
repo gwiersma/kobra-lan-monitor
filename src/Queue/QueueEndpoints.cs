@@ -150,6 +150,10 @@ internal static class QueueEndpoints
             ? Results.Ok(new { ok = true })
             : Results.Conflict(new { error = "only finished jobs can be queued again" }));
 
+        app.MapPost("/api/queue/{id}/accept-low-filament", (string id, PrintQueueService queue) => queue.AcceptLowFilament(id)
+            ? Results.Ok(new { ok = true })
+            : Results.Conflict(new { error = "only waiting jobs can be accepted" }));
+
         app.MapPost("/api/queue/pause", (PrintQueueService queue) =>
             queue.SetPaused(true) ? Results.Ok(new { ok = true }) : Results.Conflict(new { error = "no active printer" }));
 
