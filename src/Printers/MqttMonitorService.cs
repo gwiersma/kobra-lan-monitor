@@ -18,6 +18,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
     private volatile IMqttClient? _currentClient;
     private volatile string? _queryTopicBase;
     private volatile string? _connectedPrinterId;
+    private bool _stopWarned;
     private volatile PrintStartRefusal? _startRefusal;
 
     /// <summary>The printer's refusal of the last start command, or null while it hasn't refused it.</summary>
@@ -95,6 +96,8 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
 
         logger.LogInformation("Sending print command: {Action}", action);
         await client.PublishAsync(message, ct);
+        // Every stop from this app comes through here: dashboard, API and Home Assistant.
+        if (action == "stop") state.StopRequested(DateTimeOffset.UtcNow);
         return true;
     }
 
@@ -699,6 +702,12 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
                     "treating the connection as dead and forcing a reconnect", StaleConnectionTimeout.TotalSeconds);
                 break;
             }
+
+            var stopUnconfirmed = state.StopStatusAt(DateTimeOffset.UtcNow) == "unconfirmed";
+            if (stopUnconfirmed && !_stopWarned)
+                logger.LogWarning("The printer still reports '{State}' {Seconds}s after the stop command", state.State,
+                    PrinterState.StopTimeout.TotalSeconds);
+            _stopWarned = stopUnconfirmed;
 
             foreach (var queryType in QueryTypes)
             {

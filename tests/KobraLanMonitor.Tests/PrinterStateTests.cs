@@ -59,6 +59,85 @@ public class PrinterStateTests
         Assert.Equal(stopped ? "vlinderstandaard_y15.gcode" : null, state.StuckTask);
     }
 
+    private static void Apply(PrinterState state, string json, int times = 1)
+    {
+        using var report = JsonDocument.Parse(json);
+        for (var i = 0; i < times; i++) state.ApplyMessage("info", report.RootElement);
+    }
+
+    private static string Report(string printer, string project) => InfoReport.Replace("PRINTER", printer).Replace("PROJECT", project);
+
+    [Fact]
+    public void A_print_that_still_makes_progress_is_never_a_leftover()
+    {
+        var state = Info("free", "printing");
+        for (var minute = 1; minute < 20; minute++)
+        {
+            Apply(state, Report("free", "printing").Replace("\"print_time\":0", $"\"print_time\":{minute}"), 3);
+            Assert.Equal("printing", state.State);
+        }
+    }
+
+    [Fact]
+    public void A_new_print_after_a_leftover_is_busy_at_once()
+    {
+        var state = Info("free", "printing");
+        Apply(state, Report("free", "printing"), 5);
+        Assert.Equal("free", state.State);
+
+        Apply(state, Report("free", "printing").Replace("vlinderstandaard_y15", "next"));
+        Assert.Equal("printing", state.State);
+        Assert.Null(state.StuckTask);
+    }
+
+    [Fact]
+    public void A_printer_without_a_project_does_not_keep_printing()
+    {
+        // E.g. after the printer was turned off and on while a job ran.
+        const string none = """{"type":"info","data":{"state":"free","project":null}}""";
+        var state = Info("busy", "printing");
+        Apply(state, none, PrinterState.StoppedPrintReports - 2);
+        Assert.Equal("printing", state.State);
+        Apply(state, none, 2);
+        Assert.Equal("free", state.State);
+        Assert.Null(state.StuckTask);
+
+        var finished = Info("free", "finished");
+        Apply(finished, none, 10);
+        Assert.Equal("finished", finished.State);   // the queue still has to see this one
+    }
+
+    [Fact]
+    public void A_paused_leftover_only_counts_after_a_stop()
+    {
+        var state = Info("free", "paused");
+        Apply(state, Report("free", "paused"), 10);
+        Assert.Equal("paused", state.State);
+
+        state.StopRequested(DateTimeOffset.UtcNow);
+        Apply(state, Report("free", "paused"), PrinterState.StoppedPrintReports);
+        Assert.Equal("free", state.State);
+        Assert.False(string.IsNullOrEmpty(state.StuckTask));
+    }
+
+    [Fact]
+    public void A_stop_waits_for_the_printer()
+    {
+        var now = new DateTimeOffset(2026, 12, 23, 14, 28, 30, TimeSpan.Zero);
+        var idle = Info("free", "finished");
+        idle.StopRequested(now);
+        Assert.Null(idle.StopStatusAt(now));   // nothing to stop
+
+        var state = Info("busy", "printing");
+        state.StopRequested(now);
+        Assert.Equal("waiting", state.StopStatusAt(now.AddSeconds(5)));
+        Assert.Equal("unconfirmed", state.StopStatusAt(now.AddSeconds(31)));
+        Apply(state, Report("busy", "stopping"));
+        Assert.Equal("unconfirmed", state.StopStatusAt(now.AddSeconds(31)));
+        Apply(state, Report("free", "stopped"));
+        Assert.Null(state.StopStatusAt(now.AddSeconds(31)));
+    }
+
     [Fact]
     public void Other_project_states_are_kept()
     {
