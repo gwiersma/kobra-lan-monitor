@@ -351,3 +351,18 @@ details.slicer[open] > summary { margin-bottom: 10px; }
 .cleanup-list small { display: block; color: var(--muted); font-size: 0.8125rem; }
 .cleanup-actions { display: flex; justify-content: flex-end; gap: 10px; }
 .cleanup-actions button { width: auto; margin: 0; min-height: 44px; }
+
+.storage { margin: 10px 0 14px; }
+.storage-bar { display: flex; gap: 2px; height: 14px; border-radius: 4px; overflow: hidden; }
+.storage-bar i { min-width: 4px; flex-basis: 0; }
+.storage-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 8px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: 0.8125rem; }
+.storage-legend li { display: flex; align-items: center; gap: 6px; }
+.storage-legend b { color: var(--text); font-weight: 600; }
+.storage-legend i { width: 10px; height: 10px; border-radius: 3px; }
+.storage [data-tone] { background: var(--accent); }
+.storage [data-tone="2"] { background: color-mix(in srgb, var(--accent) 62%, var(--card)); }
+.storage [data-tone="3"] { background: color-mix(in srgb, var(--accent) 34%, var(--card)); }
+.storage [data-tone="other"] { background: var(--muted); }
+.storage [data-tone="free"] { background: color-mix(in srgb, var(--text) 14%, var(--bg)); }
+.storage.low [data-tone="free"] { background: var(--bad); }
+.usage button { flex: none; white-space: nowrap; }

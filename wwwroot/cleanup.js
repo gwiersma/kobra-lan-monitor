@@ -112,5 +112,15 @@ window.cleanup = (() => {
     return new Promise(resolve => { finish = resolve; });
   }
 
-  return { open, count, formatBytes };
+  // A bar of how storage is divided. parts: [{ label, size, tone }], tone 1-3 (strong to light), "other" or "free".
+  // A part that is too small to see still gets a sliver. The legend has the numbers, so colour is never the only clue.
+  function storageBar(box, parts) {
+    const shown = parts.filter(part => part.size > 0);
+    const html = `<div class="storage-bar" aria-hidden="true">${shown.map(part =>
+      `<i data-tone="${part.tone}" style="flex-grow:${part.size}" title="${esc(`${part.label}: ${formatBytes(part.size)}`)}"></i>`).join('')}</div>
+      <ul class="storage-legend">${shown.map(part => `<li><i data-tone="${part.tone}"></i>${esc(part.label)} <b>${formatBytes(part.size)}</b></li>`).join('')}</ul>`;
+    if (box.shown !== html) box.innerHTML = box.shown = html;
+  }
+
+  return { open, count, formatBytes, storageBar };
 })();

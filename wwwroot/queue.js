@@ -408,7 +408,7 @@ document.addEventListener('drop', event => {
 let storage = null;
 let storageKey = '';
 async function refreshStorage(view, force) {
-  const key = view.jobs.map(j => j.id).join();
+  const key = view.jobs.map(j => j.id + j.status).join();
   if (!force && key === storageKey) return;
   storageKey = key;
   try {
@@ -427,6 +427,18 @@ async function refreshStorage(view, force) {
   box.classList.toggle('low', low);
   document.getElementById('queueStorageText').textContent = `${size(usedBytes)} used`
     + (freeBytes == null ? '' : `, ${size(freeBytes)} free of ${size(totalBytes)}`) + (low ? '. Almost full: clean up, or new prints may not fit.' : '');
+  const bar = document.getElementById('queueStorageBar');
+  bar.hidden = box.hidden || freeBytes == null;
+  bar.classList.toggle('low', low);
+  if (!bar.hidden) {
+    const finished = view.jobs.filter(j => ['Completed', 'Failed'].includes(j.status)).reduce((sum, j) => sum + (storage.jobs[j.id] ?? 0), 0);
+    cleanup.storageBar(bar, [
+      { label: 'Finished prints', size: finished, tone: 1 },
+      { label: 'Other jobs', size: usedBytes - finished, tone: 2 },
+      { label: 'Other data on this disk', size: Math.max(0, totalBytes - freeBytes - usedBytes), tone: 'other' },
+      { label: 'Free', size: freeBytes, tone: 'free' },
+    ]);
+  }
   document.getElementById('queueCleanup').hidden = !view.jobs.some(j => ['Completed', 'Failed'].includes(j.status));
 }
 
