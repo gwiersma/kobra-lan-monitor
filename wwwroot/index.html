@@ -807,7 +807,7 @@
 
       const heat = element.querySelector('[data-ace-temperature]');
       heat.dataset.state = temperature == null ? 'unknown' : drying || temperature >= 35 ? 'hot' : 'calm';
-      heat.dataset.moving = !drying || !connected ? '' : target != null && temperature != null && temperature < target - 2 ? 'up' : 'hold';
+      heat.dataset.moving = !drying || !connected ? '' : target != null && temperature != null && temperature < target - 2 ? 'up' : '';
       heat.querySelector('strong').textContent = temperature == null ? '--' : `${temperature} °C`;
       heat.querySelector('div > span').textContent = temperature == null ? 'Temperature unknown'
         : target != null && temperature < target - 2 ? `Heating to ${target} °C`
