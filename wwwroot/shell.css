@@ -1,0 +1,109 @@
+/* Shared by every page: colours, base type and the navigation rail (a bottom bar on a phone). */
+:root {
+  color-scheme: light;
+  --bg: #e3e9e6; --card: #f8faf9; --well: #eaefed; --text: #16211f; --muted: #4b5b57; --border: #c3ceca;
+  --accent: #0a6468; --on-accent: #ffffff; --good: #1b7340; --bad: #b3261e; --on-bad: #ffffff; --warn: #9c4308;
+  --heat: #9c4308; --heat-bg: #f7e4d0; --heat-line: #dfb488;
+  --rail: #0b3f43; --rail-text: #d3e4e2; --rail-on: #f3faf8; --rail-active: #1b5b5f; --rail-line: #2a686b;
+  --rail-width: 208px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #18211f; --card: #212c2a; --well: #1a2422; --text: #e6eeeb; --muted: #a3b4af; --border: #3b4a47;
+    --accent: #72c9c5; --on-accent: #0c2020; --good: #74d394; --bad: #ff9289; --on-bad: #2c0705; --warn: #f4ac64;
+    --heat: #f4ac64; --heat-bg: #392a1b; --heat-line: #6b4a29;
+    --rail: #0d2c2e; --rail-active: #1c4a4c; --rail-line: #235254;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #18211f; --card: #212c2a; --well: #1a2422; --text: #e6eeeb; --muted: #a3b4af; --border: #3b4a47;
+  --accent: #72c9c5; --on-accent: #0c2020; --good: #74d394; --bad: #ff9289; --on-bad: #2c0705; --warn: #f4ac64;
+  --heat: #f4ac64; --heat-bg: #392a1b; --heat-line: #6b4a29;
+  --rail: #0d2c2e; --rail-active: #1c4a4c; --rail-line: #235254;
+}
+/* Colour schemes: one hue drives every neutral, the accent and the rail. The lightness is fixed, so the
+   contrast stays the same for any hue. The state colours (good, bad, heat) never change. */
+:root[data-scheme] {
+  --bg: oklch(0.92 calc(var(--chroma) * 0.1) var(--hue)); --card: oklch(0.982 calc(var(--chroma) * 0.03) var(--hue));
+  --well: oklch(0.945 calc(var(--chroma) * 0.07) var(--hue)); --text: oklch(0.23 calc(var(--chroma) * 0.18) var(--hue));
+  --muted: oklch(0.45 calc(var(--chroma) * 0.22) var(--hue)); --border: oklch(0.84 calc(var(--chroma) * 0.16) var(--hue));
+  --accent: oklch(0.45 var(--chroma) var(--hue)); --on-accent: #ffffff;
+  --rail: oklch(0.33 calc(var(--chroma) * 0.62) var(--hue)); --rail-active: oklch(0.43 calc(var(--chroma) * 0.7) var(--hue));
+  --rail-line: oklch(0.48 calc(var(--chroma) * 0.6) var(--hue)); --rail-text: oklch(0.9 calc(var(--chroma) * 0.18) var(--hue));
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-scheme]:not([data-theme="light"]) {
+    --bg: oklch(0.235 calc(var(--chroma) * 0.14) var(--hue)); --card: oklch(0.28 calc(var(--chroma) * 0.16) var(--hue));
+    --well: oklch(0.25 calc(var(--chroma) * 0.15) var(--hue)); --text: oklch(0.94 calc(var(--chroma) * 0.08) var(--hue));
+    --muted: oklch(0.76 calc(var(--chroma) * 0.18) var(--hue)); --border: oklch(0.4 calc(var(--chroma) * 0.2) var(--hue));
+    --accent: oklch(0.79 calc(var(--chroma) * 0.9) var(--hue)); --on-accent: oklch(0.22 calc(var(--chroma) * 0.4) var(--hue));
+    --rail: oklch(0.265 calc(var(--chroma) * 0.4) var(--hue)); --rail-active: oklch(0.38 calc(var(--chroma) * 0.55) var(--hue));
+    --rail-line: oklch(0.42 calc(var(--chroma) * 0.5) var(--hue)); --rail-text: oklch(0.9 calc(var(--chroma) * 0.18) var(--hue));
+  }
+}
+:root[data-scheme][data-theme="dark"] {
+  --bg: oklch(0.235 calc(var(--chroma) * 0.14) var(--hue)); --card: oklch(0.28 calc(var(--chroma) * 0.16) var(--hue));
+  --well: oklch(0.25 calc(var(--chroma) * 0.15) var(--hue)); --text: oklch(0.94 calc(var(--chroma) * 0.08) var(--hue));
+  --muted: oklch(0.76 calc(var(--chroma) * 0.18) var(--hue)); --border: oklch(0.4 calc(var(--chroma) * 0.2) var(--hue));
+  --accent: oklch(0.79 calc(var(--chroma) * 0.9) var(--hue)); --on-accent: oklch(0.22 calc(var(--chroma) * 0.4) var(--hue));
+  --rail: oklch(0.265 calc(var(--chroma) * 0.4) var(--hue)); --rail-active: oklch(0.38 calc(var(--chroma) * 0.55) var(--hue));
+  --rail-line: oklch(0.42 calc(var(--chroma) * 0.5) var(--hue)); --rail-text: oklch(0.9 calc(var(--chroma) * 0.18) var(--hue));
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+::selection { background: var(--accent); color: var(--on-accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button, input, select, textarea { font: inherit; color: inherit; }
+body {
+  margin: 0; padding: 0 0 0 var(--rail-width); background: var(--bg); color: var(--text);
+  font: 400 0.9375rem/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+main { padding: 20px 24px 40px; }
+
+.rail {
+  position: fixed; inset: 0 auto 0 0; z-index: 60; width: var(--rail-width); padding: 18px 12px 14px;
+  display: flex; flex-direction: column; gap: 18px; background: var(--rail); color: var(--rail-text);
+}
+.rail :focus-visible { outline-color: var(--rail-on); }
+.rail-name { display: flex; align-items: center; gap: 9px; padding: 0 6px; color: var(--rail-on); font-size: 1.125rem; font-weight: 650; letter-spacing: -0.01em; text-decoration: none; }
+.rail-links { display: grid; gap: 4px; }
+.rail-links a {
+  display: flex; align-items: center; gap: 11px; min-height: 44px; padding: 0 10px; border-radius: 8px;
+  color: var(--rail-text); text-decoration: none; font-weight: 550; transition: background-color 150ms ease-out;
+}
+.rail-links a:hover { background: color-mix(in srgb, var(--rail-active) 55%, transparent); }
+.rail-links a[aria-current="page"] { background: var(--rail-active); color: var(--rail-on); }
+.rail svg { width: 20px; height: 20px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.rail-tools { display: grid; gap: 8px; }
+.rail-foot { margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rail :is(select, button) {
+  min-height: 38px; padding: 0 10px; border: 1px solid var(--rail-line); border-radius: 8px; background: transparent; color: var(--rail-text);
+  font-size: 0.875rem; cursor: pointer;
+}
+.rail button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.rail select { width: 100%; }
+.rail option { background: var(--card); color: var(--text); }
+.rail :is(select, button):hover { background: var(--rail-active); }
+
+@media (max-width: 860px) {
+  body { padding: 0 0 calc(64px + env(safe-area-inset-bottom)); }
+  main { padding: 12px 12px 24px; }
+  .rail { position: static; width: auto; flex-direction: row; align-items: center; gap: 8px; padding: 8px 12px; }
+  .rail-name { padding: 0; }
+  .rail:has(.rail-tools) .rail-name span { display: none; }
+  .rail-tools { display: flex; margin-left: auto; min-width: 0; }
+  .rail-tools select { max-width: 130px; }
+  .rail-foot { margin: 0; flex-wrap: nowrap; }
+  .rail:not(:has(.rail-tools)) .rail-foot { margin-left: auto; }
+  .rail-foot .theme-name { display: none; }
+  .rail :is(select, button) { min-height: 44px; }
+  .rail-links {
+    position: fixed; inset: auto 0 0; z-index: 60; grid-template-columns: repeat(5, 1fr); gap: 0;
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); background: var(--rail);
+  }
+  .rail-links a { flex-direction: column; justify-content: center; gap: 2px; min-height: 52px; padding: 0; font-size: 0.75rem; }
+}
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }

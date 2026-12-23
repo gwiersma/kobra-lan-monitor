@@ -1,4 +1,4 @@
-using KobraLanMonitor;
+using Kobracharmer;
 
 var builder = WebApplication.CreateBuilder(args);
 

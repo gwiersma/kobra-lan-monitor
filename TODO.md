@@ -1,4 +1,4 @@
-# Kobra LAN Monitor — TODO
+# Kobracharmer — TODO
 
 - **Stop-print button on the status view.** Slicer Next's own workbench has one; Kobra LAN
   Monitor doesn't. Flagged 29/09/2026 while testing Kobra Slicer's upload-and-print — had to

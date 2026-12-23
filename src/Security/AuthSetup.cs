@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>Holds the auth configuration in effect; rebuilt when the settings change.</summary>
 public class AuthState(AppSettings settings, IConfiguration config, IOptionsMonitorCache<OpenIdConnectOptions> oidcCache)
@@ -58,6 +58,7 @@ public static class AuthSetup
         // The keys that sign login cookies live in the data directory, so a new container (an update)
         // doesn't log everyone out (#53).
         builder.Services.AddDataProtection()
+            // The app's first name, here and in the cookie: a new one makes everything protected so far unreadable.
             .SetApplicationName("KobraLanMonitor")
             .PersistKeysToFileSystem(KeyDirectory());
         builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
@@ -186,7 +187,7 @@ public static class AuthSetup
                     return;
                 case GateResult.BasicChallenge:
                     context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                    context.Response.Headers.WWWAuthenticate = "Basic realm=\"Kobra LAN Monitor\", charset=\"UTF-8\"";
+                    context.Response.Headers.WWWAuthenticate = "Basic realm=\"Kobracharmer\", charset=\"UTF-8\"";
                     return;
             }
             await next();

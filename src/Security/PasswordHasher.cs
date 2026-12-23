@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 public static class PasswordHasher
 {

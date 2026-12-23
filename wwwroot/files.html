@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Files - Kobracharmer</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<script src="/shell.js"></script>
+<link rel="stylesheet" href="/shell.css">
+<link rel="stylesheet" href="/queue.css">
+<link rel="stylesheet" href="/files.css">
+</head>
+<body>
+<nav class="rail"></nav>
+
+<main class="files-page">
+  <header class="page-head">
+    <div>
+      <h1>Files</h1>
+      <p class="sub" id="printerLine">On the printer</p>
+    </div>
+    <div class="segmented" role="group" aria-label="Storage">
+      <button type="button" class="active" id="tabLocal" aria-pressed="true">Local</button>
+      <button type="button" id="tabUsb" aria-pressed="false">USB</button>
+    </div>
+    <div class="head-actions">
+      <button type="button" class="secondary" id="refreshFiles">Refresh</button>
+    </div>
+  </header>
+
+  <div class="offline-note" id="offlineNote" role="status" hidden>
+    <strong>The printer is not connected</strong>
+    <span>Its files come back as soon as the connection does.</span>
+  </div>
+
+  <section class="browser" aria-labelledby="folderTitle">
+    <h2 id="folderTitle" class="sr-only">File list</h2>
+    <input type="file" class="file-input" id="uploadInput" accept=".gcode,.3mf,.gco,.gc" multiple>
+    <label class="drop drop-row" for="uploadInput" id="dropZone">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+      <strong>Upload a file</strong>
+      <span>Choose G-code or 3MF, or drop it on this page. It goes to the local storage.</span>
+    </label>
+    <div class="msg" id="uploadStatus" role="status"></div>
+
+    <nav class="breadcrumb" id="fileBreadcrumb" aria-label="Folder" hidden></nav>
+    <table class="file-table" id="fileTable" hidden>
+      <thead>
+        <tr>
+          <th scope="col" data-sort="name"><button type="button">Name</button></th>
+          <th scope="col" data-sort="size" class="col-size"><button type="button">Size</button></th>
+          <th scope="col" data-sort="date" class="col-date"><button type="button">Date</button></th>
+        </tr>
+      </thead>
+      <tbody id="fileList"></tbody>
+    </table>
+    <div id="fileListStatus" class="list-status" role="status">Loading…</div>
+  </section>
+
+  <aside class="file-pane" id="filePane" aria-label="Selected file">
+    <div class="pane-empty" id="paneEmpty">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg>
+      <span>Select a file to see its preview.</span>
+    </div>
+    <div class="file-detail" id="fileDetail" hidden>
+      <div class="file-preview" id="filePreview">
+        <img id="previewImg" alt="" hidden>
+        <span id="previewText"></span>
+      </div>
+      <h2 id="detailName"></h2>
+      <dl class="file-facts">
+        <div><dt>Size</dt><dd id="detailSize"></dd></div>
+        <div><dt>Date</dt><dd id="detailDate"></dd></div>
+      </dl>
+      <div class="file-actions">
+        <button type="button" class="primary" id="printFile">Print</button>
+        <button type="button" class="secondary danger" id="deleteFile">Delete</button>
+      </div>
+      <p class="action-note" id="actionNote" hidden></p>
+      <div class="msg" id="fileActionStatus" role="status"></div>
+    </div>
+  </aside>
+</main>
+
+<dialog class="file-dialog" id="previewDialog" aria-labelledby="detailName">
+  <div id="dialogHost"></div>
+  <button type="button" class="secondary" id="closePreview" autofocus>Close</button>
+</dialog>
+
+<script src="/files.js"></script>
+<script src="/auth.js"></script>
+</body>
+</html>

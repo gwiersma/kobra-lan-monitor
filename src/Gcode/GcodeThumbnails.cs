@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>
 /// Adds a rendered thumbnail to G-code that has none (#56), for the printer's screen. The Orca-based

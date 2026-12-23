@@ -1,5 +1,5 @@
 // Request bodies of the minimal-API endpoints (global namespace, as they were in Program.cs).
-using KobraLanMonitor;
+using Kobracharmer;
 
 record HomeAssistantRequest(bool Enabled, string? Host, int Port, string? Username, string? Password, bool ClearPassword,
     bool UseTls, string? DiscoveryPrefix, string? BaseTopic);
@@ -19,7 +19,6 @@ record MoveJobRequest(string Direction);
 record SetCopiesRequest(int Copies);
 record LightRequest(bool On, int? Brightness, int? LightType);
 record DryingRequest(bool On, int? TargetTemp, int? DurationMinutes, int? BoxId);
-record FeedFilamentRequest(int? BoxId, int SlotIndex);
 record PrintSettingsRequest(int? TargetNozzleTemp, int? TargetHotbedTemp, int? FanSpeedPct, int? PrintSpeedMode);
 
 internal record SlotMappingRequest(List<SlotAssignment>? Assignments);

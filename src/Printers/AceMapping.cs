@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>One filament of the G-code (0-based, as T0, T1, ...) printed from one ACE slot.</summary>
 public record SlotAssignment(int Filament, int Box, int Slot);
@@ -91,10 +91,9 @@ public static class AceMapping
     /// </summary>
     public static string? LowFilament(SlotAssignment assignment, FilamentSlot slot, double? grams)
     {
-        if (slot.RemainingPercent is not int percent || grams is not double needed || needed <= 0) return null;
-        var left = percent * SpoolGrams / 100.0;
+        if (slot.RemainingGrams is not int left || grams is not double needed || needed <= 0) return null;
         return left >= needed ? null
-            : $"ACE {assignment.Box + 1} slot {assignment.Slot + 1} has about {percent}% left (~{left:0} g on a 1 kg spool); this print needs {needed:0} g.";
+            : $"ACE {assignment.Box + 1} slot {assignment.Slot + 1} has about {slot.RemainingPercent}% left (~{left} g on a 1 kg spool); this print needs {needed:0} g.";
     }
 
     /// <summary>

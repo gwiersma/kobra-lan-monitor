@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Xml;
 using Microsoft.AspNetCore.Http.Features;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 internal static class SlicerEndpoints
 {

@@ -1,4 +1,4 @@
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 public static class Pages
 {
@@ -60,10 +60,10 @@ public static class Pages
         var oidcFromEnv = auth.OidcConfigured && auth.FromEnvironment.Contains("Oidc:Authority");
         return $$"""
         <!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>Set up Kobra LAN Monitor</title>{{Style}}</head>
+        <title>Set up Kobracharmer</title>{{Style}}</head>
         <body>
           <div class="card">
-            <h1>Set up Kobra LAN Monitor</h1>
+            <h1>Set up Kobracharmer</h1>
             <p class="sub">One-time setup. Enter your printer's IP and choose how you log in to this dashboard.</p>
             <form method="post" action="/setup">
               <label>Printer IP address</label>
@@ -138,10 +138,10 @@ public static class Pages
             """ : "";
         return $$"""
         <!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>Log in - Kobra LAN Monitor</title>{{Style}}</head>
+        <title>Log in - Kobracharmer</title>{{Style}}</head>
         <body>
           <div class="card">
-            <h1>Kobra LAN Monitor</h1>
+            <h1>Kobracharmer</h1>
             <p class="sub">Log in to view the printer dashboard.</p>
             {{(auth.ForcedLocal ? "<p class=\"hint\">Auth__ForceLocal is set: only the local login is active. Remove it once single sign-on works again.</p>" : "")}}
             {{(notice != null ? $"<p class=\"hint\">{Enc(notice)}</p>" : "")}}
@@ -156,7 +156,7 @@ public static class Pages
 
     public static string AccessDenied(string? user) => $$"""
         <!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>No access - Kobra LAN Monitor</title>{{Style}}</head>
+        <title>No access - Kobracharmer</title>{{Style}}</head>
         <body>
           <div class="card">
             <h1>No access</h1>

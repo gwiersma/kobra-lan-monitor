@@ -3,5 +3,5 @@ the GNU Affero General Public License v3 (OrcaSlicer-LICENSE.txt in this folder)
 official release AppImage, unpacked unchanged in /opt/orca. Its complete corresponding source is the OrcaSlicer repository at commit
 @ORCA_COMMIT@ (tag v@ORCA_VERSION@), which also holds the Anycubic profiles copied to /opt/orca-profiles.
 
-The HTTP adapter around it (/opt/kobra-slicer) and the image build files are part of Kobra LAN Monitor
-(https://github.com/gwiersma/kobra-lan-monitor), MIT licensed (LICENSE in this folder).
+The HTTP adapter around it (/opt/kobra-slicer) and the image build files are part of Kobracharmer
+(https://github.com/gwiersma/kobracharmer), MIT licensed (LICENSE in this folder).

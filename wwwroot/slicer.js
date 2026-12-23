@@ -35,7 +35,7 @@
   const draft = { machines: new Set(), processes: new Set(), filaments: new Set() };
   const short = name => name.replace(' @Anycubic ', ' @ ');
   // Imported profiles (#27) are marked in the lists.
-  const label = kind => item => short(item.name) + (catalogIndex?.[kind].get(item.name)?.imported ? ' · imported' : '');
+  const label = kind => item => short(item.name) + (catalogIndex?.[kind].get(item.name)?.imported ? ', imported' : '');
 
   function message(id, text, failed = false) {
     const element = field(id);
@@ -65,7 +65,7 @@
       field('sliceControls').hidden = !available;
       chooseButton.disabled = uploading;
       if (available) {
-        field('sliceBundle').textContent = `OrcaSlicer ${info.packageVersion} · Anycubic profiles ${info.profileVersion}`;
+        field('sliceBundle').textContent = `OrcaSlicer ${info.packageVersion}, Anycubic profiles ${info.profileVersion}`;
         field('sliceUpdate').hidden = !info.availableProfileVersion;
         field('sliceUpdate').textContent = info.availableProfileVersion
           ? `OrcaSlicer ${info.availablePackageVersion} (Anycubic profiles ${info.availableProfileVersion}) is available. Update the slicer image to use it.`
@@ -93,7 +93,7 @@
         previousJobs = jobList;
         const rows = await Promise.all(items.map(async job => {
           const row = document.createElement('li');
-          row.textContent = `${job.fileName} · ${labels[job.status]}${job.error ? ' · ' + job.error : ''}${job.warning ? ' · ' + job.warning : ''}`;
+          row.textContent = `${job.fileName}, ${labels[job.status]}${job.error ? ', ' + job.error : ''}${job.warning ? ', ' + job.warning : ''}`;
           if (preview && job.status === 'done' && job.queueJobIds?.length) row.append(await preview.render(job));
           return row;
         }));
@@ -235,7 +235,7 @@
       const row = document.createElement('li');
       const text = document.createElement('span');
       const detail = document.createElement('small');
-      detail.textContent = `${item.kind} · based on ${short(item.base)}`;
+      detail.textContent = `${item.kind}, based on ${short(item.base)}`;
       text.append(item.name, detail);
       const remove = document.createElement('button');
       remove.type = 'button';
@@ -360,7 +360,7 @@
 
     selector.value = '';
     plateSelector.replaceChildren(new Option('All plates', '0'), ...project.plates.map(plate =>
-      new Option(plate.name === `Plate ${plate.number}` ? plate.name : `Plate ${plate.number} · ${plate.name}`, plate.number)));
+      new Option(plate.name === `Plate ${plate.number}` ? plate.name : `Plate ${plate.number}, ${plate.name}`, plate.number)));
     confirmed.checked = false;
     confirmed.required = Boolean(project.warning);
     field('sliceConfirmModel').hidden = !project.warning;

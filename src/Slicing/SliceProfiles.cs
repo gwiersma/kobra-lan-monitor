@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 internal record SlicePreset(Guid Id, string Name, JsonElement Settings);
 internal record SaveSlicePreset(string? Name, JsonElement Settings);

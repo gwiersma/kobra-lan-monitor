@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.IO.Compression;
 using System.Threading.Channels;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 public record QueueView(
     string? PrinterId,

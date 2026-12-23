@@ -3,755 +3,265 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Advanced - Kobra LAN Monitor</title>
+<title>Settings - Kobracharmer</title>
 <link rel="icon" type="image/png" href="favicon.png">
-<script>
-  // Applied before first paint (blocking, in <head>) to avoid a flash of the wrong theme.
-  // Same three-state model as the Kobra Time Lapse desktop app (Auto/Light/Dark), and the same
-  // localStorage key as the Home tab -- an explicit choice made on either tab applies to both.
-  (function () {
-    try {
-      var stored = localStorage.getItem('theme');
-      if (stored === 'light' || stored === 'dark') {
-        document.documentElement.setAttribute('data-theme', stored);
-      }
-    } catch (e) {}
-  })();
-</script>
-<style>
-  :root {
-    --bg: #f4f5f7;
-    --card: #ffffff;
-    --text: #1a1a1a;
-    --muted: #666666;
-    --border: #dddddd;
-    --accent: #2563eb;
-    --good: #16a34a;
-    --bad: #dc2626;
-    --warn: #b45309;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      --bg: #16181d;
-      --card: #21242b;
-      --text: #f0f0f0;
-      --muted: #9aa0aa;
-      --border: #33363e;
-      --accent: #5b9bff;
-      --good: #4ade80;
-      --bad: #f87171;
-      --warn: #fbbf24;
-    }
-  }
-  :root[data-theme="dark"] {
-    --bg: #16181d;
-    --card: #21242b;
-    --text: #f0f0f0;
-    --muted: #9aa0aa;
-    --border: #33363e;
-    --accent: #5b9bff;
-    --good: #4ade80;
-    --bad: #f87171;
-    --warn: #fbbf24;
-  }
-  .theme-toggle {
-    background: transparent; border: 1px solid var(--border); border-radius: 8px;
-    width: 34px; height: 34px; font-size: 1rem; cursor: pointer; color: var(--text);
-    display: flex; align-items: center; justify-content: center; padding: 0;
-  }
-  .theme-toggle:hover { background: var(--bg); }
-  * { box-sizing: border-box; }
-  /* Form controls don't inherit the page font by default (they showed a serif face). */
-  button, input, select, textarea { font-family: inherit; }
-  /* Plain, ordinary document flow -- no height:100%/overflow on html or body. Those were needed
-     for the old fixed-single-screen layout; forcing body to exactly viewport height while also
-     scrolling it internally is what kept eating the bottom padding (a real, repeatedly-confirmed
-     bug, not a caching issue) -- letting the actual page/viewport scroll normally, the standard
-     way virtually every web page does, sidesteps the whole class of "container padding isn't part
-     of its own scrollable area" quirks entirely. */
-  body {
-    margin: 0;
-    font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif;
-    background: var(--bg);
-    color: var(--text);
-    padding: 14px 24px 40px;
-  }
-  .tab-bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; margin: -14px -24px 14px; padding: 0 20px; border-bottom: 1px solid var(--border); background: var(--card); flex-shrink: 0; }
-  .tab-links { display: flex; gap: 4px; justify-content: center; }
-  .tab-links a { padding: 12px 16px; text-decoration: none; color: var(--muted); font-size: 0.9rem; font-weight: 600; border-bottom: 2px solid transparent; }
-  .tab-links a.active { color: var(--accent); border-bottom-color: var(--accent); }
-  .tab-links a:hover:not(.active) { color: var(--text); }
-  .tab-actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
-  h1 { font-size: 1.4rem; margin: 0 0 4px; flex-shrink: 0; text-align: center; }
-  .sub { color: var(--muted); margin: 0 0 20px; font-size: 0.9rem; flex-shrink: 0; text-align: center; }
-
-  /* Two confidence-tier sections (14/09/2026), each its own grid -- Confirmed Working first,
-     Unconfirmed (real commands kept as breadcrumbs, not deleted) below it. The page now scrolls
-     naturally since there's more content than one screen reliably fits; each card still caps its
-     own tall content (raw JSON, long lists) via its own overflow rather than growing forever. */
-  .section-header {
-    max-width: 1500px; width: 100%; margin: 18px auto 8px; padding: 0 2px;
-  }
-  .section-header:first-of-type { margin-top: 4px; }
-  .section-header h2 { font-size: 1rem; margin: 0; }
-  .section-header p { color: var(--muted); font-size: 0.8rem; margin: 3px 0 0; }
-
-  /* A compact legend, not a full feature card -- explains what the badges mean up front, before
-     any actually appear on the page, so the reader has the key before they need it. */
-  .badge-legend {
-    display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: baseline;
-    max-width: 1500px; width: 100%; margin: 0 auto 16px;
-    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
-    padding: 10px 14px;
-  }
-  .badge-legend-item { display: flex; align-items: baseline; gap: 8px; }
-  .badge-legend-item span.legend-text { color: var(--muted); font-size: 0.78rem; }
-
-  .grid {
-    display: grid; grid-template-columns: 1fr 1fr 1fr;
-    gap: 10px; max-width: 1500px; width: 100%; margin: 0 auto 20px;
-  }
-  @media (max-width: 1100px) { .grid { grid-template-columns: 1fr 1fr; } }
-  @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } }
-
-  .card {
-    background: var(--card);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 12px 14px;
-  }
-  .card h2 { font-size: 0.88rem; margin: 0 0 6px; }
-
-  .feature { padding: 6px 0; border-bottom: 1px solid var(--border); }
-  .feature:last-child { border-bottom: none; padding-bottom: 0; }
-  #aceBoxSelector[hidden] { display: none; }
-  .feature-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .feature-name { font-weight: 600; font-size: 0.88rem; }
-  .feature-line { color: var(--muted); font-size: 0.78rem; margin-top: 2px; }
-
-  .confidence { display: inline-block; font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; padding: 2px 6px; border-radius: 4px; flex-shrink: 0; }
-  .confidence.wire-confirmed { background: rgba(180,83,9,0.15); color: var(--warn); }
-  .confidence.live-verified { background: rgba(22,163,74,0.15); color: var(--good); }
-  .confidence.guess { background: rgba(220,38,38,0.15); color: var(--bad); }
-
-  details.why { margin-top: 4px; }
-  details.why summary { font-size: 0.75rem; color: var(--accent); cursor: pointer; list-style: none; }
-  details.why summary::-webkit-details-marker { display: none; }
-  details.why summary::before { content: "Why? "; }
-  details.why[open] summary::before { content: "Hide "; }
-  details.why .why-body { color: var(--muted); font-size: 0.78rem; margin-top: 6px; line-height: 1.5; }
-
-  .feature-controls { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
-  .control-label { font-size: 0.8rem; color: var(--muted); }
-  input[type=number], input[type=text] {
-    padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border);
-    background: var(--bg); color: var(--text); font-size: 0.85rem;
-  }
-  input[type=number] { width: 60px; }
-  input[type=text] { width: 150px; }
-  .auth-form label { display: block; font-size: 0.85rem; color: var(--muted); margin: 10px 0 0; }
-  .auth-form label input[type=text], .auth-form label input[type=password], .auth-form label input[type=number], .auth-form select {
-    display: block; width: 100%; margin-top: 4px; min-height: 40px; padding: 6px 10px; border-radius: 6px;
-    border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit; box-sizing: border-box;
-  }
-  .auth-form label.check { display: flex; gap: 8px; align-items: center; color: var(--text); }
-  .auth-form code { word-break: break-all; }
-  .auth-form .auth-warn { color: #b45309; }
-  button.apply-btn.secondary-btn { background: transparent; color: var(--text); border: 1px solid var(--border); }
-  button.apply-btn {
-    background: var(--accent); border: none; color: white; font-weight: 600;
-    padding: 7px 14px; border-radius: 6px; cursor: pointer; font-size: 0.82rem; white-space: nowrap;
-  }
-  button.apply-btn:hover { opacity: 0.9; }
-  button.apply-btn:disabled { opacity: 0.5; cursor: default; }
-  a.apply-btn { text-decoration: none; display: inline-block; }
-  .control-status { font-size: 0.76rem; color: var(--muted); margin-top: 6px; }
-  pre.raw {
-    background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
-    padding: 8px; font-size: 0.7rem; overflow: auto; max-height: 180px; margin-top: 6px;
-    white-space: pre-wrap; word-break: break-word; color: var(--muted);
-  }
-  .unavailable-list { list-style: none; margin: 0; padding: 0; }
-  .unavailable-list li { padding: 8px 0; border-bottom: 1px solid var(--border); }
-  .unavailable-list li:last-child { border-bottom: none; padding-bottom: 0; }
-  .unavailable-list .feature-name { font-size: 0.85rem; }
-
-  /* Matches the Home tab's Files list exactly -- same row layout/classes, so browsed videos look
-     like the same kind of thing as browsed print files, not a separate raw-data feature. */
-  .file-list-status { color: var(--muted); font-size: 0.85rem; }
-  .file-list { max-height: 130px; overflow-y: auto; }
-  .file-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
-  .file-row:last-child { border-bottom: none; }
-  .file-info { min-width: 0; }
-  .file-name { font-size: 0.85rem; word-break: break-all; }
-  .file-meta { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
-
-  .printer-select {
-    padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border);
-    background: transparent; color: var(--text); font-size: 0.82rem; max-width: 160px;
-  }
-  .printer-manage-btn {
-    background: transparent; border: 1px solid var(--border); border-radius: 8px;
-    width: 34px; height: 34px; font-size: 0.95rem; cursor: pointer; color: var(--text);
-    display: flex; align-items: center; justify-content: center; padding: 0; flex-shrink: 0;
-  }
-  .printer-manage-btn:hover { background: var(--bg); }
-  .modal-backdrop {
-    position: fixed; inset: 0; background: rgba(0,0,0,0.75);
-    display: flex; align-items: center; justify-content: center;
-    z-index: 1000; padding: 40px; box-sizing: border-box;
-  }
-  .modal-backdrop[hidden] { display: none; }
-  .modal-close {
-    position: absolute; top: -14px; right: -14px;
-    width: 32px; height: 32px; border-radius: 50%;
-    background: var(--card); color: var(--text); border: 1px solid var(--border);
-    font-size: 1.2rem; line-height: 1; cursor: pointer;
-  }
-  .modal-close:hover { background: var(--bad); color: white; border-color: var(--bad); }
-  .printer-modal-content {
-    position: relative; background: var(--card); border: 1px solid var(--border); border-radius: 10px;
-    padding: 20px; width: 380px; max-width: 90vw; text-align: left;
-  }
-  .printer-modal-content h2 { margin: 0 0 14px; font-size: 1.05rem; }
-  .printer-row {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    padding: 8px 0; border-bottom: 1px solid var(--border);
-  }
-  .printer-row:last-child { border-bottom: none; }
-  .printer-row .printer-info { min-width: 0; }
-  .printer-row .printer-name { font-size: 0.9rem; font-weight: 600; word-break: break-word; }
-  .printer-row .printer-name .active-badge {
-    font-size: 0.65rem; font-weight: 700; color: var(--good); margin-left: 6px; text-transform: uppercase;
-  }
-  .printer-row .printer-host { font-size: 0.78rem; color: var(--muted); }
-  .printer-row .printer-actions { display: flex; gap: 6px; flex-shrink: 0; }
-  .printer-row .printer-actions button {
-    background: transparent; border: 1px solid var(--border); border-radius: 6px;
-    padding: 4px 9px; font-size: 0.75rem; cursor: pointer; color: var(--text);
-  }
-  .printer-row .printer-actions button:hover { background: var(--bg); }
-  .printer-row .printer-actions button.delete-btn { color: var(--bad); border-color: var(--bad); }
-  .printer-row .printer-actions button.delete-btn:hover { background: var(--bad); color: white; }
-  .printer-add-row { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
-  .printer-add-row input {
-    padding: 7px 9px; border-radius: 6px; border: 1px solid var(--border);
-    background: var(--bg); color: var(--text); font-size: 0.85rem;
-  }
-  /* --- Responsive (issue #5): same nav behaviour as the Home tab on phones. Advanced only
-     needs to be usable on a phone, not optimised. --- */
-  @media (max-width: 760px) {
-    body { padding: 12px 12px 32px; }
-    .tab-bar {
-      grid-template-columns: 1fr auto; gap: 8px; margin: -12px -12px 14px; padding: 8px 10px 0;
-      position: sticky; top: 0; z-index: 50;
-    }
-    .tab-links { grid-column: 1 / -1; grid-row: 2; }
-    .tab-links a { padding: 12px 14px; }
-    .tab-actions { flex-direction: column; align-items: flex-end; gap: 0; }
-    .theme-toggle, .printer-manage-btn { width: 44px; height: 44px; }
-    .printer-select { min-height: 44px; max-width: 130px; }
-    .card button, .card select, .card input { min-height: 40px; }
-    .card pre, .card table { max-width: 100%; overflow-x: auto; display: block; }
-    .modal-backdrop { padding: 12px; }
-  }
-</style>
+<script src="/shell.js"></script>
+<link rel="stylesheet" href="/shell.css">
+<link rel="stylesheet" href="/settings.css">
 </head>
 <body>
-<nav class="tab-bar">
-  <div style="display:flex; align-items:center; gap:8px;">
-    <button class="theme-toggle" id="themeToggle" onclick="cycleTheme()" title="Theme: Auto"></button>
-    <select class="printer-select" id="printerSelect" onchange="switchPrinter(this.value)"></select>
-    <button class="printer-manage-btn" onclick="openPrinterModal()" title="Manage printers">&#9881;</button>
-  </div>
-  <div class="tab-links">
-    <a href="/">Home</a>
-    <a href="/queue.html">Queue</a>
-    <a href="/maintenance.html">Maintenance</a>
-    <a href="/options.html">Options</a>
-    <a href="/advanced.html" class="active">Advanced</a>
-  </div>
-  <div class="tab-actions">
-  </div>
-</nav>
-<h1>Advanced</h1>
-<p class="sub">Secondary/occasional-use features -- the Home tab stays pure monitoring.</p>
-
-<div class="badge-legend">
-  <div class="badge-legend-item">
-    <span class="confidence live-verified">live-verified</span>
-    <span class="legend-text">Confirmed working against real hardware.</span>
-  </div>
-  <div class="badge-legend-item">
-    <span class="confidence wire-confirmed">wire-confirmed</span>
-    <span class="legend-text">Real command, a literal string in the firmware -- not guessed. May still be untested, or may send cleanly with no confirmed physical effect.</span>
-  </div>
-  <div class="badge-legend-item">
-    <span class="confidence guess">guess</span>
-    <span class="legend-text">A best-effort naming guess with no literal match in the firmware at all.</span>
-  </div>
+<nav class="rail"></nav>
+<div data-rail-tools>
+  <select id="printerSelect" onchange="switchPrinter(this.value)" aria-label="Printer"></select>
+  <button type="button" onclick="openPrinterModal()" title="Manage printers" aria-label="Manage printers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span>Manage printers</span></button>
 </div>
-
-<div class="section-header">
-  <h2>Settings</h2>
-</div>
-<div class="grid">
-  <div class="card" id="login-settings">
-    <h2>Login &amp; security</h2>
-    <div class="feature">
-      <div class="feature-line" id="authCurrent">Loading…</div>
-      <div class="auth-form">
-        <label>How people log in
+<main class="settings">
+  <h1>Settings</h1>
+  <nav class="sections" aria-label="Settings sections">
+    <div><p class="sections-name">Printing</p><ul>
+      <li><a href="/options.html#camera">Plate camera</a></li>
+    </ul></div>
+    <div><p class="sections-name">App</p><ul>
+      <li><a href="/advanced.html#appearance">Appearance</a></li>
+      <li><a href="/advanced.html#login-settings" aria-current="true">Login and security</a></li>
+      <li><a href="/advanced.html#home-assistant">Home Assistant</a></li>
+    </ul></div>
+    <div><p class="sections-name">Printer</p><ul>
+      <li><a href="/advanced.html#diagnostics">Diagnostics</a></li>
+    </ul></div>
+  </nav>
+  <div class="content">
+    <section class="section" id="login-settings" aria-labelledby="loginTitle">
+      <div class="section-head">
+        <h2 id="loginTitle">Login and security</h2>
+        <p id="authCurrent">Loading…</p>
+      </div>
+      <div class="panel">
+        <div class="setting">
+          <label class="setting-name" for="authMode">How people log in</label>
           <select id="authMode" onchange="renderAuthForm()">
             <option value="local">Username and password (login form)</option>
             <option value="basic">HTTP Basic auth (browser asks)</option>
             <option value="oidc">Single sign-on (OIDC)</option>
             <option value="none">No login</option>
           </select>
-        </label>
-        <div id="authLocalFields">
-          <label>Username <input type="text" id="authUsername" autocomplete="username"></label>
-          <label>New password <input type="password" id="authPassword" autocomplete="new-password" placeholder="leave empty to keep"></label>
         </div>
-        <div id="authOidcFields">
-          <label>Issuer / authority URL <input type="text" id="oidcAuthority" placeholder="https://auth.example.com/application/o/kobra/"></label>
-          <label>Client ID <input type="text" id="oidcClientId"></label>
-          <label>Client secret <input type="password" id="oidcClientSecret" autocomplete="off"></label>
-          <label>Scopes <input type="text" id="oidcScopes"></label>
-          <label>Required claim (optional) <input type="text" id="oidcRequiredClaim" placeholder="groups=kobra"></label>
-          <label>Name on the login button <input type="text" id="oidcDisplayName"></label>
-          <label>Session length (hours) <input type="number" id="oidcSessionHours" min="1" max="2160"></label>
-          <label class="check"><input type="checkbox" id="oidcAllowLocal"> Keep the username/password form as a fallback</label>
-          <div class="feature-line">Redirect URI to register at your provider: <code id="oidcRedirect"></code></div>
+        <p class="hint warn extra" id="authNoneWarn" hidden>Without a login, anyone who can reach this address can control your printer. Only use this on a trusted network or behind a proxy that does its own login.</p>
+        <div class="extra-rows" id="authLocalFields">
+        <div class="setting">
+          <label class="setting-name" for="authUsername">Username</label>
+          <input type="text" id="authUsername" autocomplete="username">
         </div>
-        <label>Public URL behind a reverse proxy (optional) <input type="text" id="authPublicUrl" placeholder="https://kobra.example.com"></label>
-        <div class="feature-line auth-warn" id="authNoneWarn">Without a login, anyone who can reach this address can control your printer. Only use this on a trusted network or behind a proxy that does its own login.</div>
-        <div class="feature-line" id="authEnvNote" hidden></div>
-        <div class="feature-controls">
-          <button class="apply-btn" onclick="saveAuth()">Save</button>
-          <form method="post" action="/logout" id="logoutForm" hidden style="margin:0"><button class="apply-btn secondary-btn" type="submit">Log out</button></form>
+        <div class="setting">
+          <label class="setting-name" for="authPassword">New password</label>
+          <input type="password" id="authPassword" autocomplete="new-password" placeholder="leave empty to keep">
         </div>
-        <div class="control-status" id="authStatus"></div>
-      </div>
-    </div>
-  </div>
-
-  <div class="card" id="home-assistant">
-    <h2>Home Assistant (MQTT)</h2>
-    <div class="feature">
-      <div class="feature-line">Publishes the printer and queue to your MQTT broker (e.g. the Mosquitto add-on), so Home Assistant creates a device with sensors, buttons and a light switch automatically.</div>
-      <div class="feature-line" id="haStatus">Loading…</div>
-      <div class="auth-form">
-        <label class="check"><input type="checkbox" id="haEnabled"> Enabled</label>
-        <label>Broker host <input type="text" id="haHost" placeholder="homeassistant.local"></label>
-        <label>Port <input type="number" id="haPort" min="1" max="65535"></label>
-        <label>Username <input type="text" id="haUsername" autocomplete="off"></label>
-        <label>Password <input type="password" id="haPassword" autocomplete="new-password"></label>
-        <label class="check"><input type="checkbox" id="haTls"> Use TLS</label>
-        <label>Discovery prefix <input type="text" id="haPrefix"></label>
-        <label>Base topic <input type="text" id="haBase"></label>
-        <div class="feature-line" id="haEnvNote" hidden></div>
-        <div class="feature-controls"><button class="apply-btn" onclick="saveHa()">Save</button></div>
-        <div class="control-status" id="haSaveStatus"></div>
-      </div>
-    </div>
-  </div>
-</div>
-
-<div class="section-header">
-  <h2>Confirmed Working</h2>
-  <p>Live-verified against real hardware -- these do exactly what they say.</p>
-</div>
-<div class="grid">
-
-  <div class="card">
-    <h2>Firmware Updates</h2>
-    <div class="feature">
-      <div class="feature-head">
-        <span class="feature-name">K3M version check</span>
-        <span class="confidence live-verified">live-verified</span>
-      </div>
-      <div class="feature-line">Compares your printer's version against a public firmware list -- no cloud needed.</div>
-      <details class="why"><summary></summary><div class="why-body">
-        Current version comes from the printer's own LAN status report. Latest version comes from
-        <a href="https://github.com/jbatonnet/Rinkhals.Firmwares" target="_blank" rel="noopener">jbatonnet/Rinkhals.Firmwares</a>,
-        a real, checksummed, actively-maintained mirror (Rinkhals' own build tooling uses this exact
-        source). It's a community mirror, not Anycubic's own server -- Anycubic doesn't publish a
-        public direct-download page for this model at all. The files ultimately came from real
-        printers' own downloads, mirrored by the community.
-      </div></details>
-      <div class="feature-controls">
-        <button class="apply-btn" id="publicCheckBtn" onclick="checkPublicFirmware()">Check for Updates</button>
-      </div>
-      <div class="control-status" id="publicCheckStatus"></div>
-      <div id="publicCheckDetail" hidden style="margin-top:6px;">
-        <div class="feature-line" id="publicCheckChanges"></div>
-        <div class="feature-controls">
-          <a class="apply-btn" id="publicDownloadLink" href="#" target="_blank" rel="noopener" onclick="showUsbHowTo()">Download</a>
+        </div>
+        <div class="extra-rows" id="authOidcFields" hidden>
+        <div class="setting">
+          <label class="setting-name" for="oidcAuthority">Issuer or authority URL</label>
+          <input type="text" id="oidcAuthority" placeholder="https://auth.example.com/application/o/kobra/">
+        </div>
+        <div class="setting">
+          <label class="setting-name" for="oidcClientId">Client ID</label>
+          <input type="text" id="oidcClientId">
+        </div>
+        <div class="setting">
+          <label class="setting-name" for="oidcClientSecret">Client secret</label>
+          <input type="password" id="oidcClientSecret" autocomplete="off">
+        </div>
+        <div class="setting">
+          <label class="setting-name" for="oidcScopes">Scopes</label>
+          <input type="text" id="oidcScopes">
+        </div>
+        <div class="setting">
+          <div class="setting-text"><label class="setting-name" for="oidcRequiredClaim">Required claim</label><p class="hint" id="oidcRequiredClaimHelp">Optional.</p></div>
+          <input type="text" id="oidcRequiredClaim" aria-describedby="oidcRequiredClaimHelp" placeholder="groups=kobra">
+        </div>
+        <div class="setting">
+          <label class="setting-name" for="oidcDisplayName">Name on the login button</label>
+          <input type="text" id="oidcDisplayName">
+        </div>
+        <div class="setting">
+          <div class="setting-text"><label class="setting-name" for="oidcSessionHours">Session length</label><p class="hint" id="oidcSessionHoursHelp">In hours.</p></div>
+          <input type="number" id="oidcSessionHours" aria-describedby="oidcSessionHoursHelp" min="1" max="2160">
+        </div>
+        <div class="setting compact">
+          <div class="setting-text"><label class="setting-name" for="oidcAllowLocal">Keep the username and password form</label><p class="hint" id="oidcAllowLocalHelp">As a fallback when single sign-on does not work.</p></div>
+          <input class="switch" type="checkbox" id="oidcAllowLocal" aria-describedby="oidcAllowLocalHelp">
+        </div>
+          <div class="setting">
+            <span class="setting-name">Redirect URI to register at your provider</span>
+            <code id="oidcRedirect"></code>
+          </div>
+        </div>
+        <div class="setting">
+          <div class="setting-text"><label class="setting-name" for="authPublicUrl">Public URL</label><p class="hint" id="authPublicUrlHelp">Optional, for use behind a reverse proxy.</p></div>
+          <input type="text" id="authPublicUrl" aria-describedby="authPublicUrlHelp" placeholder="https://kobra.example.com">
+        </div>
+        <p class="hint extra" id="authEnvNote" hidden></p>
+        <div class="panel-foot">
+          <button type="button" class="primary" onclick="saveAuth()">Save</button>
+          <form method="post" action="/logout" id="logoutForm" hidden><button class="secondary" type="submit">Log out</button></form>
+          <div class="msg" id="authStatus" role="status"></div>
         </div>
       </div>
-      <div id="usbHowTo" hidden style="margin-top:8px; padding:10px; background:var(--bg); border:1px solid var(--border); border-radius:6px; font-size:0.78rem; line-height:1.6;">
-        <strong>How to install via USB:</strong>
-        <ol style="margin:6px 0 0; padding-left:18px;">
-          <li>Format a USB drive as FAT32.</li>
-          <li>Create a folder at the drive's root named exactly <code>help_sos_</code>.</li>
-          <li>Put the file inside, renamed to exactly <code>update.swu</code>.</li>
-          <li>Insert into the powered-on printer -- it applies automatically.</li>
-        </ol>
+    </section>
+
+    <section class="section" id="home-assistant" aria-labelledby="haTitle">
+      <div class="section-head">
+        <h2 id="haTitle">Home Assistant</h2>
+        <p>Publishes the printer and queue to your MQTT broker (for example the Mosquitto add-on), so Home Assistant creates a device with sensors, buttons and a light switch automatically.</p>
       </div>
-    </div>
-    <div class="feature">
-      <div class="feature-head">
-        <span class="feature-name">Cloud OTA status</span>
-        <span class="confidence live-verified">live-verified</span>
+      <div class="panel">
+        <div class="setting compact">
+          <div class="setting-text"><label class="setting-name" for="haEnabled">Publish to Home Assistant</label><p class="hint" id="haStatus" aria-live="polite">Loading…</p></div>
+          <input class="switch" type="checkbox" id="haEnabled">
+        </div>
+        <div class="setting">
+          <label class="setting-name" for="haHost">Broker host</label>
+          <input type="text" id="haHost" placeholder="homeassistant.local">
+        </div>
+        <div class="setting">
+          <label class="setting-name" for="haPort">Port</label>
+          <input type="number" id="haPort" min="1" max="65535">
+        </div>
+        <div class="setting">
+          <label class="setting-name" for="haUsername">Username</label>
+          <input type="text" id="haUsername" autocomplete="off">
+        </div>
+        <div class="setting">
+          <label class="setting-name" for="haPassword">Password</label>
+          <input type="password" id="haPassword" autocomplete="new-password">
+        </div>
+        <div class="setting compact">
+          <label class="setting-name" for="haTls">Use TLS</label>
+          <input class="switch" type="checkbox" id="haTls">
+        </div>
+        <div class="setting">
+          <label class="setting-name" for="haPrefix">Discovery prefix</label>
+          <input type="text" id="haPrefix">
+        </div>
+        <div class="setting">
+          <label class="setting-name" for="haBase">Base topic</label>
+          <input type="text" id="haBase">
+        </div>
+        <p class="hint extra" id="haEnvNote" hidden></p>
+        <div class="panel-foot">
+          <button type="button" class="primary" onclick="saveHa()">Save</button>
+          <div class="msg" id="haSaveStatus" role="status"></div>
+        </div>
       </div>
-      <div class="feature-line">Passive read of whatever the printer's own cloud connection last reported. Only source for ACE Pro's version, but needs cloud (off in LAN mode).</div>
-      <details class="why"><summary></summary><div class="why-body">
-        Not an active query -- there is no command to ask the printer "check now" (confirmed via
-        Rinkhals' own working reference implementation). If LAN mode is on (the normal way this
-        printer runs), the printer has no cloud connection at all and there's genuinely nothing new
-        to show -- that's expected, not a failure. Confirmed working live 14/09/2026: caught a real
-        passive OTA report during a brief window the printer was cloud-connected (real
-        device_unionid, machine_version, firmware_version all present).
-      </div></details>
-      <div class="feature-controls">
-        <span class="control-label">K3M</span>
-        <span id="printerVersion">--</span>
-        <span id="aceProVersionRow" hidden>
-          <span class="control-label">ACE Pro</span>
-          <span id="aceProVersion">--</span>
-        </span>
+    </section>
+
+    <section class="section" id="appearance" aria-labelledby="appearanceTitle">
+      <div class="section-head">
+        <h2 id="appearanceTitle">Appearance</h2>
+        <p>Changes apply right away, on this browser only.</p>
       </div>
-      <div class="feature-controls">
-        <button class="apply-btn" id="firmwareCheckBtn" onclick="checkForUpdates()">Re-read cloud status</button>
+      <div class="panel">
+        <div class="setting">
+          <label class="setting-name" for="themeSelect">Light or dark</label>
+          <select id="themeSelect">
+            <option value="auto">Automatic (follows your device)</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </div>
+        <fieldset class="setting scheme-setting">
+          <legend class="setting-name">Colour scheme</legend>
+          <div class="schemes" id="schemes"></div>
+        </fieldset>
+        <div class="setting">
+          <div class="setting-text"><label class="setting-name" for="schemeHue">Your own colour</label><p class="hint">Drag to pick any hue. Warnings, drying and the stop button keep their own colours.</p></div>
+          <input type="range" class="hue" id="schemeHue" min="0" max="359" step="1">
+        </div>
       </div>
-      <div class="control-status" id="firmwareStatus"></div>
-      <div class="control-status" id="firmwareLastChecked" style="color: var(--muted);"></div>
-      <pre class="raw" id="firmwareRaw" hidden></pre>
-    </div>
+    </section>
+
+    <section class="section" id="diagnostics" aria-labelledby="diagnosticsTitle">
+      <div class="section-head"><h2 id="diagnosticsTitle">Diagnostics</h2></div>
+      <div class="panel">
+        <div class="setting compact">
+          <div class="setting-text">
+            <h3 class="setting-name">Firmware version</h3>
+            <p class="hint">Install updates on the printer's own screen. The app can't install them or see whether there is a newer one.</p>
+          </div>
+          <div class="setting-side"><p>Printer <b id="printerVersion">--</b><span id="aceProVersionRow" hidden>, ACE Pro <b id="aceProVersion"></b></span></p></div>
+        </div>
+        <div class="setting compact">
+          <div class="setting-text">
+            <h3 class="setting-name">Toolhead position</h3>
+            <p class="hint">Live X, Y and Z readout, useful for fault or G-code diagnostics.</p>
+          </div>
+          <div class="setting-side"><button type="button" class="secondary" onclick="queryPosition()">Read position</button></div>
+          <div class="setting-result">
+            <div class="msg" id="positionResult" role="status"></div>
+            <pre class="raw" id="positionRaw" hidden></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+
   </div>
 
-  <div class="card">
-    <h2>Diagnostics</h2>
-    <div class="feature">
-      <div class="feature-head">
-        <span class="feature-name">Toolhead position</span>
-        <span class="confidence live-verified">live-verified</span>
-      </div>
-      <div class="feature-line">Live X/Y/Z readout -- useful for fault or G-code diagnostics.</div>
-      <details class="why"><summary></summary><div class="why-body">
-        Real command: <code>axis:query</code>. Confirmed working live 14/09/2026: the printer answers
-        with a genuine <code>axis</code> report carrying real coordinates -- it just doesn't echo back
-        the request's own ID the way file/video queries do, so the app matches the reply by type
-        instead of ID for this specific command.
-      </div></details>
-      <div class="feature-controls">
-        <button class="apply-btn" onclick="queryPosition()">Query</button>
-      </div>
-      <div class="control-status" id="positionResult"></div>
-      <pre class="raw" id="positionRaw" hidden></pre>
+  <dialog id="printerModal" aria-labelledby="printerModalTitle" onclick="closePrinterModal(event)">
+    <div class="dialog-head">
+      <h2 id="printerModalTitle">Printers</h2>
+      <button type="button" class="secondary modal-close" onclick="closePrinterModal(event)">Close</button>
     </div>
-  </div>
-
-  <div class="card">
-    <h2>Time-lapse Videos</h2>
-    <div class="feature">
-      <div class="feature-head">
-        <span class="feature-name">Browse videos</span>
-        <span class="confidence live-verified">live-verified</span>
-      </div>
-      <div class="feature-line">Lists time-lapse output stored on the printer. Exporting a video to your PC isn't possible over LAN -- see "Confirmed not possible" below.</div>
-      <details class="why"><summary></summary><div class="why-body">
-        Real command: <code>file:listVideo</code> -- same confirmed family as the main dashboard's
-        local/USB file browser. Confirmed working live 13/09/2026 (2 real files returned).
-      </div></details>
-      <div class="feature-controls">
-        <button class="apply-btn" onclick="listVideos()">Browse</button>
-      </div>
-      <div id="videoListStatus" class="file-list-status"></div>
-      <div class="file-list" id="videoList"></div>
-    </div>
-    <div class="feature">
-      <div class="feature-name" style="font-weight:400;color:var(--muted);font-size:0.8rem;">Start/stop time-lapse isn't a separate action -- it's chosen in Slicer Next when you send the print.</div>
-    </div>
-  </div>
-
-</div>
-
-<div class="section-header">
-  <h2>Unconfirmed -- Real Commands, Kept as Breadcrumbs</h2>
-  <p>Real strings found in the firmware (or in one case, a best-effort guess) -- they send cleanly with no error, but haven't been confirmed to actually do anything on real hardware. Kept here rather than deleted, since a real command name is still a real lead for whoever cracks the right payload/precondition next -- see the badge legend above for what each tier means.</p>
-</div>
-<div class="grid">
-
-  <div class="card">
-    <h2>Print Control</h2>
-    <div class="feature">
-      <div class="feature-head">
-        <span class="feature-name">Disable steppers</span>
-        <span class="confidence wire-confirmed">wire-confirmed</span>
-      </div>
-      <div class="feature-line">Releases all axis motors -- handy after a print or before moving the gantry by hand.</div>
-      <details class="why"><summary></summary><div class="why-body">
-        Real command: <code>axis:turnOff</code>. Update, 14/09/2026: sends cleanly and the printer
-        never rejects it, but a real physical check found no effect -- the gantry stayed tight after
-        sending. Either a required field is missing, or this command does something other than what
-        its name implies. Watch the gantry directly; don't trust "Sent" alone as confirmation.
-      </div></details>
-      <div class="feature-controls">
-        <button class="apply-btn" onclick="disableSteppers()">Disable</button>
-      </div>
-      <div class="control-status" id="stepperResult"></div>
-    </div>
-  </div>
-
-  <div class="card">
-    <h2>Filament (ACE)</h2>
-    <div class="feature-controls" id="aceBoxSelector" hidden>
-      <label>ACE <select id="aceBoxSelect"></select></label>
-    </div>
-    <div class="feature">
-      <div class="feature-head">
-        <span class="feature-name">Feed filament</span>
-        <span class="confidence wire-confirmed">wire-confirmed</span>
-      </div>
-      <div class="feature-line">Loads filament from the given slot.</div>
-      <details class="why"><summary></summary><div class="why-body">
-        Real command: <code>multiColorBox:feedFilament</code> -- field names (<code>box_id</code>/<code>slot_index</code>)
-        confirmed from the firmware's own struct, but the overall payload shape is a best-effort
-        guess, not live-verified. Update, 14/09/2026: sends fine and the printer accepts it without
-        error, but a real test -- first with <code>box_id</code> hardcoded to 0, then with the ACE
-        Pro's own real reported box id -- fed nothing physically either time. The command name is
-        real; the exact shape or precondition it needs still isn't.
-      </div></details>
-      <div class="feature-controls">
-        <span class="control-label">Slot</span>
-        <input type="number" id="feedSlotIndex" value="0" min="0" max="3">
-        <button class="apply-btn" id="feedAceBtn" onclick="feedFilament()" disabled>Feed</button>
-      </div>
-      <div class="control-status" id="feedResult"></div>
-    </div>
-    <div class="feature">
-      <div class="feature-head">
-        <span class="feature-name">Unwind filament</span>
-        <span class="confidence guess">guess</span>
-      </div>
-      <div class="feature-line">A guessed command name -- sending successfully doesn't confirm it's right.</div>
-      <details class="why"><summary></summary><div class="why-body">
-        Guessed command: <code>multiColorBox:unwindFilament</code> -- mirrors the confirmed
-        <code>feedFilament</code> name by symmetry only, no literal match found in the firmware. A
-        genuine separate <code>UnwindFilament</code> controller method does exist, but it's unconfirmed
-        whether it's reachable this way, or only via a still-undeciphered separate API on port 80.
-        Update, 14/09/2026: sends fine, fed nothing -- same result as the confirmed feedFilament name
-        above, which doesn't distinguish "wrong guess" from "right guess, wrong shape/precondition."
-      </div></details>
-      <div class="feature-controls">
-        <span class="control-label">Slot</span>
-        <input type="number" id="unwindSlotIndex" value="0" min="0" max="3">
-        <button class="apply-btn" id="unwindAceBtn" onclick="unwindFilament()" disabled>Unwind</button>
-      </div>
-      <div class="control-status" id="unwindResult"></div>
-    </div>
-  </div>
-
-  <div class="card">
-    <h2>Confirmed not possible</h2>
-    <ul class="unavailable-list">
-      <li>
-        <div class="feature-name">Z-offset / auto-leveling</div>
-        <div class="feature-line">Internal-only dispatcher, no external MQTT gateway (checked, including port 80's separate API).</div>
-      </li>
-      <li>
-        <div class="feature-name">Exclude Object</div>
-        <div class="feature-line">A raw Klipper status field, not an MQTT command -- this app doesn't talk to the Klipper socket directly.</div>
-      </li>
-      <li>
-        <div class="feature-name">Rename files</div>
-        <div class="feature-line">No such command anywhere in the firmware's exposed API.</div>
-      </li>
-      <li>
-        <div class="feature-name">Export a time-lapse video to your PC</div>
-        <div class="feature-line">Confirmed both live (Print &rarr; Videos &rarr; select a video &rarr; Export, on the real touchscreen) and in the firmware's own code: the button calls a plain native file-copy function directly, in-process, from internal storage to a USB drive plugged into the printer -- no MQTT, no HTTP, no API of any kind involved. It doesn't need one: the touchscreen app runs natively on the printer's own Linux system with direct filesystem access to both its own storage and the USB mount, so copying between them needs no network layer at all. That's exactly why it silently does nothing without a USB drive present, and why no remote client -- this app included -- could ever trigger the same thing over the network: there's no command to send, because the real thing being called isn't a command, it's a local file copy.</div>
-      </li>
-    </ul>
-  </div>
-
-
-</div>
-
-<div class="modal-backdrop" id="printerModal" hidden onclick="closePrinterModal(event)">
-  <div class="printer-modal-content">
-    <button class="modal-close" onclick="closePrinterModal(event)">&times;</button>
-    <h2>Printers</h2>
     <div id="printerList"></div>
     <div class="printer-add-row">
-      <input type="text" id="printerFormName" placeholder="Name (e.g. Kobra S1 Max)">
-      <input type="text" id="printerFormHost" placeholder="IP address">
-      <button class="apply-btn" id="printerFormBtn" onclick="submitPrinterForm()">Add printer</button>
+      <label>Name <input type="text" id="printerFormName" placeholder="Kobra S1 Max"></label>
+      <label>IP address <input type="text" id="printerFormHost"></label>
+      <button type="button" class="primary" id="printerFormBtn" onclick="submitPrinterForm()">Add printer</button>
     </div>
-    <div class="control-status" id="printerModalStatus"></div>
-  </div>
-</div>
+    <div class="msg" id="printerModalStatus" role="status"></div>
+  </dialog>
+</main>
+
 <script>
-// Three-state theme model matching the Kobra Time Lapse desktop app (Auto/Light/Dark) --
-// identical to the Home tab's copy of this, same localStorage key, so a choice made on either
-// tab applies to both immediately (this page's own head script also picks it up on next load).
-const THEME_ICONS = { auto: '\u{1F5A5}️', light: '☀️', dark: '\u{1F319}' };
-const THEME_LABELS = { auto: 'Auto', light: 'Light', dark: 'Dark' };
-
-function currentTheme() {
-  try {
-    const stored = localStorage.getItem('theme');
-    return (stored === 'light' || stored === 'dark') ? stored : 'auto';
-  } catch (e) { return 'auto'; }
-}
-
-function renderThemeToggle() {
-  const theme = currentTheme();
-  const btn = document.getElementById('themeToggle');
-  if (!btn) return;
-  btn.textContent = THEME_ICONS[theme];
-  btn.title = `Theme: ${THEME_LABELS[theme]} (click to change)`;
-}
-
-function cycleTheme() {
-  const next = { auto: 'light', light: 'dark', dark: 'auto' }[currentTheme()];
-  try {
-    if (next === 'auto') localStorage.removeItem('theme');
-    else localStorage.setItem('theme', next);
-  } catch (e) {}
-  if (next === 'auto') document.documentElement.removeAttribute('data-theme');
-  else document.documentElement.setAttribute('data-theme', next);
-  renderThemeToggle();
-}
-
-renderThemeToggle();
-
-async function post(url, body) {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  return { ok: res.ok, status: res.status, data: await res.json().catch(() => null) };
-}
-
-
-// Cloud-free: compares the printer's real current version (from /api/status, its own LAN report)
-// against the latest version in a real public firmware mirror. No cloud account or device pairing
-// involved anywhere in this path.
-async function checkPublicFirmware() {
-  const btn = document.getElementById('publicCheckBtn');
-  const statusEl = document.getElementById('publicCheckStatus');
-  const detailEl = document.getElementById('publicCheckDetail');
-  btn.disabled = true;
-  statusEl.textContent = 'Checking...';
-  statusEl.style.color = 'var(--muted)';
-  detailEl.hidden = true;
-  document.getElementById('usbHowTo').hidden = true;
-  try {
-    const [statusRes, latestRes] = await Promise.all([
-      fetch('/api/status', { cache: 'no-store' }),
-      fetch('/api/firmware/public-latest', { cache: 'no-store' }),
-    ]);
-    const status = await statusRes.json();
-    if (!latestRes.ok) {
-      statusEl.textContent = 'Could not reach the public firmware mirror.';
-      statusEl.style.color = 'var(--bad)';
-      return;
-    }
-    const latest = await latestRes.json();
-    const current = status.printerVersion;
-
-    if (!current) {
-      statusEl.textContent = `Latest available: v${latest.version}. Current version not yet known -- open the Home tab once to let it report in.`;
-      statusEl.style.color = 'var(--muted)';
-      return;
-    }
-
-    if (current === latest.version) {
-      statusEl.textContent = `Up to date -- v${current}.`;
-      statusEl.style.color = 'var(--good)';
-    } else {
-      statusEl.textContent = `Update available: v${latest.version} (yours: v${current}).`;
-      statusEl.style.color = 'var(--warn)';
-      document.getElementById('publicCheckChanges').textContent = latest.changes || '';
-      document.getElementById('publicDownloadLink').href = latest.url;
-      detailEl.hidden = false;
-    }
-  } catch (err) {
-    statusEl.textContent = 'Could not reach server.';
-    statusEl.style.color = 'var(--bad)';
-  } finally {
-    btn.disabled = false;
+// One section at a time, chosen by the hash, so links from elsewhere land on the right one.
+const sections = [...document.querySelectorAll('.section')];
+function showSection() {
+  let target = null;
+  try { target = document.getElementById(decodeURIComponent(location.hash.slice(1))); } catch { /* malformed hash */ }
+  const shown = target?.closest('.section') ?? sections[0];
+  for (const section of sections) section.hidden = section !== shown;
+  for (const link of document.querySelectorAll('.sections a')) {
+    const current = link.pathname === location.pathname && link.hash === `#${shown.id}`;
+    if (current) link.setAttribute('aria-current', 'true');
+    else link.removeAttribute('aria-current');
+    const list = link.closest('.sections');
+    if (current) list.scrollLeft = link.offsetLeft - (list.clientWidth - link.offsetWidth) / 2;
   }
+  window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', showSection);
+showSection();
+
+function showAppearance() {
+  const { theme, scheme, schemes } = window.appearance;
+  document.getElementById('themeSelect').value = theme;
+  document.getElementById('schemes').querySelectorAll('input').forEach(input => { input.checked = input.value === scheme; });
+  const custom = /^hue-(\d+)$/.exec(scheme);
+  document.getElementById('schemeHue').value = custom ? custom[1] : schemes[scheme][1];
 }
 
-function showUsbHowTo() {
-  document.getElementById('usbHowTo').hidden = false;
-}
+document.getElementById('schemes').innerHTML = Object.entries(window.appearance.schemes).map(([id, [name, hue, chroma]]) =>
+  `<label class="scheme"><input type="radio" name="scheme" value="${id}"><span class="scheme-colour" style="background:oklch(0.5 ${chroma} ${hue})"></span>${name}</label>`).join('');
+document.getElementById('schemes').addEventListener('change', event => window.appearance.setScheme(event.target.value));
+document.getElementById('themeSelect').addEventListener('change', event => window.appearance.setTheme(event.target.value));
+document.getElementById('schemeHue').addEventListener('input', event => window.appearance.setScheme(`hue-${event.target.value}`));
+document.addEventListener('appearancechange', showAppearance);
+showAppearance();
 
-// Not an active query -- there is no command to ask the printer "check now" (confirmed via
-// Rinkhals' own working reference implementation). This just re-reads whatever the printer's own
-// cloud connection has already reported passively.
-async function checkForUpdates() {
-  const btn = document.getElementById('firmwareCheckBtn');
-  const statusEl = document.getElementById('firmwareStatus');
-  btn.disabled = true;
-  statusEl.textContent = 'Reading current status...';
-  document.getElementById('firmwareRaw').hidden = true;
-  try {
-    const res = await fetch('/api/firmware/check', { method: 'POST' });
-    const result = await res.json();
-    renderFirmwareResult(result, true);
-  } catch (err) {
-    statusEl.textContent = 'Could not reach server.';
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-function renderFirmwareResult(result, isLiveResult) {
-  const statusEl = document.getElementById('firmwareStatus');
-  const rawEl = document.getElementById('firmwareRaw');
-  const lastCheckedEl = document.getElementById('firmwareLastChecked');
-  document.getElementById('printerVersion').textContent = result.printer?.currentVersion || '--';
-  const aceProRow = document.getElementById('aceProVersionRow');
-  if (result.acePro?.currentVersion) {
-    aceProRow.hidden = false;
-    document.getElementById('aceProVersion').textContent = result.acePro.currentVersion;
-  }
-
-  const prefix = isLiveResult ? '' : '(last known) ';
-  statusEl.textContent = result.latestOtaData
-    ? `${prefix}Update info last overheard from the printer's cloud connection at ${new Date(result.latestOtaAt).toLocaleString()} -- see raw output below.`
-    : `${prefix}Nothing overheard yet. This printer only reports update status while its own cloud connection is up, which LAN mode disables -- there is no way to force a check.`;
-
-  if (result.checkedAt) {
-    lastCheckedEl.textContent = `Last checked: ${new Date(result.checkedAt).toLocaleString()}`;
-  }
-
-  if (result.latestOtaData) {
-    rawEl.hidden = false;
-    rawEl.textContent = JSON.stringify(result, null, 2);
-  }
-}
-
-async function loadLastFirmwareCheck() {
-  try {
-    const res = await fetch('/api/firmware/last', { cache: 'no-store' });
-    const result = await res.json();
-    if (result.checkedAt) renderFirmwareResult(result, false);
-  } catch (err) {
-    // No cached result yet, or couldn't reach the server -- leave defaults.
-  }
-}
-
-async function disableSteppers() {
-  const el = document.getElementById('stepperResult');
-  el.textContent = 'Sending...';
-  const r = await post('/api/advanced/disable-steppers');
-  el.textContent = r.ok ? 'Sent -- check the printer.' : 'Failed: no live connection to printer.';
+async function loadVersions() {
+  const status = await fetch('/api/status', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+  document.getElementById('printerVersion').textContent = status?.printerVersion || 'Not reported yet';
+  document.getElementById('aceProVersionRow').hidden = !status?.aceProVersion;
+  document.getElementById('aceProVersion').textContent = status?.aceProVersion || '';
 }
 
 async function queryPosition() {
@@ -763,115 +273,17 @@ async function queryPosition() {
     const res = await fetch('/api/advanced/position');
     if (res.ok) {
       const data = await res.json();
-      el.textContent = 'Response received -- see raw output below.';
+      el.textContent = 'Response received, see the raw output below.';
       rawEl.hidden = false;
       rawEl.textContent = JSON.stringify(data, null, 2);
     } else {
-      el.textContent = 'No response -- no live connection to printer.';
+      el.textContent = 'No response: no live connection to printer.';
     }
   } catch {
     el.textContent = 'Could not reach server.';
   }
 }
 
-function renderAceSelection(boxes) {
-  const selector = document.getElementById('aceBoxSelect');
-  const current = selector.value;
-  const ids = boxes.map(box => String(box.id));
-  if (selector.options.length !== ids.length || ids.some((id, i) => selector.options[i].value !== id)) {
-    selector.replaceChildren(...ids.map(id => new Option(`ACE ${Number(id) + 1}`, id)));
-    if (ids.includes(current)) selector.value = current;
-  }
-  document.getElementById('aceBoxSelector').hidden = ids.length < 2;
-  document.getElementById('feedAceBtn').disabled = document.getElementById('unwindAceBtn').disabled = !ids.length;
-}
-
-async function loadAceSelection() {
-  try {
-    const response = await fetch('/api/status', { cache: 'no-store' });
-    if (!response.ok) return renderAceSelection([]);
-    const status = await response.json();
-    renderAceSelection(status.connectionStatus === 'connected' ? status.aceBoxes ?? [] : []);
-  } catch {
-    renderAceSelection([]);
-  }
-}
-
-loadAceSelection();
-setInterval(loadAceSelection, 5000);
-
-// Fire-and-forget (14/09/2026): live testing showed this genuinely feeds filament on real
-// hardware, but the printer never sends back a reply the app can wait for -- "Sent" is honest
-// here, "confirmed fed" isn't, so watching the printer is still the only real confirmation.
-async function feedFilament() {
-  const el = document.getElementById('feedResult');
-  const slotIndex = parseInt(document.getElementById('feedSlotIndex').value, 10) || 0;
-  el.textContent = 'Sending...';
-  const boxId = Number(document.getElementById('aceBoxSelect').value);
-  const r = await post('/api/advanced/feed-filament', { boxId, slotIndex });
-  el.textContent = r.ok
-    ? 'Sent -- watch the printer to confirm it actually fed.'
-    : 'Failed: no live connection to printer.';
-}
-
-async function unwindFilament() {
-  const el = document.getElementById('unwindResult');
-  const slotIndex = parseInt(document.getElementById('unwindSlotIndex').value, 10) || 0;
-  el.textContent = 'Sending (this is a guess at the command name -- may do nothing)...';
-  const boxId = Number(document.getElementById('aceBoxSelect').value);
-  const r = await post('/api/advanced/unwind-filament', { boxId, slotIndex });
-  el.textContent = r.ok
-    ? "Sent -- but this is still just a guessed command name, so a successful send doesn't confirm it's right. Watch the printer."
-    : 'Failed: no live connection to printer.';
-}
-
-function formatBytes(bytes) {
-  if (bytes == null) return null;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-// Renders exactly like the Home tab's Files list (same classes/layout) rather than a raw JSON
-// dump -- browsed videos should look like the same kind of thing as browsed print files.
-async function listVideos() {
-  const statusEl = document.getElementById('videoListStatus');
-  const listEl = document.getElementById('videoList');
-  statusEl.textContent = 'Loading...';
-  statusEl.hidden = false;
-  listEl.innerHTML = '';
-  try {
-    const res = await fetch('/api/files?target=video&path=/', { cache: 'no-store' });
-    if (!res.ok) {
-      statusEl.textContent = res.status === 503 ? 'No live connection to printer.' : 'Failed to load videos.';
-      return;
-    }
-    const files = await res.json();
-    if (!files.length) {
-      statusEl.textContent = 'No videos found.';
-      return;
-    }
-    statusEl.hidden = true;
-    for (const f of files) {
-      const row = document.createElement('div');
-      row.className = 'file-row';
-      const meta = [formatBytes(f.sizeBytes), f.modifiedAt ? new Date(f.modifiedAt).toLocaleString('en-AU') : null]
-        .filter(Boolean).join(' · ');
-      row.innerHTML = `
-        <div class="file-info">
-          <div class="file-name">${f.fileName}</div>
-          <div class="file-meta">${meta}</div>
-        </div>`;
-      listEl.appendChild(row);
-    }
-  } catch {
-    statusEl.textContent = 'Could not reach server.';
-  }
-}
-
-loadLastFirmwareCheck();
-
-// Multi-printer support (14/09/2026) -- identical to the Home tab's copy of this, same API,
-// so switching printers on either tab is reflected on both.
 let editingPrinterId = null;
 
 async function loadPrinters() {
@@ -901,9 +313,9 @@ function renderPrinterList(printers) {
         <div class="printer-host">${p.host}</div>
       </div>
       <div class="printer-actions">
-        ${p.active ? '' : `<button onclick="switchPrinter('${p.id}')">Activate</button>`}
-        <button onclick="startEditPrinter('${p.id}', '${p.name.replace(/'/g, "\\'")}', '${p.host}')">Edit</button>
-        <button class="delete-btn" onclick="deletePrinter('${p.id}')">Delete</button>
+        ${p.active ? '' : `<button type="button" class="secondary" onclick="switchPrinter('${p.id}')">Activate</button>`}
+        <button type="button" class="secondary" onclick="startEditPrinter('${p.id}', '${p.name.replace(/'/g, "\\'")}', '${p.host}')">Edit</button>
+        <button type="button" class="secondary danger" onclick="deletePrinter('${p.id}')">Delete</button>
       </div>
     </div>`).join('') || '<div class="file-list-status">No printers yet.</div>';
 }
@@ -911,13 +323,14 @@ function renderPrinterList(printers) {
 function openPrinterModal() {
   cancelEditPrinter();
   loadPrinters();
-  document.getElementById('printerModal').hidden = false;
+  document.getElementById('printerModal').showModal();
 }
 
 function closePrinterModal(e) {
-  if (e.target.id === 'printerModal' || e.target.className === 'modal-close') {
-    document.getElementById('printerModal').hidden = true;
-  }
+  const dialog = document.getElementById('printerModal');
+  const box = dialog.getBoundingClientRect();
+  const outside = e.target === dialog && (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom);
+  if (outside || e.target.closest('.modal-close')) dialog.close();
 }
 
 function startEditPrinter(id, name, host) {
@@ -983,11 +396,11 @@ async function switchPrinter(id) {
     const response = await fetch(`/api/printers/${id}/activate`, { method: 'POST' });
     if (response.ok) {
       renderAceSelection([]);
-      loadAceSelection();
+      loadVersions();
     }
     await loadPrinters();
   } catch (err) {
-    // Nothing further to do here -- the user will notice via the Home tab if this failed.
+    // Nothing further to do here -- the user will notice on the Print page if this failed.
   }
 }
 
@@ -997,7 +410,7 @@ loadPrinters();
 let authSettings = null;
 async function loadAuth() {
   const res = await fetch('/api/settings/auth', { cache: 'no-store' });
-  if (!res.ok) return;
+  if (!res.ok) { document.getElementById('authCurrent').textContent = 'Could not load the login settings.'; return; }
   authSettings = await res.json();
   const a = authSettings, o = a.oidc;
   document.getElementById('authMode').value = a.mode;
@@ -1071,7 +484,7 @@ loadAuth();
 let haHasPassword = false;
 async function loadHa() {
   const res = await fetch('/api/settings/home-assistant', { cache: 'no-store' });
-  if (!res.ok) return;
+  if (!res.ok) { document.getElementById('haStatus').textContent = 'Could not load these settings.'; return; }
   const h = await res.json();
   const set = (id, v) => { const el = document.getElementById(id); if (document.activeElement !== el) el.value = v ?? ''; };
   document.getElementById('haEnabled').checked = h.enabled;
@@ -1084,7 +497,7 @@ async function loadHa() {
   st.textContent = !h.enabled ? 'Off.'
     : h.status.connected ? 'Connected to the broker.'
     : 'Not connected' + (h.status.lastError ? ': ' + h.status.lastError : '') + '. Retrying automatically.';
-  st.style.color = h.enabled && !h.status.connected ? 'var(--bad, #dc2626)' : '';
+  st.style.color = h.enabled && !h.status.connected ? 'var(--bad)' : '';
   const env = document.getElementById('haEnvNote');
   env.hidden = h.fromEnvironment.length === 0;
   env.textContent = 'Set by environment variables: ' + h.fromEnvironment.map(k => 'HomeAssistant__' + k).join(', ');

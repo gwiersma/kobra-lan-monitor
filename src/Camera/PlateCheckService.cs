@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>The last camera check of a printer's plate.</summary>
 public record PlateCheckResult(string Status, double? ChangedPercent, DateTimeOffset CheckedAt, string? Message = null)

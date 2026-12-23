@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>
 /// Proxies the printer's camera as a genuine live MJPEG stream (multipart/x-mixed-replace), which

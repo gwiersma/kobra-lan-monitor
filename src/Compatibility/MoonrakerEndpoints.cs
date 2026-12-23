@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>
 /// The part of Moonraker's API that OrcaSlicer's "Moonraker" printer agent (OrcaSlicer 2.5+,
@@ -135,10 +135,10 @@ internal static class MoonrakerEndpoints
                 components = new[] { "database", "file_manager", StartOptionsField, "kobra_dry_during" },
                 failed_components = Array.Empty<string>(),
                 warnings = Array.Empty<string>(),
-                moonraker_version = "v0.9.3-kobra-lan-monitor",
+                moonraker_version = "v0.9.3-kobracharmer",
                 api_version = new[] { 1, 5, 0 },
                 api_version_string = "1.5.0",
-                machine_name = appSettings.ActivePrinter?.Name ?? state.SlicerPrinterModel?.Name ?? "Kobra LAN Monitor",
+                machine_name = appSettings.ActivePrinter?.Name ?? state.SlicerPrinterModel?.Name ?? "Kobracharmer",
                 kobra_drying = new
                 {
                     minMinutes = DryingPresets.MinMinutes,

@@ -1,4 +1,4 @@
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>Registers a shifted plate using distinctive marks distributed across the empty reference.</summary>
 internal static class PlateAlignment

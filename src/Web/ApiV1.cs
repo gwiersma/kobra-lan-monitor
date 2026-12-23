@@ -1,4 +1,4 @@
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>
 /// Stable, token-authenticated API for home automation (Home Assistant's `rest`, `rest_command`
@@ -41,7 +41,7 @@ public static class ApiV1
         string? DryingPreset,
         IReadOnlyList<AceSlotStatus> Slots);
 
-    public record AceSlotStatus(int Slot, string Type, string Color, int? RemainingPercent, bool Ready);
+    public record AceSlotStatus(int Slot, string Type, string Color, int? RemainingPercent, bool Ready, int? RemainingGrams = null);
 
     public record QueueStatus(
         int Waiting,
@@ -103,7 +103,7 @@ public static class ApiV1
         DryingRemainingMinutes: box.DryingRemainingMinutes,
         DryingPreset: box.SuggestedDryingPreset,
         Slots: (box.Slots ?? []).OrderBy(slot => slot.Index)
-            .Select(slot => new AceSlotStatus(slot.Index + 1, slot.Type, slot.ColorHex, slot.RemainingPercent, slot.Usable && slot.Type != ""))
+            .Select(slot => new AceSlotStatus(slot.Index + 1, slot.Type, slot.ColorHex, slot.RemainingPercent, slot.Usable && slot.Type != "", slot.RemainingGrams))
             .ToArray());
 
     // Limits match what the printer itself accepts in Slicer Next; anything outside is refused

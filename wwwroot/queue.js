@@ -1,19 +1,13 @@
 // Queue page script (moved out of queue.html, #62). Classic script: its top-level functions stay
 // global, for the inline onclick handlers and for slicer.js, slice-preview.js and ace-mapping.js (window.refresh).
-const THEME_ICONS = { auto: '\u{1F5A5}️', light: '☀️', dark: '\u{1F319}' };
-function currentTheme() {
-  try { const s = localStorage.getItem('theme'); return (s === 'light' || s === 'dark') ? s : 'auto'; }
-  catch (e) { return 'auto'; }
-}
-function renderThemeToggle() { document.getElementById('themeToggle').textContent = THEME_ICONS[currentTheme()]; }
-function cycleTheme() {
-  const next = { auto: 'light', light: 'dark', dark: 'auto' }[currentTheme()];
-  try { next === 'auto' ? localStorage.removeItem('theme') : localStorage.setItem('theme', next); } catch (e) {}
-  if (next === 'auto') document.documentElement.removeAttribute('data-theme');
-  else document.documentElement.setAttribute('data-theme', next);
-  renderThemeToggle();
-}
-renderThemeToggle();
+const icon = shape => `<svg viewBox="0 0 24 24" aria-hidden="true">${shape}</svg>`;
+const ICONS = {
+  up: icon('<path d="M12 19V5M6 11l6-6 6 6"/>'),
+  down: icon('<path d="M12 5v14M6 13l6 6 6-6"/>'),
+  plus: icon('<path d="M12 5v14M5 12h14"/>'),
+  minus: icon('<path d="M5 12h14"/>'),
+  model: icon('<path d="M12 3 4 7.5v9L12 21l8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/>'),
+};
 
 const STATUS_LABELS = {
   Held: 'On hold', Queued: 'Queued', Uploading: 'Uploading', Starting: 'Starting', Printing: 'Printing',
@@ -37,7 +31,7 @@ function render(view) {
   startDefaults = view.startDefaults;
   const busy = ['Uploading', 'Starting', 'Printing'];
   document.getElementById('printerLine').textContent = view.printerId
-    ? `${view.printerName} · ${view.printerConnected ? (view.printerStateLabel || 'connected') : 'not connected'}`
+    ? `${view.printerName}, ${view.printerConnected ? (view.printerStateLabel || 'connected') : 'not connected'}`
     : 'No printer configured.';
 
   const waiting = view.jobs.filter(j => j.status === 'Queued').length;
@@ -48,7 +42,11 @@ function render(view) {
   const btn = document.getElementById('plateBtn');
   const title = document.getElementById('plateTitle');
   const hint = document.getElementById('plateHint');
+  const connected = Boolean(view.printerConnected);
   card.classList.toggle('clear', view.plateClear);
+  // The question takes the full width only while it holds up a waiting job.
+  card.classList.toggle('blocking', connected && !view.plateClear && !active && !printerBusy && !view.paused && waiting > 0);
+  card.classList.toggle('offline', Boolean(view.printerId) && !connected && !view.plateClear);
   if (view.plateClear) {
     title.textContent = 'Plate confirmed clear';
     hint.textContent = waiting ? 'The next job starts as soon as the printer is idle.' : 'Add a job and it will start right away.';
@@ -95,67 +93,129 @@ function render(view) {
   const history = view.jobs.filter(j => j.status === 'Failed' || (showCompleted && j.status === 'Completed'))
     .sort((a, b) => new Date(b.finishedAt || 0) - new Date(a.finishedAt || 0));
 
-  const list = document.getElementById('jobs');
+  renderTotals(upcoming.filter(j => j.status !== 'Held'), upcoming.filter(j => j.status === 'Held').length);
+  renderOutsidePrint(printerBusy && !active);
+
   let pos = 0;
-  list.innerHTML = upcoming.length ? upcoming.map(j => {
+  setList('jobs', upcoming.length ? upcoming.map(j => {
     const isPending = ['Queued', 'Held'].includes(j.status);
     const idx = pending.indexOf(j);
     if (j.status === 'Queued') pos++;
-    const copyInfo = j.copies > 1 ? `copy ${Math.min(j.copiesDone + 1, j.copies)}/${j.copies}` : '';
-    const status = j.status === 'Queued' && j.prePrintDrying && !j.prePrintDrying.complete
-      ? 'Drying before print' : STATUS_LABELS[j.status] || j.status;
-    const meta = [copyInfo, fmtSize(j.sizeBytes),
-      j.startedAt && !isPending ? 'started ' + fmtTime(j.startedAt) : 'added ' + fmtTime(j.addedAt)].filter(Boolean).join(' · ');
+    const drying = j.status === 'Queued' && j.prePrintDrying && !j.prePrintDrying.complete;
+    const status = drying ? 'Drying before print' : STATUS_LABELS[j.status] || j.status;
+    const meta = [j.copies > 1 ? `copy ${Math.min(j.copiesDone + 1, j.copies)} of ${j.copies}` : '', fmtSize(j.sizeBytes),
+      j.startedAt && !isPending ? 'started ' + fmtTime(j.startedAt) : 'added ' + fmtTime(j.addedAt)].filter(Boolean).join(', ');
     const id = esc(j.id);
-    const controls = isPending ? `
-        <button class="icon-btn" title="Move up" aria-label="Move up" ${idx === 0 ? 'disabled' : ''} onclick="moveJob('${id}','up')">↑</button>
-        <button class="icon-btn" title="Move down" aria-label="Move down" ${idx === pending.length - 1 ? 'disabled' : ''} onclick="moveJob('${id}','down')">↓</button>` : '';
-    const copies = j.status === 'Printing' || j.status === 'Starting' || j.status === 'Uploading' || isPending ? `
-        <span class="copies" title="Copies">
-          <button class="icon-btn" aria-label="Fewer copies" ${j.copies <= Math.max(1, j.copiesDone + 1) ? 'disabled' : ''} onclick="setCopies('${id}', ${j.copies - 1})">−</button>
-          <span>${j.copies}×</span>
-          <button class="icon-btn" aria-label="More copies" onclick="setCopies('${id}', ${j.copies + 1})">+</button>
-        </span>` : '';
-    return `<li class="job">
+    const name = esc(j.fileName);
+    return `<li class="job${isPending ? '' : ' now'}${j.status === 'Held' ? ' held' : ''}" data-id="${id}">
       <div class="job-pos">${j.status === 'Queued' ? pos : ''}</div>
       ${jobThumb(j)}
       <div class="job-main">
-        <div class="job-name">${esc(j.fileName)}</div>
-        <div class="job-meta"><span class="badge ${esc(j.status)}">${esc(status)}</span>${esc(meta)}</div>
+        <h3 class="job-name">${name}</h3>
         ${jobFacts(j)}
+        <div class="job-meta">${j.status === 'Queued' && !drying ? '' : `<span class="badge ${drying ? 'Drying' : esc(j.status)}">${esc(status)}</span>`}${esc(meta)}</div>
+        ${isPending ? '' : progressLine()}
       </div>
+      ${jobSize(j)}
       <div class="job-controls">
-        ${j.status === 'Held' ? `<button class="release-btn" onclick="releaseJob('${id}')">Release</button>` : ''}
-        ${isPending && hasFilaments(j) ? aceButton(j, id) : ''}
-        ${isPending ? `<button class="release-btn" title="Start options" onclick="startOptions.open('${id}')">${j.startOptions ? 'Options ✓' : 'Options'}</button>` : ''}
-        <button class="release-btn" title="View in 3D" onclick="view3d('${id}')">3D</button>
-        ${controls}${copies}
-        ${isPending ? `<button class="remove-btn" title="Remove" aria-label="Remove ${esc(j.fileName)}" onclick="removeJob('${id}')">✕</button>` : ''}
+        ${j.status === 'Held' ? `<button class="primary" onclick="releaseJob('${id}')">Release</button>` : ''}
+        <span class="copies" role="group" aria-label="Copies">
+          <button class="icon-btn" aria-label="Fewer copies" title="Fewer copies" ${j.copies <= Math.max(1, j.copiesDone + 1) ? 'disabled' : ''} onclick="setCopies('${id}', ${j.copies - 1})">${ICONS.minus}</button>
+          <span>${j.copies === 1 ? '1 copy' : j.copies + ' copies'}</span>
+          <button class="icon-btn" aria-label="More copies" title="More copies" onclick="setCopies('${id}', ${j.copies + 1})">${ICONS.plus}</button>
+        </span>
+        ${isPending ? `<span class="order" role="group" aria-label="Order">
+          <button class="icon-btn" title="Move up" aria-label="Move up" ${idx === 0 ? 'disabled' : ''} onclick="moveJob('${id}','up')">${ICONS.up}</button>
+          <button class="icon-btn" title="Move down" aria-label="Move down" ${idx === pending.length - 1 ? 'disabled' : ''} onclick="moveJob('${id}','down')">${ICONS.down}</button>
+        </span>` : ''}
+        <span class="job-more">
+          ${isPending && hasFilaments(j) ? aceButton(j, id) : ''}
+          ${isPending ? `<button class="quiet" onclick="startOptions.open('${id}')">${j.startOptions ? 'Start options (set)' : 'Start options'}</button>` : ''}
+          <button class="quiet" onclick="view3d('${id}')">View in 3D</button>
+          ${isPending ? `<button class="quiet danger" aria-label="Remove ${name}" onclick="removeJob('${id}')">Remove</button>` : ''}
+        </span>
       </div>
     </li>`;
-  }).join('') : '<li class="empty">Nothing waiting. Add G-code above or send it from your slicer.</li>';
+  }).join('') : '<li class="empty"><strong>Nothing waiting</strong>Add G-code here or send it from your slicer.</li>');
 
-  const hist = document.getElementById('history');
-  hist.innerHTML = history.length ? history.map(j => {
+  setList('history', history.length ? history.map(j => {
     const id = esc(j.id);
-    const meta = [j.copies > 1 ? `${j.copiesDone}/${j.copies} copies` : '', fmtTime(j.finishedAt),
-      fmtDuration(j.startedAt, j.finishedAt)].filter(Boolean).join(' · ');
-    return `<li class="job history">
+    const name = esc(j.fileName);
+    const meta = [j.copies > 1 ? `${j.copiesDone} of ${j.copies} copies` : '', fmtTime(j.finishedAt),
+      fmtDuration(j.startedAt, j.finishedAt)].filter(Boolean).join(', ');
+    return `<li class="job history" data-id="${id}">
       ${jobThumb(j)}
       <div class="job-main">
-        <div class="job-name">${esc(j.fileName)}</div>
+        <h3 class="job-name">${name}</h3>
         <div class="job-meta"><span class="badge ${esc(j.status)}">${esc(STATUS_LABELS[j.status] || j.status)}</span>${esc(meta)}</div>
-        ${jobFacts(j)}
         ${j.error ? `<div class="job-error">${esc(j.error)}</div>` : ''}
+        ${jobFacts(j, true)}
       </div>
       <div class="job-controls">
-        <button class="release-btn" onclick="requeueJob('${id}')">${j.status === 'Failed' ? 'Retry' : 'Print again'}</button>
-        <button class="release-btn" title="View in 3D" onclick="view3d('${id}')">3D</button>
-        <button class="remove-btn" title="Delete" aria-label="Delete ${esc(j.fileName)}" onclick="removeJob('${id}', true)">✕</button>
+        <button class="secondary" onclick="requeueJob('${id}')">${j.status === 'Failed' ? 'Retry' : 'Print again'}</button>
+        <button class="quiet" onclick="view3d('${id}')">View in 3D</button>
+        <button class="quiet danger" aria-label="Delete ${name}" onclick="removeJob('${id}', true)">Delete</button>
       </div>
     </li>`;
   }).join('') : `<li class="empty">${!showCompleted && view.jobs.some(j => j.status === 'Completed')
-    ? 'Completed prints are hidden.' : 'No finished jobs yet.'}</li>`;
+    ? 'Completed prints are hidden.' : 'No finished jobs yet.'}</li>`);
+}
+
+// Leaves an unchanged list alone, and keeps the keyboard focus when it does change.
+const shownLists = {};
+function setList(id, html) {
+  if (shownLists[id] === html) return;
+  shownLists[id] = html;
+  const list = document.getElementById(id);
+  const focused = list.contains(document.activeElement) ? document.activeElement : null;
+  const row = focused?.closest('[data-id]');
+  const label = focused && (focused.getAttribute('aria-label') || focused.textContent);
+  list.innerHTML = html;
+  if (!row) return;
+  const again = [...list.querySelectorAll('[data-id]')].find(item => item.dataset.id === row.dataset.id);
+  [...again?.querySelectorAll('button') ?? []]
+    .find(button => (button.getAttribute('aria-label') || button.textContent) === label)?.focus();
+}
+
+function renderTotals(jobs, held) {
+  const left = j => Math.max(1, j.copies - j.copiesDone);
+  const prints = jobs.reduce((sum, j) => sum + left(j), 0);
+  // A sum over jobs without slicer data would be too low, so it says "at least".
+  const sum = key => {
+    const known = jobs.filter(j => j.metadata?.[key] != null);
+    return known.length && [known.reduce((total, j) => total + j.metadata[key] * left(j), 0), known.length < jobs.length ? 'at least ' : ''];
+  };
+  const time = sum('estimatedSeconds');
+  // The running copy only counts for what is left of it.
+  const running = jobs.find(j => j.status === 'Printing');
+  if (time && running?.metadata?.estimatedSeconds != null && printerStatus?.remainTimeSeconds > 0)
+    time[0] += printerStatus.remainTimeSeconds - running.metadata.estimatedSeconds;
+  const weight = sum('filamentGrams');
+  document.getElementById('queueTotals').hidden = !prints && !held;
+  document.getElementById('totalTime').textContent = time ? time[1] + fmtSeconds(time[0]) : '–';
+  document.getElementById('totalWeight').textContent = weight ? `${weight[1]}${Math.round(weight[0])} g` : '–';
+  document.getElementById('totalPrints').textContent = prints;
+  document.getElementById('heldTotal').hidden = !held;
+  document.getElementById('totalHeld').textContent = held;
+}
+
+// The live progress of the running print, from the same status the Print page uses.
+let printerStatus = null;
+function progressLine() {
+  const s = printerStatus;
+  if (s?.connectionStatus !== 'connected' || !(s.progress > 0)) return '';
+  const percent = Math.min(100, Math.round(s.progress));
+  const text = [`${percent}%`, s.remainTimeSeconds ? `${fmtSeconds(s.remainTimeSeconds)} left` : ''].filter(Boolean).join(', ');
+  return `<div class="job-progress"><progress max="100" value="${percent}" aria-label="Print progress"></progress><span>${text}</span></div>`;
+}
+
+// A print that was started outside the queue also holds it up.
+function renderOutsidePrint(show) {
+  const box = document.getElementById('nowOutside');
+  box.hidden = !show;
+  const html = show ? `<strong>${esc(printerStatus?.filename || 'The printer is busy')}</strong>
+    <span>${esc(lastView.printerStateLabel || 'Printing')}. This print was not started from the queue.</span>${progressLine()}` : '';
+  if (box.dataset.html !== html) { box.dataset.html = html; box.innerHTML = html; }
 }
 
 function fmtSeconds(sec) {
@@ -164,32 +224,39 @@ function fmtSeconds(sec) {
   return h ? `${h}h ${m}m` : `${Math.max(1, m)} min`;
 }
 
-// What the slicer said: "16 min · 3.1 g · ● PLA · 100 layers"
-function jobFacts(j) {
+// Time and weight, at the right of a job.
+function jobSize(j) {
+  const m = j.metadata || {};
+  return `<div class="job-size">
+    ${m.estimatedSeconds != null ? `<strong>${esc(fmtSeconds(m.estimatedSeconds))}</strong>` : ''}
+    ${m.filamentGrams != null ? `<span>${esc(m.filamentGrams.toFixed(1))} g</span>` : ''}
+    ${j.copies > 1 && (m.estimatedSeconds != null || m.filamentGrams != null) ? '<span>per copy</span>' : ''}
+  </div>`;
+}
+
+// What else the slicer said: filaments, layers and the start options.
+function jobFacts(j, withSize = false) {
   const m = j.metadata;
-  if (!m) return '';
   const parts = [];
-  if (m.estimatedSeconds != null) parts.push(esc(fmtSeconds(m.estimatedSeconds)));
-  if (m.filamentGrams != null) parts.push(esc(m.filamentGrams.toFixed(1)) + ' g');
-  if (m.filamentTypes?.length) {
-    parts.push(m.filamentTypes.map((t, i) => {
-      const c = m.filamentColours?.[i];
-      const sw = c && /^#[0-9a-f]{3,8}$/i.test(c) ? `<span class="swatch" style="background:${c}"></span>` : '';
-      return sw + esc(t);
-    }).join(' '));
+  for (const [i, type] of (m?.filamentTypes ?? []).entries()) {
+    const c = m.filamentColours?.[i];
+    const swatch = c && /^#[0-9a-f]{3,8}$/i.test(c) ? `<span class="swatch" style="background:${c}"></span>` : '';
+    parts.push(swatch + esc(type));
   }
-  if (m.layerCount != null) parts.push(esc(m.layerCount) + ' layers');
-  const start = window.startOptions?.describe(j, startDefaults);
+  if (withSize && m?.estimatedSeconds != null) parts.push(esc(fmtSeconds(m.estimatedSeconds)));
+  if (withSize && m?.filamentGrams != null) parts.push(esc(m.filamentGrams.toFixed(1)) + ' g');
+  if (m?.layerCount != null) parts.push(esc(m.layerCount) + ' layers');
+  const start = m && window.startOptions?.describe(j, startDefaults);
   if (start) parts.push('Start: ' + esc(start));
-  return parts.length ? `<div class="job-facts">${parts.join(' · ')}</div>` : '';
+  return parts.length ? `<div class="job-facts">${parts.map(part => `<span>${part}</span>`).join('')}</div>` : '';
 }
 
 // The ACE slots button; a warning (wrong material, empty slot, too little filament left) shows on it (#58).
 function aceButton(j, id) {
   const warnings = lastView?.aceWarnings?.[j.id] || [];
-  const label = (j.slotMapping ? 'Slots ✓' : 'Slots') + (warnings.length ? ' ⚠' : '');
+  const label = warnings.length ? 'Check slots' : j.slotMapping ? 'Slots (set)' : 'Slots';
   const title = warnings.length ? warnings.join('\n') : 'ACE slots';
-  return `<button class="release-btn${warnings.length ? ' warn' : ''}" title="${esc(title)}" onclick="aceMapping.open('${id}')">${esc(label)}</button>`;
+  return `<button class="quiet${warnings.length ? ' warn' : ''}" title="${esc(title)}" onclick="aceMapping.open('${id}')">${esc(label)}</button>`;
 }
 
 // G-code that names its filaments can be mapped to ACE slots (#25).
@@ -198,16 +265,25 @@ function hasFilaments(j) {
   return (m.filamentColours?.length || m.filamentTypes?.length || m.filamentMmPerFilament?.length) > 0;
 }
 
-// The G-code's own thumbnail, or one the server renders from the toolpath (#26); a placeholder if neither works.
 // The print in 3D (#78), in the layer viewer.
 function view3d(id) {
   const job = lastView?.jobs.find(item => item.id === id);
   if (job) window.layerViewer?.open(id, job.fileName, job.metadata?.filamentColours?.[0]);
 }
 
+// The G-code's own thumbnail, or one the server renders from the toolpath (#26); a placeholder if neither works.
 function jobThumb(j) {
-  return `<img class="job-thumb" loading="lazy" alt="View ${esc(j.fileName)} in 3D" title="View in 3D" onclick="view3d('${esc(j.id)}')" src="/api/queue/${encodeURIComponent(j.id)}/thumbnail"
-    onerror="this.replaceWith(Object.assign(document.createElement('div'), { className: 'job-thumb none', textContent: '▦' }))">`;
+  return `<button class="job-thumb" aria-label="View ${esc(j.fileName)} in 3D" title="View in 3D" onclick="view3d('${esc(j.id)}')">${ICONS.model}
+    <img loading="lazy" alt="" src="/api/queue/${encodeURIComponent(j.id)}/thumbnail" onload="this.classList.remove('waiting')" onerror="retryThumb(this)"></button>`;
+}
+
+// The server renders missing thumbnails in the background (#59), so ask again for a while.
+function retryThumb(img) {
+  img.classList.add('waiting');
+  const tries = Number(img.dataset.tries || 0) + 1;
+  img.dataset.tries = tries;
+  if (tries > 40) return;
+  setTimeout(() => { if (img.isConnected) img.src = img.src.split('?')[0] + '?try=' + tries; }, 3000);
 }
 
 function fmtDuration(from, to) {
@@ -239,7 +315,9 @@ const setPaused = paused => postJson(paused ? '/api/queue/pause' : '/api/queue/r
 
 async function refresh() {
   try {
-    const res = await fetch('/api/queue');
+    const [res, status] = await Promise.all([fetch('/api/queue'),
+      fetch('/api/status', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null)]);
+    printerStatus = status;
     if (res.redirected || res.status === 401) { location.href = '/login'; return; }
     if (res.ok) render(await res.json());
   } catch (e) { /* keep last view; next poll retries */ }
@@ -256,32 +334,68 @@ async function clearQueue() {
   refresh();
 }
 
+let msgTimer;
 function setMsg(text, kind) {
   const el = document.getElementById('uploadMsg');
   el.textContent = text;
-  el.className = 'msg' + (kind ? ' ' + kind : '');
+  el.className = 'msg toast' + (kind ? ' ' + kind : '');
+  clearTimeout(msgTimer);
+  msgTimer = setTimeout(() => { el.textContent = ''; }, kind === 'err' ? 20000 : 6000);
 }
 
 async function uploadFiles(files) {
   const label = document.getElementById('uploadLabel');
+  const added = [], failed = [];
   for (const file of files) {
-    if (!/\.gcode(?:\.3mf)?$/i.test(file.name)) { setMsg(`${file.name}: only .gcode and .gcode.3mf files can be queued.`, 'err'); continue; }
+    if (!/\.gcode(?:\.3mf)?$/i.test(file.name)) { failed.push(`${file.name}: only .gcode and .gcode.3mf files can be queued.`); continue; }
     label.textContent = `Uploading ${file.name}…`;
     const form = new FormData();
     form.append('file', file);
     try {
       const res = await fetch('/api/queue', { method: 'POST', body: form });
       const body = await res.json().catch(() => null);
-      if (res.ok) setMsg(`Added ${file.name}.`, 'ok');
-      else setMsg(`${file.name}: ${body?.error || 'upload failed (' + res.status + ')'}`, 'err');
+      if (res.ok) added.push(file.name);
+      else failed.push(`${file.name}: ${body?.error || 'upload failed (' + res.status + ')'}`);
     } catch (e) {
-      setMsg(`${file.name}: could not reach the server.`, 'err');
+      failed.push(`${file.name}: could not reach the server.`);
     }
   }
+  if (added.length || failed.length)
+    setMsg([...failed, added.length ? `Added ${added.join(', ')}.` : ''].filter(Boolean).join('\n'), failed.length ? 'err' : 'ok');
   label.textContent = 'Add G-code to queue';
   document.getElementById('fileInput').value = '';
   refresh();
 }
+
+// Files can be dropped anywhere on the page: G-code goes to the queue, a model to the built-in slicer.
+function dropFiles(files) {
+  const models = files.filter(file => /\.(stl|step|stp|3mf)$/i.test(file.name) && !/\.gcode\.3mf$/i.test(file.name));
+  const slicing = !document.getElementById('builtInSlicer').hidden && !document.getElementById('sliceControls').hidden
+    && !document.getElementById('chooseSliceFile').disabled;
+  const model = slicing && models[0];
+  const rest = files.filter(file => file !== model);
+  if (rest.length) uploadFiles(rest);
+  if (!model) return;
+  const transfer = new DataTransfer();
+  transfer.items.add(model);
+  const input = document.getElementById('sliceFile');
+  input.files = transfer.files;
+  input.dispatchEvent(new Event('change'));
+}
+
+let dragDepth = 0;
+const dropZone = document.getElementById('dropZone');
+const dragsFiles = event => event.dataTransfer?.types.includes('Files') && !document.querySelector('dialog[open]');
+document.addEventListener('dragenter', event => { if (dragsFiles(event)) { dragDepth++; dropZone.classList.add('over'); } });
+document.addEventListener('dragleave', event => { if (dragsFiles(event) && --dragDepth <= 0) { dragDepth = 0; dropZone.classList.remove('over'); } });
+document.addEventListener('dragover', event => { if (event.dataTransfer?.types.includes('Files')) event.preventDefault(); });
+document.addEventListener('drop', event => {
+  if (!event.dataTransfer?.types.includes('Files')) return;
+  event.preventDefault();
+  dragDepth = 0;
+  dropZone.classList.remove('over');
+  if (dragsFiles(event)) dropFiles([...event.dataTransfer.files]);
+});
 
 async function removeJob(id, fromHistory) {
   const job = lastView?.jobs.find(j => j.id === id);

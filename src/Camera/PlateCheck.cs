@@ -1,5 +1,5 @@
 
-namespace KobraLanMonitor;
+namespace Kobracharmer;
 
 /// <summary>
 /// Camera check of the build plate (#81), per printer. The plate area is a polygon or a rectangle

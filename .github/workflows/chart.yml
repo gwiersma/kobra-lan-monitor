@@ -17,12 +17,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: azure/setup-helm@v5
-      - run: helm lint charts/kobra-lan-monitor
-      - run: helm template ci charts/kobra-lan-monitor --set ingress.enabled=true > /dev/null
-      - run: helm lint charts/kobra-lan-monitor --set slicer.mode=sidecar
-      - run: helm lint charts/kobra-lan-monitor --set slicer.enabled=false
+      - run: helm lint charts/kobracharmer
+      - run: helm template ci charts/kobracharmer --set ingress.enabled=true > /dev/null
+      - run: helm lint charts/kobracharmer --set slicer.mode=sidecar
+      - run: helm lint charts/kobracharmer --set slicer.enabled=false
       # Large numbers must not render in float notation (1000000 -> "1e+06" crashed the slicer).
-      - run: "! helm template ci charts/kobra-lan-monitor | grep -nE '[0-9]e[+-][0-9]'"
+      - run: "! helm template ci charts/kobracharmer | grep -nE '[0-9]e[+-][0-9]'"
 
   publish:
     # Releases only: v1.2.3 publishes chart 1.2.3 with appVersion 1.2.3 (the matching image tag).
@@ -39,13 +39,13 @@ jobs:
       - name: Set chart version from the tag
         run: |
           version="${GITHUB_REF_NAME#v}"
-          sed -i "s/^version: .*/version: ${version}/; s/^appVersion: .*/appVersion: \"${version}\"/" charts/kobra-lan-monitor/Chart.yaml
-          cat charts/kobra-lan-monitor/Chart.yaml
+          sed -i "s/^version: .*/version: ${version}/; s/^appVersion: .*/appVersion: \"${version}\"/" charts/kobracharmer/Chart.yaml
+          cat charts/kobracharmer/Chart.yaml
 
       - name: Log in to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
 
       - name: Package and push
         run: |
-          helm package charts/kobra-lan-monitor -d dist
-          helm push dist/kobra-lan-monitor-*.tgz "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"
+          helm package charts/kobracharmer -d dist
+          helm push dist/kobracharmer-*.tgz "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"
