@@ -4,7 +4,7 @@
 
 Run your Anycubic Kobra from the browser: watch the print, dry filament, and queue the next job. Kobracharmer talks to the printer over your own network, with the same local protocol as Anycubic Slicer Next. It needs no cloud account and no Anycubic app.
 
-![The dashboard during a print, while the ACE dries filament](docs/images/dashboard.png)
+![The Print page during a print, while the ACE dries filament](docs/images/dashboard.png)
 
 *Screenshots use sample data and a drawn camera picture.*
 
@@ -21,7 +21,7 @@ Run your Anycubic Kobra from the browser: watch the print, dry filament, and que
 <table>
   <tr>
     <td width="68%"><img src="docs/images/queue.png" alt="The print queue with a job waiting for an empty plate"></td>
-    <td><img src="docs/images/phone.png" alt="The dashboard on a phone in the dark theme"></td>
+    <td><img src="docs/images/phone.png" alt="The Print page on a phone"></td>
   </tr>
 </table>
 
