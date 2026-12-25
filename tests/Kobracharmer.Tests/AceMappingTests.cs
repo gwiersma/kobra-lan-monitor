@@ -109,4 +109,16 @@ public class AceMappingTests
     [InlineData("PLA", "PETG", false)]
     [InlineData(null, "ABS", true)]
     public void Material_families(string? a, string b, bool same) => Assert.Equal(same, AceMapping.SameFamily(a, b));
+
+    [Fact]
+    public void A_stored_file_without_known_gcode_takes_one_slot()
+    {
+        AceBox[] boxes = [new(0, null, null, [new(0, "PLA", "#FF0000", 5), new(1, "PETG", "#00FF00", 5)], null, null, null, null)];
+        Assert.Equal((null, null), AceMapping.ForStoredFile(null, null, boxes));
+        var (settings, error) = AceMapping.ForStoredFile(null, [new(0, 0, 1)], boxes);
+        Assert.Null(error);
+        Assert.Contains("\"ams_index\":1", System.Text.Json.JsonSerializer.Serialize(settings));
+        Assert.NotNull(AceMapping.ForStoredFile(null, [new(0, 0, 1), new(1, 0, 0)], boxes).Error);
+        Assert.NotNull(AceMapping.ForStoredFile(null, [new(0, 0, 3)], boxes).Error);
+    }
 }

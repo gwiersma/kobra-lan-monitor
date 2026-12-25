@@ -40,6 +40,21 @@
     <p class="msg" id="nozzleStatus" role="status"></p>
   </section>
 
+  <section class="panel calibrate" aria-labelledby="calibrateTitle">
+    <h2 id="calibrateTitle">Calibrate the printer</h2>
+    <p class="hint">For an idle printer with an empty plate. Once it runs, it can only be stopped on the printer’s own screen.</p>
+    <form id="calibrateForm">
+      <div class="calibrations">
+        <label><input type="checkbox" value="auto_leveling"> <span><b>Bed leveling</b><small>About 5 minutes. After moving the printer or changing the plate.</small></span></label>
+        <label><input type="checkbox" value="shaper_calibration"> <span><b>Resonance compensation</b><small>About 2 minutes. Against ripples next to sharp corners.</small></span></label>
+        <label><input type="checkbox" value="pid_calibration"> <span><b>Heater control (PID)</b><small>About 12 minutes. When temperatures keep going up and down.</small></span></label>
+        <label><input type="checkbox" value="active_noise_reduction"> <span><b>Motor noise</b><small>About 16 minutes. For quieter motors.</small></span></label>
+      </div>
+      <div class="actions"><button type="submit" class="primary" id="calibrateStart" disabled>Start calibrating</button>
+        <span class="msg" id="calibrateStatus" role="status"></span></div>
+    </form>
+  </section>
+
   <section class="panel stats" aria-labelledby="statsTitle">
     <h2 id="statsTitle">Print statistics</h2>
     <div class="stats-body">
@@ -147,6 +162,7 @@ async function loadPrinter() {
 
 async function loadSpools() {
   const status = await fetch('/api/status', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+  renderCalibration(status);
   const boxes = status?.aceBoxes ?? [];
   const container = $('spools');
   if (boxes.length === 0) { container.innerHTML = '<span class="hint">No ACE connected.</span>'; return; }
@@ -175,6 +191,53 @@ async function loadSpools() {
     return element;
   }));
 }
+
+// --- Calibrating ---
+const CALIBRATIONS = { auto_leveling: 'Bed leveling', shaper_calibration: 'Resonance compensation', pid_calibration: 'Heater control (PID)', active_noise_reduction: 'Motor noise' };
+let calibrating = false;
+let calibrationSent = false;
+
+function renderCalibration(status) {
+  const known = status?.calibration;
+  calibrating = known?.status === 'running';
+  const boxes = [...$('calibrateForm').querySelectorAll('input')];
+  const can = status?.connectionStatus === 'connected' && status.canMove && !calibrating && !calibrationSent;
+  for (const box of boxes) box.disabled = calibrating || calibrationSent;
+  $('calibrateStart').disabled = !can || !boxes.some(box => box.checked);
+  if (calibrationSent) return;
+  if (calibrating) {
+    const minutes = known.remainingSeconds > 0 ? Math.ceil(known.remainingSeconds / 60) : null;
+    calibrationMessage(`${CALIBRATIONS[known.item] ?? 'Calibrating'}${minutes ? `: ${minutes} min left` : '…'}`);
+  } else if (known && !$('calibrateStatus').dataset.own) {
+    const failed = known.results.filter(result => result.state === 'failed');
+    calibrationMessage(known.status === 'completed' ? 'The last calibration went well.'
+      : known.status === 'failed' ? `Calibration failed: ${failed.map(result => result.error || CALIBRATIONS[result.item] || result.item).join(', ') || 'no reason given'}` : '', known.status === 'failed');
+  } else if (!known && !can && !$('calibrateStatus').dataset.own) calibrationMessage(status?.connectionStatus === 'connected' ? 'The printer has to be idle.' : 'The printer is not connected.');
+}
+
+function calibrationMessage(text, failed = false, own = false) {
+  const line = $('calibrateStatus');
+  line.textContent = text;
+  line.classList.toggle('err', failed);
+  if (own) line.dataset.own = '1'; else delete line.dataset.own;
+}
+
+$('calibrateForm').addEventListener('change', () => { delete $('calibrateStatus').dataset.own; loadSpools(); });
+$('calibrateForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const items = [...event.target.querySelectorAll('input:checked')].map(box => box.value);
+  if (!items.length || !confirm('Is the build plate empty? The printer heats up and moves by itself.')) return;
+  calibrationSent = true;
+  $('calibrateStart').disabled = true;
+  calibrationMessage('Waiting for the printer…');
+  const res = await fetch('/api/calibration', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items }) }).catch(() => null);
+  calibrationSent = false;
+  if (res?.ok) {
+    calibrationMessage('Started. The printer goes on by itself.', false, true);
+    for (const box of event.target.querySelectorAll('input')) box.checked = false;
+  } else calibrationMessage((await res?.json().catch(() => null))?.error || 'Could not reach server.', true, true);
+  loadSpools();
+});
 
 async function loadPrices() {
   const res = await fetch('/api/settings/filament-prices', { cache: 'no-store' }).catch(() => null);

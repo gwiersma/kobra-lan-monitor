@@ -388,6 +388,31 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
             new { multi_color_box = new[] { new { id = boxId, auto_feed = on ? 1 : 0 } } }, ct),
             printer => printer.AceBoxes.FirstOrDefault(box => box.Id == boxId)?.AutoFeed == on, ct);
 
+    /// <summary>type: 1 loads, 2 unloads, 3 cancels.</summary>
+    internal async Task<PrintSettingsOutcome> FeedFilamentAsync(int boxId, int slot, int type, Func<PrinterState, bool> done, CancellationToken ct)
+    {
+        _choreRefused = false;
+        var outcome = await ConfirmAsync(PublishCommandAsync("multiColorBox", "feedFilament",
+            new { multi_color_box = new[] { new { id = boxId, feed_status = new { slot_index = slot, type } } } }, ct),
+            printer => _choreRefused || done(printer), ct);
+        return _choreRefused ? PrintSettingsOutcome.Refused : outcome;
+    }
+
+    /// <summary>Not every printer reports the calibration itself; one that gets busy has started it too.</summary>
+    internal async Task<PrintSettingsOutcome> StartCalibrationAsync(string[] items, Func<PrinterState, bool> started, CancellationToken ct)
+    {
+        _choreRefused = false;
+        var outcome = await ConfirmAsync(PublishCommandAsync("calibration", "start", new { target_items = items }, ct),
+            printer => _choreRefused || started(printer) || !printer.CanMove, ct);
+        return _choreRefused ? PrintSettingsOutcome.Refused : outcome;
+    }
+
+    private volatile bool _choreRefused;
+
+    private static bool RefusesChore(string type, JsonElement report) =>
+        (type, PrintStartRefusal.Text(report, "action")) is ("multiColorBox", "feedFilament") or ("calibration", "start")
+        && (PrintStartRefusal.Text(report, "state") == "failed" || PrintStartRefusal.Text(report, "code") is not (null or "200" or "0"));
+
     private async Task<bool> PublishCommandAsync(string type, string action, object data, CancellationToken ct)
     {
         var client = _currentClient;
@@ -483,7 +508,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
     /// moving the plate for minutes). The queue starts no print meanwhile.</summary>
     internal SemaphoreSlim MotionLock { get; } = new(1, 1);
 
-    internal bool Moving => MotionLock.CurrentCount == 0;
+    internal bool Moving => MotionLock.CurrentCount == 0 || state.ChoreRunning;
 
     /// <summary>Homes X and Y, then Z, as two commands: Z homes with the head in a known place.
     /// Stops after a refused or unanswered X/Y homing.</summary>
@@ -709,6 +734,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
                 logger.LogDebug("MQTT payload {Type}: {Payload}", reportType, payloadText);
                 if (reportType == "print") OnPrintReport(doc.RootElement);
                 if (!ct.IsCancellationRequested) state.ApplyMessage(reportType, doc.RootElement);
+                if (RefusesChore(reportType, report)) _choreRefused = true;
                 // After the state has the new values, so whoever waited sees them.
                 if (reportType == "print" && PrintStartRefusal.Text(report, "action") == "update"
                     && PrintStartRefusal.Text(report, "state") is { } updated)
@@ -781,6 +807,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
             {
                 await PublishQueryAsync(client, queryTopicBase, queryType, ct);
             }
+            if (state.Calibration?.Status is null or "running") await PublishQueryAsync(client, queryTopicBase, "calibration", ct);
 
             try
             {
@@ -819,7 +846,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
         var payload = new
         {
             type = queryType,
-            action = queryType == "multiColorBox" ? "getInfo" : "query",
+            action = queryType is "multiColorBox" or "calibration" ? "getInfo" : "query",
             timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             msgid = Guid.NewGuid().ToString(),
             data = (object?)null,

@@ -32,7 +32,7 @@ internal static class PrinterMoves
             return new(StatusCodes.Status409Conflict, "The active printer changed. Refresh the dashboard.");
         if (!state.CanMove)
             return new(StatusCodes.Status409Conflict, "Movement requires a connected, idle printer.");
-        if (!mqtt.MotionLock.Wait(0))
+        if (state.ChoreRunning || !mqtt.MotionLock.Wait(0))
             return new(StatusCodes.Status409Conflict, "Wait for the current movement to finish (or the camera calibration).");
 
         try

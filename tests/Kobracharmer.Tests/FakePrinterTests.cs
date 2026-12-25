@@ -477,6 +477,57 @@ public class FakePrinterTests
         Assert.Equal(504, (await skipping.SkipAsync("-7", ["b.stl_id_1_copy_0"], run.Timeout)).Status);
     }
 
+    private static async Task<PrinterChores> IdleAsync(Run run)
+    {
+        while (!run.State.CanMove || run.State.AceBoxes.Count == 0) await Task.Delay(50, run.Timeout);
+        run.Mqtt.SettingsTimeout = TimeSpan.FromSeconds(1);
+        return new PrinterChores(run.Mqtt, run.State, run.Queue);
+    }
+
+    [Fact]
+    public async Task Loads_filament_and_starts_nothing_else_meanwhile()
+    {
+        await using var run = await Run.StartAsync(Ace);
+        var chores = await IdleAsync(run);
+        Assert.Equal(400, (await chores.FeedAsync(0, 9, "load", run.Timeout)).Status);
+        Assert.Equal(409, (await chores.FeedAsync(0, 0, "cancel", run.Timeout)).Status);
+
+        Assert.Null((await chores.FeedAsync(0, 0, "load", run.Timeout)).Error);
+        Assert.Equal((0, 1), run.Printer.Feeding);
+        Assert.True(run.Mqtt.Moving);
+        Assert.Equal("heating", run.State.Feed?.Step);
+        Assert.Equal(409, (await chores.CalibrateAsync(["auto_leveling"], run.Timeout)).Status);
+
+        Assert.Null((await chores.FeedAsync(0, 0, "cancel", run.Timeout)).Error);
+        Assert.False(run.Mqtt.Moving);
+    }
+
+    [Fact]
+    public async Task Loading_that_fails_or_gets_no_answer_says_so()
+    {
+        await using var run = await Run.StartAsync(Ace);
+        var chores = await IdleAsync(run);
+        run.Printer.FeedCode = 10110;
+        Assert.Contains("10110", (await chores.FeedAsync(0, 0, "load", run.Timeout)).Error);
+        Assert.False(run.Mqtt.Moving);
+        run.Printer.Deaf = true;
+        Assert.Equal(504, (await chores.CalibrateAsync(["auto_leveling"], run.Timeout)).Status);
+    }
+
+    [Fact]
+    public async Task Calibrates_an_idle_printer()
+    {
+        await using var run = await Run.StartAsync(Ace);
+        var chores = await IdleAsync(run);
+        Assert.Equal(400, (await chores.CalibrateAsync(["format_disk"], run.Timeout)).Status);
+        Assert.Null((await chores.CalibrateAsync(["pid_calibration", "auto_leveling"], run.Timeout)).Error);
+        Assert.Equal(("running", "auto_leveling"), (run.State.Calibration?.Status, run.State.Calibration?.Item));
+        Assert.True(run.Mqtt.Moving);
+        run.Printer.Calibration = new { status = "completed", results = new[] { new { item = "auto_leveling", state = "completed", error_msg = "" } } };
+        while (run.State.Calibration?.Status != "completed") await Task.Delay(50, run.Timeout);
+        Assert.False(run.Mqtt.Moving);
+    }
+
     [Fact]
     public async Task A_change_the_printer_ignores_is_not_reported_as_done()
     {

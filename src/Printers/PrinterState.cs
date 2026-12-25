@@ -197,6 +197,8 @@ public class PrinterState
             _leftoverReports = 0;
             _leftoverPrint = default;
             _stopRequestedAt = null;
+            Feed = null;
+            Calibration = null;
             Error = null;
             State = null;
             Progress = null;
@@ -357,6 +359,10 @@ public class PrinterState
                     }
                     break;
 
+                case "calibration":
+                    ReadCalibration(data);
+                    break;
+
                 case "multiColorBox":
                     if (data.TryGetProperty("multi_color_box", out var boxes) && boxes.ValueKind == JsonValueKind.Array)
                         ApplyAceReport(boxes, ReadString(payload, "action"));
@@ -372,6 +378,37 @@ public class PrinterState
     public void RefreshSpools()
     {
         lock (_lock) _aceBoxes = Spools?.Invoke(_aceBoxes) ?? _aceBoxes;
+    }
+
+    /// <summary>The last filament loading or unloading, by whoever started it.</summary>
+    [JsonIgnore]
+    public FilamentFeed? Feed { get; private set; }
+
+    [JsonIgnore]
+    public CalibrationProgress? Calibration { get; private set; }
+
+    private static bool IsRunning(FilamentFeed? feed, CalibrationProgress? calibration) =>
+        feed?.IsActive(DateTimeOffset.UtcNow) == true || calibration?.IsActive(DateTimeOffset.UtcNow) == true;
+
+    /// <summary>The printer loads or unloads filament, or calibrates: not the moment to start something else.</summary>
+    internal bool ChoreRunning => IsRunning(Feed, Calibration);
+
+    private void ReadFeed(int box, JsonElement feed)
+    {
+        if (ReadInt(feed, "type") is not (int type and >= 1 and <= 4) || ReadInt(feed, "current_status") is not int status) return;
+        var read = new FilamentFeed(box, ReadInt(feed, "slot_index") ?? -1, type, status, ReadInt(feed, "code"), Clock.GetUtcNow());
+        // The same status again keeps its time, so a leftover is recognised by its age.
+        if (Feed is not { } known || read with { Since = known.Since } != known) Feed = read;
+    }
+
+    private void ReadCalibration(JsonElement data)
+    {
+        if (ReadString(data, "status") is not { } status) return;
+        var list = data.TryGetProperty("results", out var results) ? results : data.TryGetProperty("result", out results) ? results : default;
+        Calibration = new(status, ReadString(data, "current_item"), ReadInt(data, "remain_time_s"),
+            list.ValueKind == JsonValueKind.Array
+                ? list.EnumerateArray().Select(item => new CalibrationResult(ReadString(item, "item") ?? "", ReadString(item, "state") ?? "",
+                    ReadString(item, "error_msg"))).ToArray() : [], Clock.GetUtcNow());
     }
 
     // getInfo lists every attached box. Command reports can describe only the targeted unit.
@@ -392,6 +429,7 @@ public class PrinterState
                 continue;
 
             var previous = complete ? null : known.GetValueOrDefault(id.Value);
+            if (box.TryGetProperty("feed_status", out var feed)) ReadFeed(id.Value, feed);
             var drying = box.TryGetProperty("drying_status", out var dryingStatus)
                 && dryingStatus.ValueKind == JsonValueKind.Object;
             var running = drying ? ReadInt(dryingStatus, "status") : null;
@@ -505,7 +543,9 @@ public class PrinterState
                 primaryAce?.DryingOn, primaryAce?.DryingTargetTemp, primaryAce?.DryingDurationMinutes,
                 PrinterVersion, primaryAce?.Version,
                 LastUpdated, RawByTopic.ToDictionary(kv => kv.Key, kv => kv.Value), _aceBoxes)
-                { CanMove = CanMove, AuxFanSpeedPct = AuxFanSpeedPct, BoxFanSpeedPct = BoxFanSpeedPct, StopStatus = StopStatusAt(DateTimeOffset.UtcNow) };
+                { CanMove = CanMove, AuxFanSpeedPct = AuxFanSpeedPct, BoxFanSpeedPct = BoxFanSpeedPct, StopStatus = StopStatusAt(DateTimeOffset.UtcNow),
+                    Feed = Feed is { } feed && (feed.IsActive(DateTimeOffset.UtcNow) || DateTimeOffset.UtcNow - feed.Since < TimeSpan.FromMinutes(1)) ? feed : null,
+                    Calibration = Calibration };
         }
     }
 }
@@ -545,6 +585,10 @@ public record PrinterStateSnapshot(
     /// <summary>Null when the printer has no such fan.</summary>
     public int? AuxFanSpeedPct { get; init; }
     public int? BoxFanSpeedPct { get; init; }
+
+    /// <summary>Filament being loaded or unloaded, and for a minute how that ended.</summary>
+    public FilamentFeed? Feed { get; init; }
+    public CalibrationProgress? Calibration { get; init; }
 
     /// <summary>After a stop from this app: "waiting", or "unconfirmed" when that takes too long.</summary>
     public string? StopStatus { get; init; }

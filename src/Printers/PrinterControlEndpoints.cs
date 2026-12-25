@@ -111,7 +111,11 @@ internal static class PrinterControlEndpoints
             if (req.StartOptions is { HasValidDrying: false })
                 return Results.BadRequest(new { error = "Choose a drying preset and a duration from 1 to 24 hours." });
 
-            var sent = await queue.StartStoredFileAsync(req.FileName, req.Path ?? "/", req.StartOptions, ct);
+            var metadata = req.JobId == null ? null : queue.Find(req.JobId)?.Metadata;
+            var (mapping, error) = AceMapping.ForStoredFile(metadata, req.Slots, state.AceBoxes);
+            if (error != null) return Results.BadRequest(new { error });
+
+            var sent = await queue.StartStoredFileAsync(req.FileName, req.Path ?? "/", req.StartOptions, ct, mapping, req.Slots);
             return sent
                 ? Results.Ok(new { ok = true })
                 : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
@@ -146,6 +150,12 @@ internal static class PrinterControlEndpoints
             state.AceBoxes.Any(box => box.Id == req.BoxId)
                 ? (await mqtt.SetAutoFeedAsync(req.BoxId, req.On, ct)).ToResult()
                 : Results.BadRequest(new { error = "The selected ACE was not detected." }));
+
+        app.MapPost("/api/ace/feed", async (FeedRequest req, PrinterChores chores, CancellationToken ct) =>
+            ToResult(await chores.FeedAsync(req.BoxId, req.Slot, req.Action, ct)));
+
+        app.MapPost("/api/calibration", async (CalibrationRequest req, PrinterChores chores, CancellationToken ct) =>
+            ToResult(await chores.CalibrateAsync(req.Items, ct)));
 
         app.MapGet("/api/advanced/position", async (MqttMonitorService mqtt, CancellationToken ct) =>
         {
@@ -203,6 +213,10 @@ internal static class PrinterControlEndpoints
                 : Results.StatusCode(result.StatusCode);
         });
     }
+
+    private static IResult ToResult(PrinterMoves.Outcome outcome) => outcome.Ok
+        ? Results.Ok(new { ok = true })
+        : Results.Json(new { error = outcome.Error }, statusCode: outcome.Status);
 
     /// <summary>The base64 image in a fileDetails reply. A file without a thumbnail (e.g. sent from
     /// Slicer Next) comes back with empty strings for every field (#89): that is no image.</summary>
