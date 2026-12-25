@@ -1,15 +1,16 @@
 using System.IO.Compression;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Kobracharmer;
 
 /// <summary>What the slicer sidecar reports for an exported OrcaSlicer preset (POST /imports/check).</summary>
 internal record ImportCheck(string Kind, string Name, string Base, string[] Compatible, string[] Ignored,
-    string? LayerHeight = null, string? Type = null, string? Vendor = null);
+    string? LayerHeight = null, string? Type = null, string? Vendor = null, string? Model = null, string? Nozzle = null);
 
-/// <summary>An imported OrcaSlicer process or filament preset (#27), kept as exported.</summary>
+/// <summary>An imported OrcaSlicer printer, process or filament preset (#27), kept as exported but without the printer's address and key.</summary>
 internal record ImportedProfile(Guid Id, string Kind, string Name, string Base, string[] Compatible,
-    string? LayerHeight, string? Type, string? Vendor, DateTimeOffset Imported, JsonElement Profile);
+    string? LayerHeight, string? Type, string? Vendor, DateTimeOffset Imported, JsonElement Profile, string? Model = null, string? Nozzle = null);
 
 /// <summary>
 /// Imported profiles in the data directory (slicer-imports/), so they survive app and sidecar updates.
@@ -44,7 +45,7 @@ internal sealed class SliceImports(string dataDirectory)
             var existing = List().FirstOrDefault(item => item.Kind == check.Kind && item.Name == check.Name);
             if (existing == null && List().Count >= MaxImports) return null;
             var saved = new ImportedProfile(existing?.Id ?? Guid.NewGuid(), check.Kind, check.Name, check.Base,
-                check.Compatible, check.LayerHeight, check.Type, check.Vendor, DateTimeOffset.UtcNow, profile.Clone());
+                check.Compatible, check.LayerHeight, check.Type, check.Vendor, DateTimeOffset.UtcNow, profile.Clone(), check.Model, check.Nozzle);
             Directory.CreateDirectory(_directory);
             var path = Path.Combine(_directory, $"{saved.Id:N}.json");
             var temporary = path + ".tmp";
@@ -77,6 +78,25 @@ internal sealed class SliceImports(string dataDirectory)
         if (!File.Exists(path)) return null;
         try { return JsonSerializer.Deserialize<ImportedProfile>(File.ReadAllText(path), JsonOptions); }
         catch (JsonException) { return null; }
+    }
+
+    /// <summary>
+    /// The preset as this app may check and keep it. An exported printer preset holds the printer's address, and the
+    /// key or password to reach it: those are left out. A process or filament made for an imported printer preset
+    /// also gets that preset's base, which is the name the slicer sidecar knows.
+    /// </summary>
+    public JsonElement Prepare(JsonElement profile)
+    {
+        if (JsonSerializer.SerializeToNode(profile) is not JsonObject copy) return profile;
+        foreach (var key in copy.Select(item => item.Key).Where(key => key.StartsWith("print_host") || key.StartsWith("printhost_")).ToArray())
+            copy.Remove(key);
+        if (copy["compatible_printers"] is JsonArray printers)
+        {
+            var names = printers.Select(item => item is JsonValue value && value.TryGetValue(out string? name) ? name : null).ToArray();
+            foreach (var printer in List().Where(item => item.Kind == "machine" && names.Contains(item.Name) && !names.Contains(item.Base)))
+                printers.Add(printer.Base);
+        }
+        return JsonSerializer.SerializeToElement(copy);
     }
 
     /// <summary>

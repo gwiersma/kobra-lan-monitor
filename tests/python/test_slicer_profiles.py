@@ -209,8 +209,7 @@ class ImportTests(unittest.TestCase):
             ([], "JSON object"),
             (self.export(name=""), "no valid name"),
             (self.export(inherits=""), "inherits setting is empty"),
-            (self.export(inherits="Kobra 0.4"), "printer profiles"),
-            (self.export(inherits="process_base"), "not a process or filament profile"),
+            (self.export(inherits="process_base"), "not a selectable profile"),
             (self.export(name="0.30 @Kobra 0.6"), "built-in profile"),
             (self.export(post_process=["/bin/sh x"]), "Post-processing"),
             (self.export(layer_height=0.12), "must be text"),
@@ -218,6 +217,28 @@ class ImportTests(unittest.TestCase):
         ]:
             with self.assertRaisesRegex(server.SliceError, error, msg=raw):
                 server.resolve_import(raw, self.state)
+
+    def test_printer_import_slices_with_what_suits_its_base(self):
+        machine = {"name": "My Kobra", "inherits": "Kobra 0.4", "from": "User", "machine_start_gcode": "G28 X",
+                   "print_host": "192.0.2.1", "printhost_apikey": "secret", "printer_agent": "x", "printer_model": "Other", "odd": "1"}
+        profiles = {**PROFILES, "Kobra 0.6": {**PROFILES["Kobra 0.6"], "machine_start_gcode": "G28"}}
+        class State:
+            all = profiles
+            catalog = server.build_catalog(profiles, "1.0")
+        resolved = server.resolve_import(machine, State)
+        self.assertEqual((resolved["kind"], resolved["base"], resolved["model"], resolved["nozzle"]), ("machine", "Kobra 0.4", "Kobra", "0.4"))
+        self.assertEqual((resolved["settings"], resolved["ignored"]), ({"machine_start_gcode": "G28 X"}, ["odd"]))
+        selection = {"machine": "My Kobra", "process": "0.20 @Kobra 0.4", "filament": "PLA @Kobra 0.4", "imports": {"machine": machine}}
+        with tempfile.TemporaryDirectory() as temp:
+            work = server.write_selection(selection, Path(temp), State)
+            written = json.loads((work / "machine.json").read_text())
+            self.assertEqual((written["name"], written["printer_settings_id"], written["inherits"], written["machine_start_gcode"], written["printer_model"]),
+                             ("My Kobra", "My Kobra", "", "G28 X", "Kobra"))
+            self.assertNotIn("secret", (work / "machine.json").read_text())
+            for kind in ("process", "filament"):
+                self.assertIn("My Kobra", json.loads((work / f"{kind}.json").read_text())["compatible_printers"])
+            with self.assertRaisesRegex(server.SliceError, "not compatible"):
+                server.write_selection({**selection, "process": "0.30 @Kobra 0.6"}, Path(temp), State)
 
     def test_selection_must_match_the_import(self):
         with tempfile.TemporaryDirectory() as temp, self.assertRaisesRegex(server.SliceError, "doesn't match"):

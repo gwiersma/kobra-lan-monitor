@@ -219,7 +219,7 @@
   function renderSelection() {
     const machines = catalog.machines.filter(machine => machine.model === field('selectionModel').value);
     prune(draft.machines, machines);
-    checkboxes(field('selectionMachines'), machines, draft.machines, machine => `${machine.nozzle} mm nozzle`, renderSelection);
+    checkboxes(field('selectionMachines'), machines, draft.machines, machine => machine.imported ? `${machine.name} (imported)` : `${machine.nozzle} mm nozzle`, renderSelection);
     const processes = suitsDraft(catalog.processes);
     prune(draft.processes, processes);
     checkboxes(field('selectionProcesses'), processes, draft.processes, label('processes'));
@@ -227,6 +227,9 @@
   }
 
   // --- Imported profiles ---
+  const KINDS = { machine: 'machines', process: 'processes', filament: 'filaments' };
+  const KIND_NAMES = { machine: 'printer', process: 'process', filament: 'filament' };
+
   async function renderImports() {
     let items = [];
     try { items = await request(api + '/imports'); } catch { /* shown as empty */ }
@@ -235,7 +238,7 @@
       const row = document.createElement('li');
       const text = document.createElement('span');
       const detail = document.createElement('small');
-      detail.textContent = `${item.kind}, based on ${short(item.base)}`;
+      detail.textContent = `${KIND_NAMES[item.kind]}, based on ${short(item.base)}`;
       text.append(item.name, detail);
       const remove = document.createElement('button');
       remove.type = 'button';
@@ -246,7 +249,7 @@
         if (!confirm(`Delete the imported profile "${item.name}"? Printers stop offering it.`)) return;
         try {
           await request(`${api}/imports/${item.id}`, { method: 'DELETE' });
-          draft[item.kind === 'process' ? 'processes' : 'filaments'].delete(item.name);
+          draft[KINDS[item.kind]].delete(item.name);
           await reloadAfterImport();
         } catch (error) {
           message('sliceSelectionMessage', error.message, true);
@@ -281,8 +284,10 @@
       const failed = results.filter(result => result.error);
       await reloadAfterImport();
       // Enable new imports that suit the chosen nozzles; Save profiles stores the choice.
-      for (const result of imported) {
-        const kind = result.kind === 'process' ? 'processes' : 'filaments';
+      for (const result of imported.filter(result => result.kind === 'machine'))
+        if (catalogIndex?.machines.get(result.name)?.model === field('selectionModel').value) draft.machines.add(result.name);
+      for (const result of imported.filter(result => result.kind !== 'machine')) {
+        const kind = KINDS[result.kind];
         if (catalogIndex?.[kind].get(result.name)?.compatible.some(name => draft.machines.has(name))) draft[kind].add(result.name);
       }
       renderSelection();
@@ -326,6 +331,12 @@
   }
 
   field('chooseSliceProfiles').addEventListener('click', openSelection);
+  // The same dialog, at the part for own profiles.
+  field('importOwnProfiles').addEventListener('click', async () => {
+    await openSelection();
+    field('importSliceProfiles').scrollIntoView({ block: 'center' });
+    field('importSliceProfiles').focus();
+  });
   field('selectionModel').addEventListener('change', event => { applyDefaults(event.target.value); renderSelection(); });
   field('selectionFilamentSearch').addEventListener('input', renderFilaments);
   field('laterSliceSelection').addEventListener('click', () => {

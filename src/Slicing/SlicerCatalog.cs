@@ -35,8 +35,8 @@ internal record SlicerCatalog(string Version, CatalogMachine[] Machines, Catalog
     }
 
     /// <summary>
-    /// The catalog with imported presets (#27) added to the processes and filaments. An import whose
-    /// base profile is no longer in the bundle is left out, like a removed profile.
+    /// The catalog with imported presets (#27) added. An import whose base profile is no longer in the bundle is
+    /// left out, like a removed profile. What suits a printer profile also suits the imports based on it.
     /// </summary>
     public SlicerCatalog WithImports(IEnumerable<ImportedProfile> imports)
     {
@@ -52,7 +52,18 @@ internal record SlicerCatalog(string Version, CatalogMachine[] Machines, Catalog
                 .Where(profile => !profile.Imported || profile.Compatible.Length > 0)
                 .ToArray();
         }
-        return this with { Processes = Add("process", Processes), Filaments = Add("filament", Filaments) };
+        var builtIn = Machines.ToDictionary(machine => machine.Name, StringComparer.Ordinal);
+        var own = list.Where(item => item.Kind == "machine" && builtIn.ContainsKey(item.Base) && !builtIn.ContainsKey(item.Name)).ToArray();
+        CatalogProfile[] ForOwn(CatalogProfile[] profiles) => own.Length == 0 ? profiles : profiles.Select(profile => profile with
+        {
+            Compatible = [.. profile.Compatible, .. own.Where(item => profile.Compatible.Contains(item.Base)).Select(item => item.Name)],
+        }).ToArray();
+        return this with
+        {
+            Machines = [.. Machines, .. own.Select(item => new CatalogMachine(item.Name, builtIn[item.Base].Model, item.Nozzle, Imported: true))],
+            Processes = ForOwn(Add("process", Processes)),
+            Filaments = ForOwn(Add("filament", Filaments)),
+        };
     }
 
     /// <summary>
@@ -71,7 +82,7 @@ internal record SlicerCatalog(string Version, CatalogMachine[] Machines, Catalog
             && selection.Filaments.Contains(choice.Filament);
 }
 
-internal record CatalogMachine(string Name, string? Model, string? Nozzle);
+internal record CatalogMachine(string Name, string? Model, string? Nozzle, bool Imported = false);
 
 internal record CatalogProfile(string Name, string[] Compatible, string? LayerHeight = null, string? Type = null,
     string? Vendor = null, bool Imported = false);

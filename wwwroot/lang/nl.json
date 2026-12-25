@@ -658,11 +658,9 @@
  "Choose which Anycubic profiles (from OrcaSlicer) you can slice with on": "Kies met welke Anycubic-profielen (uit OrcaSlicer) je kunt slicen op",
  "You can change this later with": "Dit kun je later wijzigen met",
  "Printer model": "Printermodel",
- "Nozzles": "Nozzles",
  "Process profiles": "Procesprofielen",
  "Filament profiles": "Filamentprofielen",
  "Imported profiles": "Geïmporteerde profielen",
- "Process or filament profiles exported from OrcaSlicer (a": "Proces- of filamentprofielen uit OrcaSlicer (een",
  "file, or a": "-bestand, of een",
  "preset bundle). They must be based on an Anycubic profile. Imported profiles show up in the lists above, marked": "-bundel). Ze moeten op een Anycubic-profiel gebaseerd zijn. Geïmporteerde profielen staan in de lijsten hierboven, met de aanduiding",
  "imported": "geïmporteerd",
@@ -1215,5 +1213,7 @@
  "Filament from": "Filament uit",
  "What is loaded now": "Wat nu geladen is",
  "The app does not know this file, so it cannot say which filaments it uses. Choosing a slot is for prints in one colour.": "De app kent dit bestand niet en weet dus niet welke filamenten het gebruikt. Een slot kiezen is voor prints in één kleur.",
- "Choose one slot for this file.": "Kies één slot voor dit bestand."
+ "Choose one slot for this file.": "Kies één slot voor dit bestand.",
+ "Printer, process or filament profiles exported from OrcaSlicer (a": "Printer-, proces- of filamentprofielen uit OrcaSlicer (een",
+ "Nozzles and own printer profiles": "Nozzles en eigen printerprofielen"
 }
