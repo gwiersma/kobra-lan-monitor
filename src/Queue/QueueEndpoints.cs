@@ -114,7 +114,7 @@ internal static class QueueEndpoints
         // Layer viewer (#60): the index, then simplified moves for the layers the browser draws.
         app.MapGet("/api/queue/{id}/layers", async (string id, PrintQueueService queue, CancellationToken ct) =>
             await queue.LayersAsync(id, ct) is { } index
-                ? Results.Ok(new { bounds = index.Bounds, layers = index.Layers.Select(layer => new { z = layer.Z, segments = layer.Segments }) })
+                ? Results.Ok(new { bounds = index.Bounds, bed = index.Bed, layers = index.Layers.Select(layer => new { z = layer.Z, segments = layer.Segments }) })
                 : Results.NotFound());
 
         app.MapGet("/api/queue/{id}/layers/data", async (string id, string? layers, PrintQueueService queue, HttpResponse response, CancellationToken ct) =>

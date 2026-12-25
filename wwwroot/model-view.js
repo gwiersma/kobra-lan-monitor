@@ -60,23 +60,33 @@ window.modelView = (() => {
     const position = gl.getAttribLocation(program, 'position');
     const model = gl.createBuffer();
     const plate = gl.createBuffer();
-    let modelVertices = 0, plateVertices = 0;
+    let modelVertices = 0, plateVertices = 0, outlineVertices = 0;
 
-    // Camera: orbit around the middle of the print. Yaw 45° and 30° up looks from the front left,
+    // Camera: orbit around the middle of the bed, and zooming in moves to the print. Yaw 45° and 30° up looks from the front left,
     // like the thumbnail.
     const DEFAULT = { yaw: Math.PI / 4, elevation: Math.PI / 6, zoom: 1 };
     let camera = { ...DEFAULT };
     let bounds = null;
+    let bed = null;
 
-    function setModel(vertices, box) {
+    function setModel(vertices, box, plateBox) {
       bounds = box;
+      bed = plateBox || null;
       gl.bindBuffer(gl.ARRAY_BUFFER, model);
       gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
       modelVertices = vertices.length / 3;
-      // The outline of the print's footprint at the bottom, for orientation.
+      // The printer's bed with a line every 50 mm. G-code that doesn't say how big that is gets a box around the print.
       const margin = Math.max(box.maxX - box.minX, box.maxY - box.minY) * 0.05;
-      const [x0, x1, y0, y1, z] = [box.minX - margin, box.maxX + margin, box.minY - margin, box.maxY + margin, box.minZ];
-      const outline = new Float32Array([x0, y0, z, x1, y0, z, x1, y0, z, x1, y1, z, x1, y1, z, x0, y1, z, x0, y1, z, x0, y0, z]);
+      const [x0, x1, y0, y1] = bed ? [bed.minX, bed.maxX, bed.minY, bed.maxY]
+        : [box.minX - margin, box.maxX + margin, box.minY - margin, box.maxY + margin];
+      const z = bed ? 0 : box.minZ;
+      const lines = [x0, y0, z, x1, y0, z, x1, y0, z, x1, y1, z, x1, y1, z, x0, y1, z, x0, y1, z, x0, y0, z];
+      outlineVertices = lines.length / 3;
+      if (bed) {
+        for (let x = x0 + 50; x < x1 - 1; x += 50) lines.push(x, y0, z, x, y1, z);
+        for (let y = y0 + 50; y < y1 - 1; y += 50) lines.push(x0, y, z, x1, y, z);
+      }
+      const outline = new Float32Array(lines);
       gl.bindBuffer(gl.ARRAY_BUFFER, plate);
       gl.bufferData(gl.ARRAY_BUFFER, outline, gl.STATIC_DRAW);
       plateVertices = outline.length / 3;
@@ -92,7 +102,14 @@ window.modelView = (() => {
       gl.enable(gl.DEPTH_TEST);
       gl.useProgram(program);
       const centre = [(bounds.minX + bounds.maxX) / 2, (bounds.minY + bounds.maxY) / 2, (bounds.minZ + bounds.maxZ) / 2];
-      const radius = Math.max(1, Math.hypot(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY, bounds.maxZ - bounds.minZ) / 2);
+      let radius = Math.max(1, Math.hypot(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY, bounds.maxZ - bounds.minZ) / 2);
+      if (bed) {
+        // Unzoomed the whole bed is in view, so you see where the print lies on it.
+        const whole = Math.min(1, Math.max(0, (camera.zoom - 0.4) / 0.6));
+        centre[0] += ((bed.minX + bed.maxX) / 2 - centre[0]) * whole;
+        centre[1] += ((bed.minY + bed.maxY) / 2 - centre[1]) * whole;
+        radius = Math.max(radius, Math.hypot(bed.maxX - bed.minX, bed.maxY - bed.minY) / 2);
+      }
       const fieldOfView = Math.PI / 5;
       const distance = radius / Math.sin(fieldOfView / 2) * camera.zoom;
       let matrix = perspective(fieldOfView, 1, distance / 100, distance + radius * 4);
@@ -110,7 +127,9 @@ window.modelView = (() => {
       gl.uniform1f(uniform('fixedShade'), 1);
       gl.bindBuffer(gl.ARRAY_BUFFER, plate);
       gl.vertexAttribPointer(position, 3, gl.FLOAT, false, 0, 0);
-      gl.drawArrays(gl.LINES, 0, plateVertices);
+      gl.drawArrays(gl.LINES, 0, outlineVertices);
+      gl.uniform1f(uniform('fixedShade'), 0.45);
+      gl.drawArrays(gl.LINES, outlineVertices, plateVertices - outlineVertices);
 
       gl.uniform3fv(uniform('colour'), hexToRgb(colour));
       gl.uniform1f(uniform('fixedShade'), 0);
@@ -138,7 +157,7 @@ window.modelView = (() => {
       } else if (pointers.size === 2) {
         const [a, b] = [...pointers.values()];
         const spread = Math.hypot(a.x - b.x, a.y - b.y);
-        if (pinch) camera.zoom = Math.min(5, Math.max(0.15, camera.zoom * pinch / Math.max(spread, 1)));
+        if (pinch) camera.zoom = Math.min(5, Math.max(0.05, camera.zoom * pinch / Math.max(spread, 1)));
         pinch = spread;
       }
       onChange();
@@ -148,7 +167,7 @@ window.modelView = (() => {
     canvas.addEventListener('pointercancel', release);
     canvas.addEventListener('wheel', event => {
       event.preventDefault();
-      camera.zoom = Math.min(5, Math.max(0.15, camera.zoom * Math.exp(event.deltaY * 0.001)));
+      camera.zoom = Math.min(5, Math.max(0.05, camera.zoom * Math.exp(event.deltaY * 0.001)));
       onChange();
     }, { passive: false });
     canvas.addEventListener('dblclick', () => { camera = { ...DEFAULT }; onChange(); });

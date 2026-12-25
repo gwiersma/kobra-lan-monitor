@@ -296,11 +296,14 @@
   }
 
   async function startPrint(f) {
-    if (!confirm(`Start printing "${f.fileName}" now?`)) return;
-    const error = await act('/api/print/start', { fileName: f.fileName, path, target }, 'Failed to start print.');
-    if (f === selected) message('fileActionStatus', error || 'Sent to the printer. Follow it on the Print page.', error ? 'err' : 'ok');
-    else if (error) alert(error);
-    pollStatus();
+    const from = { path, target };
+    $('startOptionsFile').textContent = f.fileName;
+    await window.startOptions.open(null, async startOptions => {
+      const error = await act('/api/print/start', { fileName: f.fileName, ...from, startOptions }, 'Failed to start print.');
+      if (!error && f === selected) message('fileActionStatus', 'Sent to the printer. Follow it on the Print page.', 'ok');
+      pollStatus();
+      return error;
+    });
   }
 
   async function deleteFile(f) {

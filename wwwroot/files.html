@@ -94,9 +94,29 @@
   <button type="button" class="secondary" id="closePreview" autofocus>Close</button>
 </dialog>
 
+<dialog class="profile-editor ace-mapping start-options" id="startOptions" aria-labelledby="startOptionsTitle">
+  <h2 id="startOptionsTitle">Start printing</h2>
+  <p class="start-file" id="startOptionsFile"></p>
+  <form id="startOptionsForm">
+    <div class="start-option-rows" id="startOptionsRows"></div>
+    <details>
+      <summary>Printer defaults</summary>
+      <p class="hint">Used when an option is left on “Printer default”. With “Not sent”, the printer decides.</p>
+      <div class="start-option-rows" id="startDefaultsRows"></div>
+      <div class="actions"><button class="secondary" type="button" id="startDefaultsSave">Save printer defaults</button></div>
+    </details>
+    <div class="msg" id="startOptionsMessage" role="status"></div>
+    <div class="actions">
+      <button class="primary" type="submit">Print now</button>
+      <button class="secondary" type="button" id="startOptionsClose">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
 <script src="/model-view.js"></script>
 <script src="/layer-viewer.js"></script>
 <script src="/cleanup.js"></script>
+<script src="/start-options.js"></script>
 <script src="/files.js"></script>
 <script src="/auth.js"></script>
 </body>

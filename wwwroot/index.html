@@ -1085,7 +1085,8 @@
         });
         ok = res.ok;
         if (ok) {
-          statusEl.textContent = 'Sent.';
+          // Only temperatures, fan and speed are confirmed by the printer.
+          statusEl.textContent = (await res.json().catch(() => null))?.confirmed ? 'Set.' : 'Sent.';
         } else {
           const errBody = await res.json().catch(() => null);
           statusEl.textContent = errBody?.error || 'Failed: no live connection to printer.';

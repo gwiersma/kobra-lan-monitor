@@ -101,11 +101,11 @@ public class SafetyTests
     {
         Dictionary<string, string[]> reports = new()
         {
-            ["info"] = ["state", "project", "urls", "version"],
+            ["info"] = ["state", "project", "urls", "version", "print_speed_mode"],
             ["tempature"] = ["curr_nozzle_temp", "target_nozzle_temp", "curr_hotbed_temp", "target_hotbed_temp"],
             ["fan"] = ["fan_speed_pct", "print_speed_mode"],
             ["light"] = ["lights"],
-            ["print"] = ["taskid"],
+            ["print"] = ["taskid", "settings"],
             ["multiColorBox"] = ["multi_color_box"],
             ["never_seen_before"] = ["x"],
         };

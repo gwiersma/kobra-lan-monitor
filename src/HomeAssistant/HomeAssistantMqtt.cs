@@ -704,7 +704,7 @@ public class HomeAssistantMqttService(
                 _ when HaDiscovery.Move(kind) is var (axis, direction) => await MoveAsync(printerId, axis, direction * _moveStep),
                 _ => false,
             };
-            if (!ok) logger.LogWarning("Home Assistant: {Command} was not carried out (printer busy or not connected)", kind);
+            if (!ok) logger.LogWarning("Home Assistant: {Command} was not carried out (not possible now, not connected, or not confirmed by the printer)", kind);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -759,8 +759,8 @@ public class HomeAssistantMqttService(
         return true;
     }
 
-    private Task<bool> SetSpeedModeAsync(int mode, CancellationToken ct) =>
-        printerMqtt.SendPrintUpdateAsync(new Dictionary<string, object> { ["print_speed_mode"] = mode }, ct);
+    private async Task<bool> SetSpeedModeAsync(int mode, CancellationToken ct) =>
+        await printerMqtt.SendPrintSettingsAsync(new PrintSettings(SpeedMode: mode), ct) == PrintSettingsOutcome.Confirmed;
 
     /// <summary>Drying on one ACE (the first without a number), with the preset for the loaded materials (as the web UI suggests).</summary>
     private async Task<bool> SetDryingAsync(bool on, int? aceNumber, CancellationToken ct)

@@ -295,38 +295,90 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
         return true;
     }
 
+    /// <summary>How long the printer gets to confirm new settings. An S1 Max answers within a second.</summary>
+    internal TimeSpan SettingsTimeout { get; set; } = TimeSpan.FromSeconds(8);
+
+    private readonly SemaphoreSlim _settingsLock = new(1, 1);
+    private volatile TaskCompletionSource<bool>? _pendingUpdate;
+
     /// <summary>
-    /// Updates live print settings (nozzle/bed target temp, fan speed, print speed mode, z
-    /// compensation) -- only the fields present in <paramref name="settings"/> are changed on the
-    /// printer's side. Topic/payload per the documented Kobra 3 MQTT command reference
-    /// (rvanderp3/kobra-connect) -- not yet live-verified.
+    /// Sets target temperatures, fan speed and print speed, and waits until the printer confirms them.
+    /// During a print this is print/update with the number of that print: with "-1" the printer drops the
+    /// command without a word (S1 Max, 25/12/2026). Without a print it takes tempature/set and
+    /// fan/setSpeed instead, one value per command. Both as Anycubic Slicer Next's workbench (2.0.0.7) does.
     /// </summary>
-    public async Task<bool> SendPrintUpdateAsync(object settings, CancellationToken ct)
+    internal async Task<PrintSettingsOutcome> SendPrintSettingsAsync(PrintSettings settings, CancellationToken ct)
+    {
+        await _settingsLock.WaitAsync(ct);
+        try
+        {
+            var printing = PrinterStates.IsBusy(state.State);
+            if (!printing && settings.SpeedMode != null) return PrintSettingsOutcome.NoPrint;
+
+            var reply = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _pendingUpdate = printing ? reply : null;
+            if (printing)
+            {
+                var values = new Dictionary<string, object>();
+                if (settings.Nozzle is { } nozzle) values["target_nozzle_temp"] = nozzle;
+                if (settings.Bed is { } bed) values["target_hotbed_temp"] = bed;
+                if (settings.Fan is { } fan) values["fan_speed_pct"] = fan;
+                if (settings.SpeedMode is { } speed) values["print_speed_mode"] = speed;
+                var data = new Dictionary<string, object> { ["settings"] = values };
+                if (state.TaskId is { } taskId) data["taskid"] = taskId;
+                if (!await PublishCommandAsync("print", "update", data, ct)) return PrintSettingsOutcome.NotConnected;
+            }
+            else
+            {
+                if (settings.Nozzle is { } nozzle && !await PublishCommandAsync("tempature", "set",
+                        new { type = 0, target_hotbed_temp = 0, target_nozzle_temp = nozzle }, ct)
+                    || settings.Bed is { } bed && !await PublishCommandAsync("tempature", "set",
+                        new { type = 1, target_hotbed_temp = bed, target_nozzle_temp = 0 }, ct)
+                    || settings.Fan is { } fan && !await PublishCommandAsync("fan", "setSpeed", new { fan_speed_pct = fan }, ct))
+                    return PrintSettingsOutcome.NotConnected;
+            }
+
+            // Either the printer's answer, or its next report with the new values.
+            var deadline = DateTimeOffset.UtcNow + SettingsTimeout;
+            while (DateTimeOffset.UtcNow < deadline)
+            {
+                if (reply.Task.IsCompleted)
+                    return await reply.Task ? PrintSettingsOutcome.Confirmed : PrintSettingsOutcome.Refused;
+                if (settings.MatchedBy(state)) return PrintSettingsOutcome.Confirmed;
+                await Task.Delay(100, ct);
+            }
+            logger.LogWarning("The printer did not confirm the new settings: {Settings}", settings);
+            return PrintSettingsOutcome.Unconfirmed;
+        }
+        finally
+        {
+            _pendingUpdate = null;
+            _settingsLock.Release();
+        }
+    }
+
+    private async Task<bool> PublishCommandAsync(string type, string action, object data, CancellationToken ct)
     {
         var client = _currentClient;
-        var topic = _printCommandTopic;
-        if (client is not { IsConnected: true } || topic == null)
+        var topicBase = _queryTopicBase;
+        if (client is not { IsConnected: true } || topicBase == null)
         {
-            logger.LogWarning("Cannot update print settings -- no live MQTT connection");
+            logger.LogWarning("Cannot send {Type}/{Action} -- no live MQTT connection", type, action);
             return false;
         }
-
-        var payload = new
-        {
-            type = "print",
-            action = "update",
-            timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-            msgid = Guid.NewGuid().ToString(),
-            data = new { taskid = "-1", settings },
-        };
-
-        var message = new MqttApplicationMessageBuilder()
-            .WithTopic(topic)
-            .WithPayload(JsonSerializer.Serialize(payload))
-            .Build();
-
-        logger.LogInformation("Sending print settings update: {Settings}", JsonSerializer.Serialize(settings));
-        await client.PublishAsync(message, ct);
+        var json = JsonSerializer.Serialize(data);
+        logger.LogInformation("Sending {Type}/{Action}: {Data}", type, action, json);
+        await client.PublishAsync(new MqttApplicationMessageBuilder()
+            .WithTopic($"{topicBase}/{type}")
+            .WithPayload(JsonSerializer.Serialize(new
+            {
+                type,
+                action,
+                timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                msgid = Guid.NewGuid().ToString(),
+                data,
+            }))
+            .Build(), ct);
         return true;
     }
 
@@ -626,6 +678,10 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
                 logger.LogDebug("MQTT payload {Type}: {Payload}", reportType, payloadText);
                 if (reportType == "print") OnPrintReport(doc.RootElement);
                 if (!ct.IsCancellationRequested) state.ApplyMessage(reportType, doc.RootElement);
+                // After the state has the new values, so whoever waited sees them.
+                if (reportType == "print" && PrintStartRefusal.Text(report, "action") == "update"
+                    && PrintStartRefusal.Text(report, "state") is { } updated)
+                    _pendingUpdate?.TrySetResult(updated != "failed" && PrintStartRefusal.Text(report, "code") is null or "200");
             }
             catch (Exception ex)
             {
