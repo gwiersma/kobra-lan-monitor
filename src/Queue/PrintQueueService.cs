@@ -189,7 +189,7 @@ public class PrintQueueService(
             try
             {
                 var (meta, thumbnail) = GcodeMetadataReader.Read(path);
-                metadata = meta;
+                metadata = meta with { EdgeMm = GcodeObjects.EdgeDistance(GcodeObjects.Read(path), GcodeMetadataReader.ReadBed(path)) };
                 if (thumbnail != null) await File.WriteAllBytesAsync(_store.ThumbnailPathFor(id), thumbnail.Data, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -343,6 +343,21 @@ public class PrintQueueService(
         lock (_lock) if (Queue.Find(jobId) == null) return null;
         var path = _store.PathFor(jobId);
         return File.Exists(path) ? path : null;
+    }
+
+    /// <summary>The objects in the stored G-code of the file the printer is working on, or null when the queue doesn't have it.</summary>
+    internal (IReadOnlyList<GcodeObject> Objects, PrintBed? Bed)? ObjectsOf(string? printerFile)
+    {
+        if (string.IsNullOrEmpty(printerFile) || appSettings.ActivePrinter is not { } printer) return null;
+        var name = Path.GetFileName(printerFile);
+        QueueJob? job;
+        lock (_lock)
+            job = Queue.Jobs.Where(item => item.PrinterId == printer.Id && item.FileName == name && File.Exists(_store.PathFor(item.Id)))
+                .OrderByDescending(item => item.IsActive).ThenByDescending(item => item.StartedAt ?? DateTimeOffset.MinValue).FirstOrDefault();
+        if (job == null) return null;
+        var path = _store.PathFor(job.Id);
+        try { return (GcodeObjects.Read(path), GcodeMetadataReader.ReadBed(path)); }
+        catch (IOException) { return null; }     // removed meanwhile
     }
 
     private bool RenderPreview(string jobId, string gcodePath, IReadOnlyList<string> colours)

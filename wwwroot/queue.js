@@ -234,6 +234,7 @@ function jobSize(j) {
   return `<div class="job-size">
     ${m.estimatedSeconds != null ? `<strong>${esc(fmtSeconds(m.estimatedSeconds))}</strong>` : ''}
     ${m.filamentGrams != null ? `<span>${esc(m.filamentGrams.toFixed(1))} g</span>` : ''}
+    ${edgeWarning(m)}
     ${j.copies > 1 && (m.estimatedSeconds != null || m.filamentGrams != null) ? '<span>per copy</span>' : ''}
   </div>`;
 }
@@ -264,6 +265,12 @@ function aceButton(j, id) {
   const label = warnings.length ? 'Check slots' : j.slotMapping ? 'Slots (set)' : 'Slots';
   const title = warnings.length ? warnings.join('\n') : 'ACE slots';
   return `<button class="quiet${warnings.length ? ' warn' : ''}" title="${esc(title)}" onclick="aceMapping.open('${id}')">${esc(label)}</button>`;
+}
+
+// The slicer allows a print right up to the edge, but plate clips and adhesion are worst there.
+function edgeWarning(m) {
+  if (m.edgeMm == null || m.edgeMm >= 2) return '';
+  return `<span class="edge-warning">${m.edgeMm < 0 ? 'Outside the bed' : 'At the edge of the bed'}</span>`;
 }
 
 // G-code that names its filaments can be mapped to ACE slots (#25).

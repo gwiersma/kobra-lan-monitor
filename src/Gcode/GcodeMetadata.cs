@@ -19,6 +19,8 @@ public record GcodeMetadata
     public IReadOnlyList<string> FilamentColours { get; init; } = [];
     public IReadOnlyList<double> FilamentMmPerFilament { get; init; } = [];     // one per filament, in slot order
     public IReadOnlyList<double> FilamentGramsPerFilament { get; init; } = [];
+    /// <summary>Millimetres between the objects and the edge of the bed (below zero: outside it), without brim or skirt.</summary>
+    public double? EdgeMm { get; init; }
     public string? ThumbnailContentType { get; init; }  // null when the file had no thumbnail
 }
 

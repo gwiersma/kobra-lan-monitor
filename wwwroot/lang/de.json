@@ -1149,5 +1149,21 @@
  "Set side fan speed": "Geschwindigkeit des Seitenlüfters einstellen",
  "Set chamber fan speed": "Geschwindigkeit des Kammerlüfters einstellen",
  "Go on with a matching spool when one runs out": "Mit einer passenden Spule weiterdrucken, wenn eine leer ist",
- "Choose a fan speed from 0 to 100%.": "Wähle eine Lüftergeschwindigkeit von 0 bis 100 %."
+ "Choose a fan speed from 0 to 100%.": "Wähle eine Lüftergeschwindigkeit von 0 bis 100 %.",
+ "Skip objects": "Objekte überspringen",
+ "Choose what the printer should leave out, for example a part that came loose. The rest goes on.": "Wähle aus, was der Drucker weglassen soll, zum Beispiel ein Teil, das sich gelöst hat. Der Rest läuft weiter.",
+ "skipped": "übersprungen",
+ "Skip {0} object{1}? The printer leaves {2} unfinished. This cannot be undone.": "Objekte überspringen ({0})? Der Drucker stellt sie nicht fertig. Das lässt sich nicht rückgängig machen.",
+ "Skipped. The rest of the print goes on.": "Übersprungen. Der Rest des Drucks läuft weiter.",
+ "Could not read the objects of this print.": "Die Objekte dieses Drucks konnten nicht gelesen werden.",
+ "The objects of this print are not known.": "Die Objekte dieses Drucks sind nicht bekannt.",
+ "Choose at least one object.": "Wähle mindestens ein Objekt.",
+ "Another print is running now. Open this again.": "Jetzt läuft ein anderer Druck. Öffne dies erneut.",
+ "This object is not in the running print.": "Dieses Objekt gehört nicht zum laufenden Druck.",
+ "The printer does not tell which objects it skips. Nothing was changed.": "Der Drucker meldet nicht, welche Objekte er überspringt. Es wurde nichts geändert.",
+ "That is everything that is left. Stop the print instead.": "Das ist alles, was übrig ist. Stoppe stattdessen den Druck.",
+ "The printer refused to skip this object.": "Der Drucker hat das Überspringen abgelehnt.",
+ "Sent, but the printer did not confirm that it skips the object. Watch the print.": "Gesendet, aber der Drucker hat das Überspringen nicht bestätigt. Behalte den Druck im Auge.",
+ "Outside the bed": "Außerhalb des Betts",
+ "At the edge of the bed": "Am Rand des Betts"
 }

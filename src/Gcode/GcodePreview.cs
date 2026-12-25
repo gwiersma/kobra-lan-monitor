@@ -185,7 +185,7 @@ public static class GcodePreview
     }
 
     // ";LAYER_CHANGE" (Orca/Slicer Next/Prusa), "; CHANGE_LAYER" (Orca), ";LAYER:0" (Cura).
-    private static bool IsLayerMarker(ReadOnlySpan<char> line)
+    internal static bool IsLayerMarker(ReadOnlySpan<char> line)
     {
         var text = line.TrimStart(';').TrimStart();
         return text.StartsWith("LAYER_CHANGE", StringComparison.OrdinalIgnoreCase)

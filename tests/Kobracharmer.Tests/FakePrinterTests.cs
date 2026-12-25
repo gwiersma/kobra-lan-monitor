@@ -435,6 +435,48 @@ public class FakePrinterTests
         Assert.Equal(PrintSettingsOutcome.Unconfirmed, await run.Mqtt.SetAutoFeedAsync(1, false, run.Timeout));
     }
 
+    private const string ThreeObjects = "EXCLUDE_OBJECT_DEFINE NAME=a.stl_id_0_copy_0 POLYGON=[[0,0],[9,0],[9,9]]\n" +
+        "EXCLUDE_OBJECT_DEFINE NAME=a.stl_id_0_copy_1 POLYGON=[[20,0],[29,0],[29,9]]\n" +
+        "EXCLUDE_OBJECT_DEFINE NAME=b.stl_id_1_copy_0 POLYGON=[[40,0],[49,0],[49,9]]\n" + OneColour;
+
+    private static async Task<ObjectSkipping> PrintThreeObjectsAsync(Run run)
+    {
+        await run.AddAsync("three.gcode", ThreeObjects);
+        await run.Printer.WaitForCommandAsync("/print", IsStart, run.Timeout);
+        (run.Printer.TaskId, run.Printer.Filename, run.Printer.State) = (-7, "three.gcode", "printing");
+        while (run.State.TaskId != "-7" || run.State.State != "printing" || run.State.Filename != "three.gcode") await Task.Delay(50, run.Timeout);
+        return new ObjectSkipping(run.Mqtt, run.State, run.Queue) { Timeout = TimeSpan.FromSeconds(1) };
+    }
+
+    [Fact]
+    public async Task Skips_an_object_and_keeps_the_ones_skipped_before()
+    {
+        await using var run = await Run.StartAsync(Ace);
+        var skipping = await PrintThreeObjectsAsync(run);
+        run.Printer.Skipped = ["b.stl_id_1_copy_0"];      // on the printer's own screen
+
+        var view = await skipping.ViewAsync(run.Timeout);
+        Assert.Equal([("a (1)", false), ("a (2)", false), ("b", true)], view.Objects.Select(item => (item.Label, item.Skipped)));
+
+        Assert.Null((await skipping.SkipAsync(view.Print, ["a.stl_id_0_copy_1"], run.Timeout)).Error);
+        Assert.Equal(["b.stl_id_1_copy_0", "a.stl_id_0_copy_1"], run.Printer.Skipped);
+    }
+
+    [Fact]
+    public async Task Skipping_is_refused_when_it_would_hit_something_else()
+    {
+        await using var run = await Run.StartAsync(Ace);
+        var skipping = await PrintThreeObjectsAsync(run);
+
+        Assert.Equal(409, (await skipping.SkipAsync("-6", ["b.stl_id_1_copy_0"], run.Timeout)).Status);      // an earlier print
+        Assert.Equal(400, (await skipping.SkipAsync("-7", ["other"], run.Timeout)).Status);
+        Assert.Equal(400, (await skipping.SkipAsync("-7", ["a.stl_id_0_copy_0", "a.stl_id_0_copy_1", "b.stl_id_1_copy_0"], run.Timeout)).Status);
+        Assert.DoesNotContain(run.Printer.Commands, c => c.Topic.EndsWith("/skip") && c.Payload.GetProperty("action").GetString() == "start");
+
+        run.Printer.Deaf = true;
+        Assert.Equal(504, (await skipping.SkipAsync("-7", ["b.stl_id_1_copy_0"], run.Timeout)).Status);
+    }
+
     [Fact]
     public async Task A_change_the_printer_ignores_is_not_reported_as_done()
     {

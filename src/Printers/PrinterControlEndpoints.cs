@@ -42,6 +42,14 @@ internal static class PrinterControlEndpoints
                 : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         });
 
+        app.MapGet("/api/print/objects", async (ObjectSkipping skipping, CancellationToken ct) => Results.Ok(await skipping.ViewAsync(ct)));
+
+        app.MapPost("/api/print/objects/skip", async (SkipObjectsRequest req, ObjectSkipping skipping, CancellationToken ct) =>
+        {
+            var outcome = await skipping.SkipAsync(req.Print, req.Names, ct);
+            return outcome.Error == null ? Results.Ok(new { ok = true }) : Results.Json(new { error = outcome.Error }, statusCode: outcome.Status);
+        });
+
         app.MapPost("/api/print/move", async (AxisMoveRequest req, MqttMonitorService mqtt, PrinterState state) =>
         {
             var outcome = await PrinterMoves.RunAsync(mqtt, state, appSettings, req.PrinterId, req.Axis, req.DistanceMm);
