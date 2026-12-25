@@ -9,7 +9,7 @@ For scripts, or Home Assistant without MQTT: generate an API token on the **Queu
 | POST | `/api/v1/print/resume` | Resume it |
 | POST | `/api/v1/print/stop` | Stop the print (same as Stop on the dashboard) |
 | POST | `/api/v1/light` | `{"on": true}` |
-| POST | `/api/v1/temperature` | `{"nozzle": 210, "bed": 60}`, either or both (nozzle 0–300, bed 0–120) |
+| POST | `/api/v1/temperature` | `{"nozzle": 210, "bed": 60}`, either or both (nozzle 0–300, bed 0–120). Answers once the printer confirms; 504 when it doesn't within 8 seconds |
 | POST | `/api/v1/queue/plate-cleared` | Confirm the plate is empty, so the next queued job starts |
 | POST | `/api/v1/queue/pause` / `/resume` | Pause or resume the queue |
 | GET | `/api/stream.mjpg?token=<token>` | Camera as MJPEG (query token, because HA's MJPEG camera can't send headers) |

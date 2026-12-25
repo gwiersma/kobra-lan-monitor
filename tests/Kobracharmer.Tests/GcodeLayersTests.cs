@@ -73,6 +73,25 @@ public class GcodeLayersTests : IDisposable
         Assert.Equal(1, await GcodeLayers.CopyLayersAsync(layers, index, [0, 1, 2], limited, 50, CancellationToken.None));
     }
 
+    [Theory]
+    [InlineData(";TYPE:Custom", ";TYPE:Brim")]
+    [InlineData("; FEATURE: Custom", "; FEATURE: Brim")]
+    public void The_purge_line_behind_the_bed_is_not_part_of_the_print(string custom, string brim)
+    {
+        // An S1 Max profile purges at Y352 of a 350 mm bed, inside the first layer (#179).
+        var (index, _) = Build($"G90\nM83\n;LAYER_CHANGE\n{custom}\nG1 X135 Y352 Z0.25\nG1 X205 Y352 E3.7\n{brim}\nG1 X155 Y155\nG1 X195 Y195 E2\n"
+            + "; printable_area = 0x0,350x0,350x350,0x350\n");
+        Assert.Equal(new LayerBounds(155, 195, 155, 195, 0.25f, 0.25f), index.Bounds);
+        Assert.Equal(new PrintBed(0, 350, 0, 350), index.Bed);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("; printable_area = nonsense\n")]
+    [InlineData("; printable_area = 0x0,0x0,0x0\n")]
+    public void A_bed_the_gcode_does_not_describe_is_unknown(string config) =>
+        Assert.Null(Build("G90\nM83\n;LAYER_CHANGE\nG1 Z0.2\nG1 X0 Y0\nG1 X10 Y0 E1\n" + config).Index.Bed);
+
     [Fact]
     public void Index_round_trips_and_older_formats_are_rebuilt()
     {

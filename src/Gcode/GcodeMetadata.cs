@@ -92,6 +92,29 @@ public static partial class GcodeMetadataReader
         return (metadata, thumbnail);
     }
 
+    /// <summary>The bed from the slicer's config ("printable_area = 0x0,350x0,350x350,0x350"), or null.</summary>
+    public static PrintBed? ReadBed(string path)
+    {
+        using var stream = File.OpenRead(path);
+        var tailStart = Math.Max(0, stream.Length - TailBytes);
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in ReadLines(stream, tailStart, TailBytes, stopAtCode: false, skipFirstPartial: tailStart > 0))
+            AddKeyValue(line, values);
+
+        var points = new List<(float X, float Y)>();
+        foreach (var point in (Get(values, "printable_area") ?? Get(values, "bed_shape") ?? "").Split(',', StringSplitOptions.TrimEntries))
+        {
+            var parts = point.Split('x');
+            if (parts.Length != 2 || !float.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var x)
+                || !float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var y)
+                || !float.IsFinite(x) || !float.IsFinite(y)) return null;
+            points.Add((x, y));
+        }
+        if (points.Count < 3) return null;
+        var bed = new PrintBed(points.Min(p => p.X), points.Max(p => p.X), points.Min(p => p.Y), points.Max(p => p.Y));
+        return bed.MaxX > bed.MinX && bed.MaxY > bed.MinY ? bed : null;
+    }
+
     /// <summary>Parses "1d 2h 3m 4s" / "16m 23s" / "45s" into seconds.</summary>
     public static int? ParseDuration(string? text)
     {

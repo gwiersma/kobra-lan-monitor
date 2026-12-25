@@ -531,6 +531,7 @@ public class PrintQueueService(
         QueueJob? toDryBefore = null;
         PrintStartOptions? beforeOptions = null;
         QueueJob? toDry = null;
+        PrintStartOptions? storedFileDrying = null;
         lock (_lock)
         {
             if (mqtt.StartRefusal is { } refusal
@@ -562,15 +563,19 @@ public class PrintQueueService(
             if (obs.Connected && string.Equals(obs.State, "printing", StringComparison.OrdinalIgnoreCase))
                 toDry = Queue.Jobs.FirstOrDefault(job => job.PrinterId == printer.Id
                     && job.Status == QueueJobStatus.Printing && job.PendingDryingBoxes != null);
+            storedFileDrying = obs.Connected ? TakeStoredFileDrying(printer.Id, obs.State) : null;
             if (changed) _store.Save(Queue);
         }
+
+        if (storedFileDrying != null)
+            await StartDryingDuringPrintAsync(printerState.Filename ?? "", storedFileDrying, DryingBoxIds(null, printerState.AceBoxes), ct);
 
         if (toStart != null) await StartJobAsync(toStart, ct);
         else if (toDryBefore != null && beforeOptions != null)
             await PrepareDryingBeforePrintAsync(toDryBefore, beforeOptions, ct);
         else if (toDry?.PendingDryingBoxes is { } boxIds && appSettings.ActivePrinter?.Id == toDry.PrinterId)
         {
-            await StartDryingDuringPrintAsync(toDry, boxIds, ct);
+            await StartDryingDuringPrintAsync(toDry.FileName, ResolveStartOptions(toDry), boxIds, ct);
             lock (_lock)
             {
                 toDry.PendingDryingBoxes = null;
@@ -625,18 +630,50 @@ public class PrintQueueService(
         else logger.LogWarning("Queue: could not start {FileName}: {Error}", job.FileName, error);
     }
 
-    private async Task StartDryingDuringPrintAsync(QueueJob job, int[] boxIds, CancellationToken ct)
+    // A file started from the printer's own storage that wants drying while it prints: it is no queue job.
+    private (string PrinterId, string FileName, PrintStartOptions Options, DateTimeOffset At)? _storedFileDrying;
+
+    /// <summary>
+    /// Starts a file that is already on the printer (the Files page). Choices left open follow the printer's
+    /// defaults. Drying before the print is the printer's own cycle here: the queue's timed one needs a queue job.
+    /// </summary>
+    public async Task<bool> StartStoredFileAsync(string fileName, string path, PrintStartOptions? chosen, CancellationToken ct)
     {
-        var options = ResolveStartOptions(job);
+        if (appSettings.ActivePrinter is not { } printer) return false;
+        var options = (chosen ?? new PrintStartOptions()).Over(printer.StartOptions);
+        if (options.DryFirst == true) options = options with { DryingPreset = null, DryingMinutes = null };
+        if (!await mqtt.SendPrintStartAsync(fileName, path, ct, null, options.ToTaskSettings())) return false;
+        lock (_lock)
+            _storedFileDrying = options.DryDuring == true ? (printer.Id, fileName, options, _clock.GetUtcNow()) : null;
+        return true;
+    }
+
+    // The options to dry with now, once that file prints. Forgotten when it doesn't start within half an hour.
+    private PrintStartOptions? TakeStoredFileDrying(string printerId, string? printerStatus)
+    {
+        if (_storedFileDrying is not { } waiting) return null;
+        if (waiting.PrinterId != printerId || _clock.GetUtcNow() - waiting.At > TimeSpan.FromMinutes(30))
+        {
+            _storedFileDrying = null;
+            return null;
+        }
+        if (!string.Equals(printerStatus, "printing", StringComparison.OrdinalIgnoreCase)
+            || Path.GetFileName(printerState.Filename) != Path.GetFileName(waiting.FileName)) return null;
+        _storedFileDrying = null;
+        return waiting.Options;
+    }
+
+    private async Task StartDryingDuringPrintAsync(string fileName, PrintStartOptions options, int[] boxIds, CancellationToken ct)
+    {
         var boxes = printerState.AceBoxes.Where(box => boxIds.Contains(box.Id) && box.DryingOn.HasValue).ToArray();
         if (boxes.Length == 0)
-            logger.LogWarning("Queue: no ACE dryer was detected for {FileName}", job.FileName);
+            logger.LogWarning("Queue: no ACE dryer was detected for {FileName}", fileName);
 
         foreach (var box in boxes.Where(box => box.DryingOn == false))
         {
             var (temp, minutes) = options.DryingSettings(box);
             if (!await mqtt.SendDryingControlAsync(box.Id, true, temp, minutes, ct))
-                logger.LogWarning("Queue: could not start drying on ACE {BoxId} for {FileName}", box.Id, job.FileName);
+                logger.LogWarning("Queue: could not start drying on ACE {BoxId} for {FileName}", box.Id, fileName);
         }
     }
 

@@ -100,3 +100,5 @@
   .file-name { min-height: 60px; padding: 8px 4px; }
   .file-name small { display: block; }
 }
+
+.start-file { margin: 0 0 12px; color: var(--muted); overflow-wrap: anywhere; }

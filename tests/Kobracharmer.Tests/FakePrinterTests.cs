@@ -382,6 +382,66 @@ public class FakePrinterTests
     }
 
     [Fact]
+    public async Task Temperature_fan_and_speed_change_during_a_print()
+    {
+        await using var run = await Run.StartAsync(Ace);
+        run.Printer.TaskId = -515;
+        run.Printer.State = "printing";
+        while (run.State.TaskId != "-515") await Task.Delay(50, run.Timeout);
+
+        Assert.Equal(PrintSettingsOutcome.Confirmed, await run.Mqtt.SendPrintSettingsAsync(new PrintSettings(240, 75, 60, 3), run.Timeout));
+        Assert.Equal((240, 75, 60, 3), (run.Printer.NozzleTarget, run.Printer.BedTarget, run.Printer.FanSpeed, run.Printer.SpeedMode ?? 0));
+        Assert.Equal((240, 75, 60, 3), (run.State.NozzleTargetTemp ?? 0, run.State.BedTargetTemp ?? 0, run.State.FanSpeedPct ?? 0, run.State.PrintSpeedMode ?? 0));
+    }
+
+    [Fact]
+    public async Task Temperature_and_fan_change_without_a_print_but_the_speed_does_not()
+    {
+        await using var run = await Run.StartAsync(Ace);
+
+        Assert.Equal(PrintSettingsOutcome.Confirmed, await run.Mqtt.SendPrintSettingsAsync(new PrintSettings(200, 60, 30), run.Timeout));
+        Assert.Equal((200, 60, 30), (run.Printer.NozzleTarget, run.Printer.BedTarget, run.Printer.FanSpeed));
+        Assert.Equal(PrintSettingsOutcome.NoPrint, await run.Mqtt.SendPrintSettingsAsync(new PrintSettings(SpeedMode: 3), run.Timeout));
+    }
+
+    [Fact]
+    public async Task A_change_the_printer_ignores_is_not_reported_as_done()
+    {
+        await using var run = await Run.StartAsync(Ace);
+        run.Printer.State = "paused";     // the simulated printer only takes changes while printing
+        while (run.State.State != "paused") await Task.Delay(50, run.Timeout);
+        run.Mqtt.SettingsTimeout = TimeSpan.FromSeconds(1);
+
+        Assert.Equal(PrintSettingsOutcome.Unconfirmed, await run.Mqtt.SendPrintSettingsAsync(new PrintSettings(SpeedMode: 1), run.Timeout));
+    }
+
+    [Fact]
+    public async Task A_file_on_the_printer_starts_with_the_chosen_options()
+    {
+        await using var run = await Run.StartAsync(Ace, new PrintStartOptions(AutoLeveling: true, FlowCalibration: true));
+
+        Assert.True(await run.Queue.StartStoredFileAsync("cube.gcode", "/", new PrintStartOptions(FlowCalibration: false, DryFirst: true), run.Timeout));
+
+        var start = await run.Printer.WaitForCommandAsync("/print", IsStart, run.Timeout);
+        Assert.Equal("""{"auto_leveling":1,"flow_calibration":0,"dry_mode":2}""", start.GetProperty("data").GetProperty("task_settings").GetRawText());
+    }
+
+    [Fact]
+    public async Task Drying_during_a_print_from_the_printers_storage_starts_once_it_prints()
+    {
+        object[] units = [new { id = 0, model_id = 40002, slots = new[] { new { index = 0, type = "PETG", status = 5 } },
+            drying_status = new { status = 0 } }];
+        await using var run = await Run.StartAsync(units);
+        Assert.True(await run.Queue.StartStoredFileAsync("cube.gcode", "/", new PrintStartOptions(DryDuring: true), run.Timeout));
+        await Task.Delay(2500, run.Timeout);
+        Assert.DoesNotContain(run.Printer.Commands, command => IsDry(command.Payload));
+
+        run.Printer.Filename = "cube.gcode";
+        run.Printer.State = "printing";
+        await run.Printer.WaitForCommandAsync("/multiColorBox", IsDry, run.Timeout);
+    }
+
+    [Fact]
     public async Task Start_to_an_empty_slot_is_refused_before_uploading()
     {
         await using var run = await Run.StartAsync(Ace);
