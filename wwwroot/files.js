@@ -296,10 +296,11 @@
   }
 
   async function startPrint(f) {
-    const from = { path, target };
+    // Its G-code says which filaments it uses; only known for files that came through the queue.
+    const from = { path, target, jobId: model?.id ?? null };
     $('startOptionsFile').textContent = f.fileName;
-    await window.startOptions.open(null, async startOptions => {
-      const error = await act('/api/print/start', { fileName: f.fileName, ...from, startOptions }, 'Failed to start print.');
+    await window.startOptions.open(from.jobId, async (startOptions, slots) => {
+      const error = await act('/api/print/start', { fileName: f.fileName, ...from, startOptions, slots }, 'Failed to start print.');
       if (!error && f === selected) message('fileActionStatus', 'Sent to the printer. Follow it on the Print page.', 'ok');
       pollStatus();
       return error;

@@ -17,6 +17,7 @@ builder.Services.AddSingleton<MqttMonitorService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<MqttMonitorService>());
 builder.Services.AddSingleton<PrintQueueService>();
 builder.Services.AddSingleton<ObjectSkipping>();
+builder.Services.AddSingleton<PrinterChores>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<PrintQueueService>());
 builder.Services.AddSingleton<PrintStatisticsService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<PrintStatisticsService>());

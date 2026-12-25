@@ -14,7 +14,12 @@ record TestPrinterRequest(string? Host);
 record CameraSourceRequest(string Source); // "network" or "onboard"
 record CameraRotationRequest(int RotationDeg); // 0, 90, 180 or 270 clockwise
 record DeleteFileRequest(string Target, string? Path, string FileName);
-record StartPrintRequest(string FileName, string? Path, string? Target = null, PrintStartOptions? StartOptions = null);
+/// <param name="Slots">Which ACE slot feeds each filament; null leaves it to the printer.</param>
+/// <param name="JobId">The queue job this file came from: its G-code says which filaments it uses.</param>
+record StartPrintRequest(string FileName, string? Path, string? Target = null, PrintStartOptions? StartOptions = null,
+    List<SlotAssignment>? Slots = null, string? JobId = null);
+record FeedRequest(int BoxId, int Slot, string? Action);
+record CalibrationRequest(string[]? Items);
 record AxisMoveRequest(string PrinterId, string Axis, int? DistanceMm);
 record MoveJobRequest(string Direction);
 record SetCopiesRequest(int Copies);

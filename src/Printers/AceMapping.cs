@@ -199,6 +199,18 @@ public static class AceMapping
         return (new { use_ams = true, ams_box_mapping = entries }, null);
     }
 
+    /// <summary>
+    /// The same for a file on the printer's storage. Without G-code to read (<paramref name="metadata"/>) only
+    /// one slot can be chosen, for a print in one filament.
+    /// </summary>
+    public static (object? Settings, string? Error) ForStoredFile(GcodeMetadata? metadata, List<SlotAssignment>? slots, IReadOnlyList<AceBox> boxes)
+    {
+        if (slots is not { Count: > 0 }) return (null, null);
+        if (UsedFilaments(metadata).Length > 0)
+            return Validate(metadata, slots, boxes) is { } error ? (null, error) : ForPrintStart(metadata, slots, boxes);
+        return slots is [{ Filament: 0 }] ? ForPrintStart(null, slots, boxes) : (null, "Choose one slot for this file.");
+    }
+
     private static IEnumerable<(int Box, FilamentSlot Slot)> Slots(IReadOnlyList<AceBox> boxes) =>
         boxes.SelectMany(box => (box.Slots ?? []).Select(slot => (box.Id, slot)));
 

@@ -116,6 +116,7 @@
           </div>
           <a class="btn climate-link" href="/climate.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M7 15l4-5 3 3 5-7"/></svg>Climate history</a>
           <div class="spool-grid" data-ace-slots></div>
+          <div class="ace-feed" data-ace-feed role="status" hidden><span></span><button type="button" class="btn">Cancel</button></div>
           <label class="ace-refill" hidden><input type="checkbox" data-ace-refill>
             <span>Go on with a matching spool when one runs out</span></label>
           <div class="control-status" data-refill-status role="status"></div>
@@ -259,6 +260,7 @@
         <div class="field"><label for="spoolColor">Colour</label>
           <div class="colours"><input type="color" id="spoolColor"><div id="spoolSwatches"></div></div></div>
       </fieldset>
+      <div class="spool-feed"><button type="button" class="btn" id="spoolFeed"></button><span class="field-note" id="spoolFeedNote"></span></div>
       <p class="field-note" id="spoolBusy" hidden>Material and colour can be changed after this print.</p>
       <div class="field"><label for="spoolFull">Filament on a full spool</label>
         <div class="weights"><span class="unit-field"><input type="number" id="spoolFull" min="50" max="1100" step="1" inputmode="numeric"><span>g</span></span><div id="spoolPresets"></div></div></div>
@@ -907,6 +909,7 @@
         unit.box = box;
         unit.element.querySelector('[data-ace-name]').textContent = `ACE ${box.id + 1}`;
         renderAceClimate(unit.element, box, connected);
+        renderFeed(unit, box);
         const refill = unit.element.querySelector('[data-ace-refill]');
         refill.closest('label').hidden = box.autoFeed == null;
         if (!refill.dataset.sending) refill.checked = Boolean(box.autoFeed);
@@ -1068,6 +1071,36 @@
       button.disabled = !available;
       form.elements.temperature.disabled = form.elements.hours.disabled = !available || on;
       if (dryingPresets.length) renderDryingPreset(aceUnits.get(box.id));
+    }
+
+    // Loading and unloading, also when it was started on the printer.
+    function renderFeed(unit, box) {
+      const line = unit.element.querySelector('[data-ace-feed]');
+      const feed = lastStatus?.feed;
+      line.hidden = feed?.box !== box.id || feed.step === 'none';
+      if (line.hidden) return;
+      const words = { heating: 'heating the nozzle', unloading: 'unloading', loading: 'loading', finishing: 'almost done', cancelled: 'cancelled',
+        done: feed.loading ? 'loaded' : 'unloaded', failed: 'this did not work. Look at the printer’s screen.' }[feed.step];
+      line.querySelector('span').textContent = `Slot ${feed.slot + 1}: ${words}`;
+      line.classList.toggle('err', feed.failed);
+      const cancel = line.querySelector('button');
+      cancel.hidden = ['done', 'cancelled', 'failed'].includes(feed.step);
+      cancel.onclick = async () => {
+        cancel.disabled = true;
+        const error = await feedFilament(box.id, feed.slot, 'cancel');
+        cancel.disabled = false;
+        if (error) alert(error);
+      };
+    }
+
+    async function feedFilament(boxId, slot, action) {
+      try {
+        const res = await fetch('/api/ace/feed', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ boxId, slot, action }) });
+        poll();
+        return res.ok ? null : (await res.json().catch(() => null))?.error || 'No live connection to printer.';
+      } catch {
+        return 'Could not reach server.';
+      }
     }
 
     async function toggleRefill(box, boxId, unit) {
@@ -1462,10 +1495,31 @@
       const busy = ['printing', 'step', 'attention'].includes(lastStatus.stateTone);
       spoolField('Look').disabled = busy;
       spoolField('Busy').hidden = !busy;
+      const box = lastStatus.aceBoxes.find(item => item.id === boxId);
+      const loaded = box.loadedSlot === index;
+      const feed = spoolField('Feed');
+      feed.textContent = loaded ? 'Unload from the nozzle' : 'Load into the nozzle';
+      feed.dataset.action = loaded ? 'unload' : 'load';
+      const fixed = loaded && box.modelId === 40001;      // the first ACE Pro only unloads from the printer's screen
+      feed.disabled = fixed || !lastStatus.canMove;
+      spoolField('FeedNote').textContent = fixed ? 'This ACE cannot unload on command. Use the printer’s screen.'
+        : lastStatus.canMove ? 'The nozzle heats up for this.' : busy ? 'Not during a print.' : 'The printer has to be idle.';
       spoolField('Status').textContent = '';
       spoolDialog.showModal();
     }
 
+    spoolField('Feed').addEventListener('click', async () => {
+      const { boxId, slot } = openedSpool;
+      const button = spoolField('Feed'), status = spoolField('Status');
+      button.disabled = true;
+      status.className = 'control-status';
+      status.textContent = 'Waiting for the printer…';
+      const error = await feedFilament(boxId, slot.index, button.dataset.action);
+      button.disabled = false;
+      if (!error) { spoolDialog.close(); return; }
+      status.className = 'control-status err';
+      status.textContent = error;
+    });
     spoolField('Cancel').addEventListener('click', () => spoolDialog.close());
     spoolDialog.addEventListener('click', event => { if (event.target === spoolDialog) spoolDialog.close(); });
     spoolField('Form').addEventListener('submit', async event => {

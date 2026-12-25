@@ -295,7 +295,7 @@ public sealed class PlateCheckService(
         if (!printerState.CanMove) return "Calibration needs a connected, idle printer.";
         if (queue.View(includeAceWarnings: false).Jobs.Any(job => job.IsActive))
             return "Not while the queue is starting or running a print.";
-        if (!mqtt.MotionLock.Wait(0)) return "Wait for the current movement to finish.";
+        if (mqtt.Moving || !mqtt.MotionLock.Wait(0)) return "Wait for the current movement to finish.";
 
         var cancel = new CancellationTokenSource();
         lock (_lock)

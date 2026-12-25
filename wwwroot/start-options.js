@@ -54,6 +54,53 @@ window.startOptions = (() => {
     return row;
   }
 
+  // Files page: which ACE slot feeds the print. The queue has its own dialog for this.
+  async function renderSlots() {
+    const rows = field('startSlotRows');
+    rows.replaceChildren();
+    const known = jobId ? await fetch(`/api/queue/${encodeURIComponent(jobId)}/mapping`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null) : null;
+    let slots = known?.slots;
+    let filaments = known?.filaments ?? [];
+    if (!filaments.length) {
+      const status = await fetch('/api/status', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+      slots = (status?.aceBoxes ?? []).flatMap(box => (box.slots ?? []).map(slot =>
+        ({ box: box.id, slot: slot.index, type: slot.type, usable: slot.usable && slot.type })));
+      filaments = [{ filament: 0 }];
+    }
+    slots = (slots ?? []).filter(slot => slot.usable);
+    if (!slots.length) return;
+    const several = filaments.length > 1;
+    const boxes = new Set(slots.map(slot => slot.box)).size > 1;
+    rows.append(...filaments.map(filament => {
+      const row = document.createElement('label');
+      row.className = 'start-option';
+      const text = document.createElement('span');
+      text.textContent = several ? `Filament ${filament.filament + 1}, ${filament.type || 'unknown'}` : 'Filament from';
+      const select = document.createElement('select');
+      select.dataset.filament = filament.filament;
+      if (!several) select.append(new Option('What is loaded now', ''));
+      select.append(...slots.map(slot => new Option(`${boxes ? `ACE ${slot.box + 1}, slot` : 'Slot'} ${slot.slot + 1}, ${slot.type}`, `${slot.box}:${slot.slot}`)));
+      // For one filament a choice is only sent when someone makes it.
+      if (filament.assignment && (several || known.saved)) select.value = `${filament.assignment.box}:${filament.assignment.slot}`;
+      row.append(text, select);
+      return row;
+    }));
+    if (!known) {
+      const note = document.createElement('p');
+      note.className = 'hint';
+      note.textContent = 'The app does not know this file, so it cannot say which filaments it uses. Choosing a slot is for prints in one colour.';
+      rows.append(note);
+    }
+  }
+
+  function readSlots() {
+    const chosen = [...field('startSlotRows').querySelectorAll('select')].filter(select => select.value).map(select => {
+      const [box, slot] = select.value.split(':').map(Number);
+      return { filament: Number(select.dataset.filament), box, slot };
+    });
+    return chosen.length ? chosen : null;
+  }
+
   const stateText = value => value == null ? 'not sent' : value ? 'on' : 'off';
 
   function render(job) {
@@ -115,7 +162,7 @@ window.startOptions = (() => {
     if (!response.ok) throw new Error('Could not load the queue.');
     const view = await response.json();
     defaults = view.startDefaults;
-    if (start) { render({}); return; }
+    if (start) { render({}); await renderSlots(); return; }
     const job = view.jobs.find(item => item.id === jobId);
     if (!job) throw new Error('This job is no longer in the queue.');
     render(job);
@@ -127,7 +174,7 @@ window.startOptions = (() => {
       const button = event.submitter ?? event.target.querySelector('[type="submit"]');
       button.disabled = true;
       message('');
-      const error = await start(read('startOptionsRows'));
+      const error = await start(read('startOptionsRows'), readSlots());
       button.disabled = false;
       if (error) message(error, true);
       else dialog.close();

@@ -120,11 +120,12 @@ main dialog form { display: grid; gap: 14px; }
 .printer-add-row button { justify-self: start; }
 
 /* Upkeep */
-.upkeep { display: grid; grid-template: "head head" "spools nozzle" "spools stats" 1fr "folded folded" / minmax(0, 1fr) minmax(0, 1.35fr); gap: 20px; max-width: 1720px; align-items: start; }
+.upkeep { display: grid; grid-template: "head head" "spools nozzle" "spools stats" 1fr "calibrate calibrate" "folded folded" / minmax(0, 1fr) minmax(0, 1.35fr); gap: 20px; max-width: 1720px; align-items: start; }
 .upkeep > header { grid-area: head; }
 .upkeep > .care { grid-area: spools; }
 .upkeep > .nozzle-panel { grid-area: nozzle; }
 .upkeep > .stats { grid-area: stats; }
+.upkeep > .calibrate { grid-area: calibrate; }
 .upkeep > .folded { grid-area: folded; }
 .upkeep > header p { color: var(--muted); }
 .upkeep .panel { display: grid; align-content: start; gap: 18px; padding: 20px 24px 22px; }
@@ -234,3 +235,9 @@ main dialog form { display: grid; gap: 14px; }
 
 .guide-back { position: fixed; right: 24px; bottom: 24px; z-index: 30; display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-weight: 600; text-decoration: none; box-shadow: 0 4px 16px rgb(0 0 0 / 30%); }
 @media (max-width: 860px) { .guide-back { right: 12px; bottom: 84px; } }
+
+/* Calibrations on the Upkeep page */
+.calibrations { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 24px; margin: 8px 0 14px; }
+.calibrations label { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; cursor: pointer; }
+.calibrations input { flex: none; margin-top: 3px; }
+.calibrations small { display: block; margin-top: 2px; color: var(--muted); font-size: 0.8125rem; font-weight: 400; }

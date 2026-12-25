@@ -127,6 +127,7 @@ public sealed class FakePrinter : IAsyncDisposable
             "multiColorBox" => Ace(payload),
             "light" => Light(payload),
             "skip" => Skip(payload),
+            "calibration" => Calibrate(payload),
             "print" when Is(payload, "update") => ApplyUpdate(payload),
             "tempature" => Temperatures(payload),
             "fan" => Fan(payload),
@@ -179,6 +180,19 @@ public sealed class FakePrinter : IAsyncDisposable
         BoxFanLevel = Number(data, "box_fan_level") ?? BoxFanLevel;
     }
 
+    /// <summary>What the last feed command asked: slot and type.</summary>
+    public (int Slot, int Type)? Feeding { get; private set; }
+    public int FeedCode { get; set; } = 200;
+    /// <summary>As the printer reports it; null for one that never answers.</summary>
+    public object? Calibration { get; set; }
+
+    private object? Calibrate(JsonElement payload)
+    {
+        if (Is(payload, "start") && !Deaf)
+            Calibration = new { status = "running", current_item = payload.GetProperty("data").GetProperty("target_items")[0].GetString(), remain_time_s = 300 };
+        return Calibration == null ? null : new { type = "calibration", action = "getInfo", code = 200, data = Calibration };
+    }
+
     public string[] Skipped { get; set; } = [];
 
     private object Skip(JsonElement payload)
@@ -197,6 +211,14 @@ public sealed class FakePrinter : IAsyncDisposable
     // Auto feed answers with only the changed unit and field, which must not wipe the rest of it.
     private object Ace(JsonElement payload)
     {
+        if (Is(payload, "feedFilament") && !Deaf)
+        {
+            var target = payload.GetProperty("data").GetProperty("multi_color_box")[0];
+            var feed = target.GetProperty("feed_status");
+            Feeding = (Number(feed, "slot_index")!.Value, Number(feed, "type")!.Value);
+            return new { type = "multiColorBox", action = "feedFilament", code = 200, data = new { multi_color_box = new[] { new
+                { id = Number(target, "id"), feed_status = new { code = FeedCode, type = Feeding.Value.Type, current_status = Feeding.Value.Type == 3 ? 0 : 1, slot_index = Feeding.Value.Slot } } } } };
+        }
         if (!Is(payload, "setAutoFeed") || Deaf) return new { type = "multiColorBox", action = "getInfo", data = new { multi_color_box = AceBoxes } };
         var box = payload.GetProperty("data").GetProperty("multi_color_box")[0];
         AceBoxes = [.. AceBoxes.Select(unit =>

@@ -360,6 +360,12 @@ public class PrintQueueService(
         catch (IOException) { return null; }     // removed meanwhile
     }
 
+    /// <summary>A print is being sent, but the printer itself may still say that it is free.</summary>
+    internal bool IsStartingPrint
+    {
+        get { lock (_lock) return Queue.Jobs.Any(job => job.IsActive && job.PrinterId == appSettings.ActivePrinterId); }
+    }
+
     private bool RenderPreview(string jobId, string gcodePath, IReadOnlyList<string> colours)
     {
         try
@@ -546,7 +552,7 @@ public class PrintQueueService(
         QueueJob? toDryBefore = null;
         PrintStartOptions? beforeOptions = null;
         QueueJob? toDry = null;
-        PrintStartOptions? storedFileDrying = null;
+        (PrintStartOptions Options, List<SlotAssignment>? Slots)? storedFileDrying = null;
         lock (_lock)
         {
             if (mqtt.StartRefusal is { } refusal
@@ -582,8 +588,8 @@ public class PrintQueueService(
             if (changed) _store.Save(Queue);
         }
 
-        if (storedFileDrying != null)
-            await StartDryingDuringPrintAsync(printerState.Filename ?? "", storedFileDrying, DryingBoxIds(null, printerState.AceBoxes), ct);
+        if (storedFileDrying is { } drying)
+            await StartDryingDuringPrintAsync(printerState.Filename ?? "", drying.Options, DryingBoxIds(drying.Slots, printerState.AceBoxes), ct);
 
         if (toStart != null) await StartJobAsync(toStart, ct);
         else if (toDryBefore != null && beforeOptions != null)
@@ -646,25 +652,26 @@ public class PrintQueueService(
     }
 
     // A file started from the printer's own storage that wants drying while it prints: it is no queue job.
-    private (string PrinterId, string FileName, PrintStartOptions Options, DateTimeOffset At)? _storedFileDrying;
+    private (string PrinterId, string FileName, PrintStartOptions Options, List<SlotAssignment>? Slots, DateTimeOffset At)? _storedFileDrying;
 
     /// <summary>
     /// Starts a file that is already on the printer (the Files page). Choices left open follow the printer's
     /// defaults. Drying before the print is the printer's own cycle here: the queue's timed one needs a queue job.
     /// </summary>
-    public async Task<bool> StartStoredFileAsync(string fileName, string path, PrintStartOptions? chosen, CancellationToken ct)
+    public async Task<bool> StartStoredFileAsync(string fileName, string path, PrintStartOptions? chosen, CancellationToken ct,
+        object? amsSettings = null, List<SlotAssignment>? slots = null)
     {
         if (appSettings.ActivePrinter is not { } printer) return false;
         var options = (chosen ?? new PrintStartOptions()).Over(printer.StartOptions);
         if (options.DryFirst == true) options = options with { DryingPreset = null, DryingMinutes = null };
-        if (!await mqtt.SendPrintStartAsync(fileName, path, ct, null, options.ToTaskSettings())) return false;
+        if (!await mqtt.SendPrintStartAsync(fileName, path, ct, amsSettings, options.ToTaskSettings())) return false;
         lock (_lock)
-            _storedFileDrying = options.DryDuring == true ? (printer.Id, fileName, options, _clock.GetUtcNow()) : null;
+            _storedFileDrying = options.DryDuring == true ? (printer.Id, fileName, options, slots, _clock.GetUtcNow()) : null;
         return true;
     }
 
     // The options to dry with now, once that file prints. Forgotten when it doesn't start within half an hour.
-    private PrintStartOptions? TakeStoredFileDrying(string printerId, string? printerStatus)
+    private (PrintStartOptions Options, List<SlotAssignment>? Slots)? TakeStoredFileDrying(string printerId, string? printerStatus)
     {
         if (_storedFileDrying is not { } waiting) return null;
         if (waiting.PrinterId != printerId || _clock.GetUtcNow() - waiting.At > TimeSpan.FromMinutes(30))
@@ -675,7 +682,7 @@ public class PrintQueueService(
         if (!string.Equals(printerStatus, "printing", StringComparison.OrdinalIgnoreCase)
             || Path.GetFileName(printerState.Filename) != Path.GetFileName(waiting.FileName)) return null;
         _storedFileDrying = null;
-        return waiting.Options;
+        return (waiting.Options, waiting.Slots);
     }
 
     private async Task StartDryingDuringPrintAsync(string fileName, PrintStartOptions options, int[] boxIds, CancellationToken ct)
