@@ -192,7 +192,6 @@
  "Another print is running. This one can start after it.": "Une autre impression est en cours. Celle-ci pourra démarrer ensuite.",
  "Loading preview…": "Chargement de l'aperçu…",
  "No preview available for this file.": "Aucun aperçu disponible pour ce fichier.",
- "Start printing \"{0}\" now?": "Imprimer « {0} » maintenant ?",
  "Failed to start print.": "Impossible de lancer l'impression.",
  "Sent to the printer. Follow it on the Print page.": "Envoyé à l'imprimante. Suivez-la sur la page Imprimer.",
  "Delete \"{0}\" from the printer? This cannot be undone.": "Supprimer « {0} » de l'imprimante ? Cette action est irréversible.",
@@ -1137,5 +1136,12 @@
  "{0} layers": "{0} couches",
  "{0} copies": "{0} copies",
  "{0} of {1}": "{0} sur {1}",
- "dry": "sec"
+ "dry": "sec",
+ "Set.": "Réglé.",
+ "The printer refused the change.": "L’imprimante a refusé la modification.",
+ "The print speed can only be changed during a print.": "La vitesse d’impression ne peut être modifiée que pendant une impression.",
+ "Sent, but the printer did not confirm the change.": "Envoyé, mais l’imprimante n’a pas confirmé la modification.",
+ "Start printing": "Lancer l’impression",
+ "Print now": "Imprimer maintenant",
+ "Used when an option is left on “Printer default”. With “Not sent”, the printer decides.": "S’applique quand une option reste sur « Par défaut ». Avec « Non envoyé », l’imprimante décide."
 }

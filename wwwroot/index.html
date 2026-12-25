@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kobracharmer</title>
-<link rel="icon" type="image/png" href="favicon.png">
+<link rel="icon" type="image/png" href="/favicon.png?v=2">
 <script src="shell.js"></script>
 <link rel="stylesheet" href="shell.css">
 <link rel="stylesheet" href="dashboard.css">
@@ -1085,7 +1085,8 @@
         });
         ok = res.ok;
         if (ok) {
-          statusEl.textContent = 'Sent.';
+          // Only temperatures, fan and speed are confirmed by the printer.
+          statusEl.textContent = (await res.json().catch(() => null))?.confirmed ? 'Set.' : 'Sent.';
         } else {
           const errBody = await res.json().catch(() => null);
           statusEl.textContent = errBody?.error || 'Failed: no live connection to printer.';

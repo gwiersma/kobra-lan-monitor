@@ -13,7 +13,7 @@ public class GcodeThumbnailTests : IDisposable
     public GcodeThumbnailTests()
     {
         var source = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "anycubic-slicer-next-2.0.0.5-kobra3max.gcode"));
-        var moves = new StringBuilder();
+        var moves = new StringBuilder(";TYPE:Outer wall\n");
         for (var layer = 1; layer <= 10; layer++)
             moves.Append($"G1 Z{layer * 0.2:0.0}\nG1 X200 Y200 E1\nG1 X220 Y200 E1\nG1 X220 Y220 E1\nG1 X200 Y220 E1\nG1 X200 Y200 E1\n");
         var marker = source.IndexOf(";LAYER_CHANGE\n", StringComparison.Ordinal) + ";LAYER_CHANGE\n".Length;

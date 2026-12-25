@@ -71,7 +71,7 @@
         "nuget"
       ],
       "matchPackageNames": [
-        "xunit",
+        "xunit.v3",
         "xunit.runner.visualstudio",
         "Microsoft.NET.Test.Sdk"
       ],

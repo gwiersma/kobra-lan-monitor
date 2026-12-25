@@ -59,7 +59,7 @@ public static class Pages
             """;
         var oidcFromEnv = auth.OidcConfigured && auth.FromEnvironment.Contains("Oidc:Authority");
         return $$"""
-        <!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+        <!DOCTYPE html><html><head><meta charset="UTF-8"><link rel="icon" type="image/png" href="/favicon.png?v=2"><meta name="viewport" content="width=device-width, initial-scale=1">
         <title>Set up Kobracharmer</title><script src="/language.js?lang={{language}}"></script>{{Style}}</head>
         <body>
           <div class="card">
@@ -141,7 +141,7 @@ public static class Pages
             </form>
             """ : "";
         return $$"""
-        <!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+        <!DOCTYPE html><html><head><meta charset="UTF-8"><link rel="icon" type="image/png" href="/favicon.png?v=2"><meta name="viewport" content="width=device-width, initial-scale=1">
         <title>Log in - Kobracharmer</title><script src="/language.js"></script>{{Style}}</head>
         <body>
           <div class="card">
@@ -159,7 +159,7 @@ public static class Pages
     }
 
     public static string AccessDenied(string? user) => $$"""
-        <!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+        <!DOCTYPE html><html><head><meta charset="UTF-8"><link rel="icon" type="image/png" href="/favicon.png?v=2"><meta name="viewport" content="width=device-width, initial-scale=1">
         <title>No access - Kobracharmer</title><script src="/language.js"></script>{{Style}}</head>
         <body>
           <div class="card">

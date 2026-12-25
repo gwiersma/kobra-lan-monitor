@@ -1,6 +1,7 @@
-// What the printer does before a queued print starts (#57): auto-leveling, resonance compensation,
-// flow calibration and drying in the ACE. Unset choices follow the printer's
-// defaults are saved from the same dialog. Nothing is sent for options that are never set.
+// What the printer does before a print starts (#57): auto-leveling, resonance compensation, flow
+// calibration and drying in the ACE. Unset choices follow the printer's defaults, which are saved from
+// the same dialog. Nothing is sent for options that are never set. The Files page asks right before
+// starting a file (#178).
 window.startOptions = (() => {
   const OPTIONS = [
     ['autoLeveling', 'Auto-leveling', 'leveling'],
@@ -11,6 +12,7 @@ window.startOptions = (() => {
   const field = id => document.getElementById(id);
   const dialog = field('startOptions');
   let jobId = null;
+  let start = null;   // Files page: starts the print with the chosen options, returns an error or nothing
   let defaults = null;
 
   const merged = (job, printerDefaults) =>
@@ -113,6 +115,7 @@ window.startOptions = (() => {
     if (!response.ok) throw new Error('Could not load the queue.');
     const view = await response.json();
     defaults = view.startDefaults;
+    if (start) { render({}); return; }
     const job = view.jobs.find(item => item.id === jobId);
     if (!job) throw new Error('This job is no longer in the queue.');
     render(job);
@@ -120,6 +123,16 @@ window.startOptions = (() => {
 
   field('startOptionsForm').addEventListener('submit', async event => {
     event.preventDefault();
+    if (start) {
+      const button = event.submitter ?? event.target.querySelector('[type="submit"]');
+      button.disabled = true;
+      message('');
+      const error = await start(read('startOptionsRows'));
+      button.disabled = false;
+      if (error) message(error, true);
+      else dialog.close();
+      return;
+    }
     try {
       await put(`/api/queue/${encodeURIComponent(jobId)}/start-options`, read('startOptionsRows'));
       message('Saved for this print.');
@@ -142,8 +155,9 @@ window.startOptions = (() => {
 
   return {
     describe,
-    async open(id) {
+    async open(id, startPrint = null) {
       jobId = id;
+      start = startPrint;
       message('');
       try {
         await load();

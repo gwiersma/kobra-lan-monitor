@@ -103,6 +103,7 @@ public static class GcodePreview
     {
         var hasLayers = HasLayerMarkers(path);
         var printing = !hasLayers;
+        var custom = false;
         double x = 0, y = 0, z = 0, e = 0;
         var tool = 0;
         bool absolute = true, absoluteE = true;
@@ -118,6 +119,8 @@ public static class GcodePreview
                     printing = true;
                     layer?.Invoke();
                 }
+                else if (Feature(line) is { IsEmpty: false } feature)
+                    custom = feature.Equals("Custom", StringComparison.OrdinalIgnoreCase);
                 continue;
             }
             var comment = line.IndexOf(';');
@@ -158,10 +161,19 @@ public static class GcodePreview
                         break;
                 }
             }
-            if (printing && moved && extruded > 0 && command is not ("G0" or "G00"))
+            if (printing && !custom && moved && extruded > 0 && command is not ("G0" or "G00"))
                 draw(new Point(x, y, z), new Point(nx, ny, nz), tool);
             (x, y, z) = (nx, ny, nz);
         }
+    }
+
+    // ";TYPE:Outer wall" or "; FEATURE: Outer wall". "Custom" is the printer profile's own G-code. On an S1 Max
+    // that is a purge line behind the bed (Y352), inside the first layer (#179): not part of the print.
+    private static ReadOnlySpan<char> Feature(ReadOnlySpan<char> line)
+    {
+        var text = line.TrimStart(';').TrimStart();
+        return text.StartsWith("TYPE:", StringComparison.OrdinalIgnoreCase) ? text["TYPE:".Length..].Trim()
+            : text.StartsWith("FEATURE:", StringComparison.OrdinalIgnoreCase) ? text["FEATURE:".Length..].Trim() : [];
     }
 
     private static bool HasLayerMarkers(string path)

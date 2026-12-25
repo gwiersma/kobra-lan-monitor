@@ -68,6 +68,31 @@ public class PrinterStateTests
     private static string Report(string printer, string project) => InfoReport.Replace("PRINTER", printer).Replace("PROJECT", project);
 
     [Fact]
+    public void The_print_speed_comes_from_the_info_report()
+    {
+        var state = Info("busy", "printing");
+        Apply(state, """{"data":{"state":"busy","print_speed_mode":3,"project":{"state":"printing","print_speed_mode":3}}}""");
+        Assert.Equal(3, state.PrintSpeedMode);
+        Apply(state, """{"data":{"state":"busy","project":{"state":"printing"}}}""");
+        Assert.Equal(3, state.PrintSpeedMode);        // not mentioned: unchanged
+        Apply(state, """{"data":{"state":"busy","print_speed_mode":null,"project":{"state":"printing","print_speed_mode":null}}}""");
+        Assert.Null(state.PrintSpeedMode);            // a new print without a choice
+    }
+
+    [Theory]
+    [InlineData("printing")]
+    [InlineData("paused")]
+    [InlineData("nozzle_purging")]
+    public void Changing_a_setting_does_not_change_what_the_printer_is_doing(string doing)
+    {
+        // Live 25/12/2026: the project says "updated" for a moment after a new speed.
+        var state = Info("busy", doing);
+        Apply(state, Report("busy", "updated"));
+        Assert.Equal(doing, state.State);
+        Assert.Equal("printing", Info("busy", "updated").State);
+    }
+
+    [Fact]
     public void A_print_that_still_makes_progress_is_never_a_leftover()
     {
         var state = Info("free", "printing");

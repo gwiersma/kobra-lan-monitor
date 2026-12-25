@@ -192,7 +192,6 @@
  "Another print is running. This one can start after it.": "Er loopt een andere print. Daarna kan deze starten.",
  "Loading preview…": "Voorbeeld laden…",
  "No preview available for this file.": "Geen voorbeeld beschikbaar voor dit bestand.",
- "Start printing \"{0}\" now?": "\"{0}\" nu printen?",
  "Failed to start print.": "Print starten mislukt.",
  "Sent to the printer. Follow it on the Print page.": "Naar de printer gestuurd. Volg hem op de pagina Printen.",
  "Delete \"{0}\" from the printer? This cannot be undone.": "\"{0}\" van de printer verwijderen? Dit kan niet ongedaan worden gemaakt.",
@@ -1137,5 +1136,12 @@
  "{0} layers": "{0} lagen",
  "{0} copies": "{0} kopieën",
  "{0} of {1}": "{0} van {1}",
- "dry": "droog"
+ "dry": "droog",
+ "Set.": "Ingesteld.",
+ "The printer refused the change.": "De printer weigerde de wijziging.",
+ "The print speed can only be changed during a print.": "De printsnelheid is alleen tijdens een print te wijzigen.",
+ "Sent, but the printer did not confirm the change.": "Verstuurd, maar de printer bevestigde de wijziging niet.",
+ "Start printing": "Printen starten",
+ "Print now": "Nu printen",
+ "Used when an option is left on “Printer default”. With “Not sent”, the printer decides.": "Geldt als een optie op “Standaard” blijft staan. Bij “Niet meesturen” beslist de printer zelf."
 }

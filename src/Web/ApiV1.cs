@@ -141,13 +141,10 @@ public static class ApiV1
         api.MapPost("/light", (LightRequest req, MqttMonitorService mqtt, PrinterState state, CancellationToken ct) =>
             Send(mqtt.SendLightControlAsync(state.LightType ?? 1, req.On, 100, ct)));
 
-        api.MapPost("/temperature", (TemperatureRequest req, MqttMonitorService mqtt, CancellationToken ct) =>
+        api.MapPost("/temperature", async (TemperatureRequest req, MqttMonitorService mqtt, CancellationToken ct) =>
         {
-            if (ValidateTemperature(req) is { } error) return Task.FromResult(Results.BadRequest(new { error }));
-            var settings = new Dictionary<string, object>();
-            if (req.Nozzle is { } n) settings["target_nozzle_temp"] = n;
-            if (req.Bed is { } b) settings["target_hotbed_temp"] = b;
-            return Send(mqtt.SendPrintUpdateAsync(settings, ct));
+            if (ValidateTemperature(req) is { } error) return Results.BadRequest(new { error });
+            return (await mqtt.SendPrintSettingsAsync(new PrintSettings(req.Nozzle, req.Bed), ct)).ToResult();
         });
 
         api.MapPost("/queue/plate-cleared", (PrintQueueService queue) => queue.ConfirmPlateClear()

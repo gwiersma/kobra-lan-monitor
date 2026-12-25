@@ -239,6 +239,8 @@ public class PrinterState
                     if (project.ValueKind == JsonValueKind.Object)
                     {
                         projectStatus = PrinterStates.FixSpelling(ReadString(project, "state"));
+                        // Says "updated" for a moment after a new temperature, fan or speed; the print just goes on.
+                        if (projectStatus == "updated") projectStatus = PrinterStates.IsBusy(State) ? State : "printing";
                         if (ReadInt(project, "progress") is int progress)
                             Progress = progress;
                         if (ReadInt(project, "curr_layer") is int currLayer)
@@ -261,6 +263,11 @@ public class PrinterState
                             Filename = fn.GetString();
                     }
 
+                    // Null in both places when no speed was chosen for this print.
+                    if (project.ValueKind == JsonValueKind.Null) PrintSpeedMode = null;
+                    else if (HasKey(project, "print_speed_mode") || HasKey(data, "print_speed_mode"))
+                        PrintSpeedMode = ReadInt(project, "print_speed_mode") ?? ReadInt(data, "print_speed_mode");
+
                     // Set once: other threads read State without the lock, so it must never pass through
                     // a value that is corrected right after.
                     State = ResolveState(printerStatus, project, projectStatus);
@@ -280,6 +287,14 @@ public class PrinterState
                 case "print":
                     // A new print's number is here before it is in the next info report. A refused start has -1.
                     TaskId = ReadTaskId(data, "taskid") ?? TaskId;
+                    // The answer to a change of temperature, fan or speed carries the new values.
+                    if (ReadString(payload, "action") == "update" && data.TryGetProperty("settings", out var settings))
+                    {
+                        NozzleTargetTemp = ReadInt(settings, "target_nozzle_temp") ?? NozzleTargetTemp;
+                        BedTargetTemp = ReadInt(settings, "target_hotbed_temp") ?? BedTargetTemp;
+                        FanSpeedPct = ReadInt(settings, "fan_speed_pct") ?? FanSpeedPct;
+                        PrintSpeedMode = ReadInt(settings, "print_speed_mode") ?? PrintSpeedMode;
+                    }
                     break;
 
                 case "tempature":
@@ -432,6 +447,9 @@ public class PrinterState
         }
         return result;
     }
+
+    private static bool HasKey(JsonElement source, string key) =>
+        source.ValueKind == JsonValueKind.Object && source.TryGetProperty(key, out _);
 
     private static int? ReadInt(JsonElement source, string key) =>
         source.ValueKind == JsonValueKind.Object && source.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Number

@@ -117,6 +117,7 @@ public class AuthGateTests
     [InlineData("/signin-oidc")]
     [InlineData("/signout-callback-oidc")]
     [InlineData("/access-denied")]
+    [InlineData("/favicon.png")]
     public void Public_paths_are_always_reachable(string path)
     {
         foreach (var mode in Enum.GetValues<AuthMode>()) Assert.Equal(GateResult.Allow, Decide(path, mode));

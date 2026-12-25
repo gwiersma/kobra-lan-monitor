@@ -36,6 +36,11 @@ public sealed class FakePrinter : IAsyncDisposable
     /// <summary>The printer's own state, next to its project's <see cref="State"/>; null leaves it out.</summary>
     public string? PrinterStatus { get; set; }
     public int TaskId { get; set; }
+    public string? Filename { get; set; }
+    public int? SpeedMode { get; private set; }
+    public int NozzleTarget { get; private set; }
+    public int BedTarget { get; private set; }
+    public int FanSpeed { get; private set; }
     /// <summary>ACE units as the multiColorBox report's "multi_color_box" array.</summary>
     public object[] AceBoxes { get; set; } = [];
     public ConcurrentQueue<(string Topic, JsonElement Payload)> Commands { get; } = new();
@@ -111,14 +116,53 @@ public sealed class FakePrinter : IAsyncDisposable
                 {
                     state = PrinterStatus,
                     urls = new { fileUploadurl = $"http://127.0.0.1:{HttpPort}/upload" },
-                    project = new { state = State, progress = 0, task_id = TaskId },
+                    project = new { state = State, progress = 0, task_id = TaskId, print_speed_mode = SpeedMode, filename = Filename },
                 },
             },
             "multiColorBox" => new { type = "multiColorBox", action = "getInfo", data = new { multi_color_box = AceBoxes } },
+            "print" when Is(payload, "update") => ApplyUpdate(payload),
+            "tempature" => Temperatures(payload),
+            "fan" => Fan(payload),
             _ => null,
         };
         if (report == null) return;
         await ReportAsync(type, report);
+    }
+
+    private static bool Is(JsonElement payload, string action) =>
+        payload.TryGetProperty("action", out var value) && value.ValueEquals(action);
+
+    private static int? Number(JsonElement data, string name) => data.TryGetProperty(name, out var value) ? value.GetInt32() : null;
+
+    // As an S1 Max does (live 25/12/2026): silent when the command doesn't name the running print.
+    private object? ApplyUpdate(JsonElement payload)
+    {
+        var data = payload.GetProperty("data");
+        if (State != "printing" || !data.TryGetProperty("taskid", out var task) || task.GetString() != TaskId.ToString()) return null;
+        var settings = data.GetProperty("settings");
+        SpeedMode = Number(settings, "print_speed_mode") ?? SpeedMode;
+        NozzleTarget = Number(settings, "target_nozzle_temp") ?? NozzleTarget;
+        BedTarget = Number(settings, "target_hotbed_temp") ?? BedTarget;
+        FanSpeed = Number(settings, "fan_speed_pct") ?? FanSpeed;
+        return new { type = "print", action = "update", state = "updated", code = 200, data = new { taskid = TaskId.ToString(), settings } };
+    }
+
+    // Outside a print. "type" says which of the two targets counts: 0 the nozzle, 1 the bed.
+    private object Temperatures(JsonElement payload)
+    {
+        if (Is(payload, "set") && State != "printing")
+        {
+            var data = payload.GetProperty("data");
+            if (Number(data, "type") == 0) NozzleTarget = Number(data, "target_nozzle_temp") ?? 0;
+            else BedTarget = Number(data, "target_hotbed_temp") ?? 0;
+        }
+        return new { type = "tempature", data = new { target_nozzle_temp = NozzleTarget, target_hotbed_temp = BedTarget } };
+    }
+
+    private object Fan(JsonElement payload)
+    {
+        if (Is(payload, "setSpeed") && State != "printing") FanSpeed = Number(payload.GetProperty("data"), "fan_speed_pct") ?? FanSpeed;
+        return new { type = "fan", data = new { fan_speed_pct = FanSpeed } };
     }
 
     public async Task ReportAsync(string type, object report)

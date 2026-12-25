@@ -8,8 +8,11 @@ public record LayerInfo(float Z, int Segments, long Offset);
 
 public record LayerBounds(float MinX, float MaxX, float MinY, float MaxY, float MinZ, float MaxZ);
 
-/// <summary>The layer index of a job's G-code (#60).</summary>
-public record LayerIndex(int Version, LayerBounds Bounds, IReadOnlyList<LayerInfo> Layers);
+/// <summary>The printer's bed as the slicer wrote it, in the same millimetres as the moves.</summary>
+public record PrintBed(float MinX, float MaxX, float MinY, float MaxY);
+
+/// <summary>The layer index of a job's G-code (#60). Bed is null when the G-code doesn't say.</summary>
+public record LayerIndex(int Version, LayerBounds Bounds, IReadOnlyList<LayerInfo> Layers, PrintBed? Bed = null);
 
 /// <summary>
 /// Splits G-code into layers of simplified extrusion segments for the layer viewer (#60), so the
@@ -23,7 +26,7 @@ public record LayerIndex(int Version, LayerBounds Bounds, IReadOnlyList<LayerInf
 /// </summary>
 public static class GcodeLayers
 {
-    public const int FormatVersion = 1;
+    public const int FormatVersion = 2;
     public const double Tolerance = 0.02;
     public const double MinLength = 0.1;
     private const int SegmentBytes = 16;
@@ -117,7 +120,7 @@ public static class GcodeLayers
         }
         File.Move(temporary, layersPath, overwrite: true);
         var bounds = layers.Count == 0 ? new LayerBounds(0, 0, 0, 0, 0, 0) : new LayerBounds(minX, maxX, minY, maxY, minZ, maxZ);
-        return new LayerIndex(FormatVersion, bounds, layers);
+        return new LayerIndex(FormatVersion, bounds, layers, GcodeMetadataReader.ReadBed(gcodePath));
     }
 
     /// <summary>The cached index, or null when it's missing or from an older format.</summary>

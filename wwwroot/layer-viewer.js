@@ -37,7 +37,7 @@
     const label = field('layerLabel');
     const topView = field('layerTopView');
     let jobId = null;
-    let index = null;          // { bounds, layers: [{ z, segments }] }
+    let index = null;          // { bounds, bed (or null), layers: [{ z, segments }] }
     let cache = new Map();     // layer number -> Float32Array [x0, y0, x1, y1, ...]
     let cacheBytes = 0;
     let colour = '#5b9bff';
@@ -142,7 +142,7 @@
             vertices[v++] = moves[m + 2]; vertices[v++] = moves[m + 3]; vertices[v++] = z;
           }
         }
-        model3d.setModel(vertices, index.bounds);
+        model3d.setModel(vertices, index.bounds, index.bed);
         modelKey = key;
       }
       model3d.draw(size, ratio, colour, index.layers[current].z);

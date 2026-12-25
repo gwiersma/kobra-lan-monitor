@@ -85,7 +85,7 @@ internal static class PrinterControlEndpoints
                 : Results.Ok(new { ok = true });
         });
 
-        app.MapPost("/api/print/start", async (StartPrintRequest req, MqttMonitorService mqtt, PrinterState state, CancellationToken ct) =>
+        app.MapPost("/api/print/start", async (StartPrintRequest req, MqttMonitorService mqtt, PrinterState state, PrintQueueService queue, CancellationToken ct) =>
         {
             if (string.IsNullOrWhiteSpace(req.FileName))
                 return Results.BadRequest(new { error = "filename is required" });
@@ -100,7 +100,10 @@ internal static class PrinterControlEndpoints
             if (mqtt.Moving)
                 return Results.Conflict(new { error = "The printer is moving (a manual move or the camera calibration). Try again when it is done." });
 
-            var sent = await mqtt.SendPrintStartAsync(req.FileName, req.Path ?? "/", ct);
+            if (req.StartOptions is { HasValidDrying: false })
+                return Results.BadRequest(new { error = "Choose a drying preset and a duration from 1 to 24 hours." });
+
+            var sent = await queue.StartStoredFileAsync(req.FileName, req.Path ?? "/", req.StartOptions, ct);
             return sent
                 ? Results.Ok(new { ok = true })
                 : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
@@ -147,17 +150,9 @@ internal static class PrinterControlEndpoints
 
         app.MapPost("/api/print/settings", async (PrintSettingsRequest req, MqttMonitorService mqtt, CancellationToken ct) =>
         {
-            var settings = new Dictionary<string, object>();
-            if (req.TargetNozzleTemp is { } nozzle) settings["target_nozzle_temp"] = nozzle;
-            if (req.TargetHotbedTemp is { } bed) settings["target_hotbed_temp"] = bed;
-            if (req.FanSpeedPct is { } fan) settings["fan_speed_pct"] = fan;
-            if (req.PrintSpeedMode is { } speed) settings["print_speed_mode"] = speed;
-            if (settings.Count == 0) return Results.BadRequest(new { error = "at least one setting is required" });
-
-            var sent = await mqtt.SendPrintUpdateAsync(settings, ct);
-            return sent
-                ? Results.Ok(new { ok = true })
-                : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            var settings = new PrintSettings(req.TargetNozzleTemp, req.TargetHotbedTemp, req.FanSpeedPct, req.PrintSpeedMode);
+            if (settings.IsEmpty) return Results.BadRequest(new { error = "at least one setting is required" });
+            return (await mqtt.SendPrintSettingsAsync(settings, ct)).ToResult();
         });
 
         app.MapGet("/api/files/thumbnail", async (string target, string fileName, MqttMonitorService mqtt, CancellationToken ct) =>
