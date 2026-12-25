@@ -103,7 +103,7 @@ public class SafetyTests
         {
             ["info"] = ["state", "project", "urls", "version", "print_speed_mode"],
             ["tempature"] = ["curr_nozzle_temp", "target_nozzle_temp", "curr_hotbed_temp", "target_hotbed_temp"],
-            ["fan"] = ["fan_speed_pct", "print_speed_mode"],
+            ["fan"] = ["fan_speed_pct", "aux_fan_speed_pct", "box_fan_level", "print_speed_mode"],
             ["light"] = ["lights"],
             ["print"] = ["taskid", "settings"],
             ["multiColorBox"] = ["multi_color_box"],

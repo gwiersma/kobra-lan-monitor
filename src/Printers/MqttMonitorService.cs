@@ -322,7 +322,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
                 var values = new Dictionary<string, object>();
                 if (settings.Nozzle is { } nozzle) values["target_nozzle_temp"] = nozzle;
                 if (settings.Bed is { } bed) values["target_hotbed_temp"] = bed;
-                if (settings.Fan is { } fan) values["fan_speed_pct"] = fan;
+                foreach (var (name, value) in settings.Fans(state)) values[name] = value;
                 if (settings.SpeedMode is { } speed) values["print_speed_mode"] = speed;
                 var data = new Dictionary<string, object> { ["settings"] = values };
                 if (state.TaskId is { } taskId) data["taskid"] = taskId;
@@ -333,9 +333,11 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
                 if (settings.Nozzle is { } nozzle && !await PublishCommandAsync("tempature", "set",
                         new { type = 0, target_hotbed_temp = 0, target_nozzle_temp = nozzle }, ct)
                     || settings.Bed is { } bed && !await PublishCommandAsync("tempature", "set",
-                        new { type = 1, target_hotbed_temp = bed, target_nozzle_temp = 0 }, ct)
-                    || settings.Fan is { } fan && !await PublishCommandAsync("fan", "setSpeed", new { fan_speed_pct = fan }, ct))
+                        new { type = 1, target_hotbed_temp = bed, target_nozzle_temp = 0 }, ct))
                     return PrintSettingsOutcome.NotConnected;
+                foreach (var (name, value) in settings.Fans(state))
+                    if (!await PublishCommandAsync("fan", "setSpeed", new Dictionary<string, int> { [name] = value }, ct))
+                        return PrintSettingsOutcome.NotConnected;
             }
 
             // Either the printer's answer, or its next report with the new values.
@@ -356,6 +358,35 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
             _settingsLock.Release();
         }
     }
+
+    /// <summary>
+    /// Sends a command and waits until the printer's reports show its result, so nothing is called done that
+    /// the printer ignored. The app asks for those reports every few seconds anyway.
+    /// </summary>
+    internal async Task<PrintSettingsOutcome> ConfirmAsync(Task<bool> send, Func<PrinterState, bool> done, CancellationToken ct)
+    {
+        if (!await send) return PrintSettingsOutcome.NotConnected;
+        var deadline = DateTimeOffset.UtcNow + SettingsTimeout;
+        while (!done(state))
+        {
+            if (DateTimeOffset.UtcNow >= deadline) return PrintSettingsOutcome.Unconfirmed;
+            await Task.Delay(100, ct);
+        }
+        return PrintSettingsOutcome.Confirmed;
+    }
+
+    internal Task<PrintSettingsOutcome> SetLightAsync(int lightType, bool on, int brightness, CancellationToken ct) =>
+        ConfirmAsync(SendLightControlAsync(lightType, on, brightness, ct), printer => printer.LightOn == on, ct);
+
+    internal Task<PrintSettingsOutcome> SetDryingAsync(int boxId, bool on, int targetTemp, int durationMinutes, CancellationToken ct) =>
+        ConfirmAsync(SendDryingControlAsync(boxId, on, targetTemp, durationMinutes, ct),
+            printer => printer.AceBoxes.FirstOrDefault(box => box.Id == boxId)?.DryingOn == on, ct);
+
+    /// <summary>Run-out refill: whether this ACE goes on with a matching spool when one runs out. As Slicer Next sends it.</summary>
+    internal Task<PrintSettingsOutcome> SetAutoFeedAsync(int boxId, bool on, CancellationToken ct) =>
+        ConfirmAsync(PublishCommandAsync("multiColorBox", "setAutoFeed",
+            new { multi_color_box = new[] { new { id = boxId, auto_feed = on ? 1 : 0 } } }, ct),
+            printer => printer.AceBoxes.FirstOrDefault(box => box.Id == boxId)?.AutoFeed == on, ct);
 
     private async Task<bool> PublishCommandAsync(string type, string action, object data, CancellationToken ct)
     {

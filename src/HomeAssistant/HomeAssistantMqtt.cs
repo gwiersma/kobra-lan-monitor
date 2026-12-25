@@ -686,8 +686,8 @@ public class HomeAssistantMqttService(
                 HaDiscovery.CommandKind.Stop => await printerMqtt.SendPrintCommandAsync("stop", ct),
                 // Same rules as the web UI: refused while the printer is busy or offline.
                 HaDiscovery.CommandKind.PlateCleared => queue.ConfirmPlateClear(),
-                HaDiscovery.CommandKind.LightOn => await printerMqtt.SendLightControlAsync(printerState.LightType ?? 1, true, 100, ct),
-                HaDiscovery.CommandKind.LightOff => await printerMqtt.SendLightControlAsync(printerState.LightType ?? 1, false, 100, ct),
+                HaDiscovery.CommandKind.LightOn => await printerMqtt.SetLightAsync(printerState.LightType ?? 1, true, 100, ct) == PrintSettingsOutcome.Confirmed,
+                HaDiscovery.CommandKind.LightOff => await printerMqtt.SetLightAsync(printerState.LightType ?? 1, false, 100, ct) == PrintSettingsOutcome.Confirmed,
                 HaDiscovery.CommandKind.SpeedSilent => await SetSpeedModeAsync(1, ct),
                 HaDiscovery.CommandKind.SpeedStandard => await SetSpeedModeAsync(2, ct),
                 HaDiscovery.CommandKind.SpeedSport => await SetSpeedModeAsync(3, ct),
@@ -768,6 +768,6 @@ public class HomeAssistantMqttService(
         var boxes = printerState.AceBoxes;
         if ((aceNumber == null ? boxes.FirstOrDefault() : boxes.FirstOrDefault(b => b.Id == aceNumber - 1)) is not { } box) return false;
         var (temp, minutes) = HaDiscovery.DryingSettings(box);
-        return await printerMqtt.SendDryingControlAsync(box.Id, on, temp, minutes, ct);
+        return await printerMqtt.SetDryingAsync(box.Id, on, temp, minutes, ct) == PrintSettingsOutcome.Confirmed;
     }
 }

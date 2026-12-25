@@ -21,6 +21,28 @@ public class PrinterState
     public int? BedTemp { get; set; }
     public int? BedTargetTemp { get; set; }
     public int? FanSpeedPct { get; set; }
+    public int? AuxFanSpeedPct { get; private set; }
+    /// <summary>The chamber fan as the printer counts it: a percentage on an S1 Max, else a level from 0 to 3.</summary>
+    public int? BoxFanLevel { get; private set; }
+    private bool _boxFanInPercent;
+    private static readonly int[] BoxFanLevels = [0, 25, 50, 100];
+
+    public int? BoxFanSpeedPct => BoxFanLevel is not { } level ? null
+        : _boxFanInPercent ? level : BoxFanLevels[Math.Clamp(level, 0, BoxFanLevels.Length - 1)];
+
+    /// <summary>A percentage in the printer's own count. The steps are Slicer Next's.</summary>
+    internal int BoxFanValue(int percent) => _boxFanInPercent ? percent : Math.Min(3, (int)Math.Round(percent / 25.0));
+
+    // A printer without a fan leaves it out or reports -1. A level above 3 can only be a percentage.
+    private void ReadFans(JsonElement source)
+    {
+        if (ReadInt(source, "fan_speed_pct") is int fan and >= 0) FanSpeedPct = fan;
+        if (ReadInt(source, "aux_fan_speed_pct") is int aux and >= 0) AuxFanSpeedPct = aux;
+        if (ReadInt(source, "box_fan_level") is not (int box and >= 0)) return;
+        BoxFanLevel = box;
+        if (box >= BoxFanLevels.Length) _boxFanInPercent = true;
+    }
+
     public bool? LightOn { get; set; }
     public int? LightBrightness { get; set; }
     public int? LightType { get; set; }
@@ -188,6 +210,9 @@ public class PrinterState
             BedTemp = null;
             BedTargetTemp = null;
             FanSpeedPct = null;
+            AuxFanSpeedPct = null;
+            BoxFanLevel = null;
+            _boxFanInPercent = false;
             LightOn = null;
             LightBrightness = null;
             LightType = null;
@@ -230,6 +255,8 @@ public class PrinterState
                     // printer specifically.
                     if (data.TryGetProperty("version", out var pv) && pv.ValueKind == JsonValueKind.String)
                         PrinterVersion = pv.GetString();
+                    if (ReadString(data, "model")?.Contains("S1 Max", StringComparison.OrdinalIgnoreCase) == true)
+                        _boxFanInPercent = true;
 
                     var printerStatus = ReadString(data, "state");
                     data.TryGetProperty("project", out var project);
@@ -292,7 +319,7 @@ public class PrinterState
                     {
                         NozzleTargetTemp = ReadInt(settings, "target_nozzle_temp") ?? NozzleTargetTemp;
                         BedTargetTemp = ReadInt(settings, "target_hotbed_temp") ?? BedTargetTemp;
-                        FanSpeedPct = ReadInt(settings, "fan_speed_pct") ?? FanSpeedPct;
+                        ReadFans(settings);
                         PrintSpeedMode = ReadInt(settings, "print_speed_mode") ?? PrintSpeedMode;
                     }
                     break;
@@ -309,8 +336,7 @@ public class PrinterState
                     break;
 
                 case "fan":
-                    if (ReadInt(data, "fan_speed_pct") is int fanSpeed)
-                        FanSpeedPct = fanSpeed;
+                    ReadFans(data);
                     if (ReadInt(data, "print_speed_mode") is int speedMode)
                         PrintSpeedMode = speedMode;
                     break;
@@ -479,7 +505,7 @@ public class PrinterState
                 primaryAce?.DryingOn, primaryAce?.DryingTargetTemp, primaryAce?.DryingDurationMinutes,
                 PrinterVersion, primaryAce?.Version,
                 LastUpdated, RawByTopic.ToDictionary(kv => kv.Key, kv => kv.Value), _aceBoxes)
-                { CanMove = CanMove, StopStatus = StopStatusAt(DateTimeOffset.UtcNow) };
+                { CanMove = CanMove, AuxFanSpeedPct = AuxFanSpeedPct, BoxFanSpeedPct = BoxFanSpeedPct, StopStatus = StopStatusAt(DateTimeOffset.UtcNow) };
         }
     }
 }
@@ -516,6 +542,9 @@ public record PrinterStateSnapshot(
     IReadOnlyList<AceBox> AceBoxes)
 {
     public bool CanMove { get; init; }
+    /// <summary>Null when the printer has no such fan.</summary>
+    public int? AuxFanSpeedPct { get; init; }
+    public int? BoxFanSpeedPct { get; init; }
 
     /// <summary>After a stop from this app: "waiting", or "unconfirmed" when that takes too long.</summary>
     public string? StopStatus { get; init; }

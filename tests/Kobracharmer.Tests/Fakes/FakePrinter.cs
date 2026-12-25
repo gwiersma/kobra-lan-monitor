@@ -41,6 +41,11 @@ public sealed class FakePrinter : IAsyncDisposable
     public int NozzleTarget { get; private set; }
     public int BedTarget { get; private set; }
     public int FanSpeed { get; private set; }
+    public int AuxFanSpeed { get; private set; }
+    public int BoxFanLevel { get; set; }
+    public bool LightOn { get; private set; }
+    /// <summary>Whether the light and ACE commands are ignored, as by a printer that is busy.</summary>
+    public bool Deaf { get; set; }
     /// <summary>ACE units as the multiColorBox report's "multi_color_box" array.</summary>
     public object[] AceBoxes { get; set; } = [];
     public ConcurrentQueue<(string Topic, JsonElement Payload)> Commands { get; } = new();
@@ -119,7 +124,8 @@ public sealed class FakePrinter : IAsyncDisposable
                     project = new { state = State, progress = 0, task_id = TaskId, print_speed_mode = SpeedMode, filename = Filename },
                 },
             },
-            "multiColorBox" => new { type = "multiColorBox", action = "getInfo", data = new { multi_color_box = AceBoxes } },
+            "multiColorBox" => Ace(payload),
+            "light" => Light(payload),
             "print" when Is(payload, "update") => ApplyUpdate(payload),
             "tempature" => Temperatures(payload),
             "fan" => Fan(payload),
@@ -143,7 +149,7 @@ public sealed class FakePrinter : IAsyncDisposable
         SpeedMode = Number(settings, "print_speed_mode") ?? SpeedMode;
         NozzleTarget = Number(settings, "target_nozzle_temp") ?? NozzleTarget;
         BedTarget = Number(settings, "target_hotbed_temp") ?? BedTarget;
-        FanSpeed = Number(settings, "fan_speed_pct") ?? FanSpeed;
+        ReadFans(settings);
         return new { type = "print", action = "update", state = "updated", code = 200, data = new { taskid = TaskId.ToString(), settings } };
     }
 
@@ -161,8 +167,35 @@ public sealed class FakePrinter : IAsyncDisposable
 
     private object Fan(JsonElement payload)
     {
-        if (Is(payload, "setSpeed") && State != "printing") FanSpeed = Number(payload.GetProperty("data"), "fan_speed_pct") ?? FanSpeed;
-        return new { type = "fan", data = new { fan_speed_pct = FanSpeed } };
+        if (Is(payload, "setSpeed") && State != "printing") ReadFans(payload.GetProperty("data"));
+        return new { type = "fan", data = new { fan_speed_pct = FanSpeed, aux_fan_speed_pct = AuxFanSpeed, box_fan_level = BoxFanLevel } };
+    }
+
+    private void ReadFans(JsonElement data)
+    {
+        FanSpeed = Number(data, "fan_speed_pct") ?? FanSpeed;
+        AuxFanSpeed = Number(data, "aux_fan_speed_pct") ?? AuxFanSpeed;
+        BoxFanLevel = Number(data, "box_fan_level") ?? BoxFanLevel;
+    }
+
+    private object Light(JsonElement payload)
+    {
+        if (Is(payload, "control") && !Deaf) LightOn = Number(payload.GetProperty("data"), "status") == 1;
+        return new { type = "light", data = new { lights = new[] { new { type = 2, status = LightOn ? 1 : 0, brightness = 100 } } } };
+    }
+
+    // Auto feed answers with only the changed unit and field, which must not wipe the rest of it.
+    private object Ace(JsonElement payload)
+    {
+        if (!Is(payload, "setAutoFeed") || Deaf) return new { type = "multiColorBox", action = "getInfo", data = new { multi_color_box = AceBoxes } };
+        var box = payload.GetProperty("data").GetProperty("multi_color_box")[0];
+        AceBoxes = [.. AceBoxes.Select(unit =>
+        {
+            var copy = JsonSerializer.SerializeToNode(unit)!.AsObject();
+            if (copy["id"]!.GetValue<int>() == Number(box, "id")) copy["auto_feed"] = Number(box, "auto_feed");
+            return (object)copy;
+        })];
+        return new { type = "multiColorBox", action = "setAutoFeed", data = new { multi_color_box = new[] { box } } };
     }
 
     public async Task ReportAsync(string type, object report)
