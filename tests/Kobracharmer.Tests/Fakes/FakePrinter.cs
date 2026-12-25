@@ -126,6 +126,7 @@ public sealed class FakePrinter : IAsyncDisposable
             },
             "multiColorBox" => Ace(payload),
             "light" => Light(payload),
+            "skip" => Skip(payload),
             "print" when Is(payload, "update") => ApplyUpdate(payload),
             "tempature" => Temperatures(payload),
             "fan" => Fan(payload),
@@ -176,6 +177,15 @@ public sealed class FakePrinter : IAsyncDisposable
         FanSpeed = Number(data, "fan_speed_pct") ?? FanSpeed;
         AuxFanSpeed = Number(data, "aux_fan_speed_pct") ?? AuxFanSpeed;
         BoxFanLevel = Number(data, "box_fan_level") ?? BoxFanLevel;
+    }
+
+    public string[] Skipped { get; set; } = [];
+
+    private object Skip(JsonElement payload)
+    {
+        if (Is(payload, "start") && !Deaf)
+            Skipped = [.. payload.GetProperty("data").GetProperty("objects_skip_parts").EnumerateArray().Select(part => part.GetString()!)];
+        return new { type = "skip", action = payload.GetProperty("action").GetString(), state = "done", code = 200, data = new { objects_skip_parts = Skipped } };
     }
 
     private object Light(JsonElement payload)

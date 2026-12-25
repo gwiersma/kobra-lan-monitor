@@ -328,3 +328,19 @@ main {
 .ace-refill { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-top: 8px; font-size: 0.875rem; cursor: pointer; }
 .ace-refill[hidden] { display: none; }
 @media (max-width: 860px) { .ace-refill { min-height: 44px; } }
+
+/* Skipping objects: the bed from above */
+.skip-dialog { width: min(520px, calc(100vw - 24px)); overflow: auto; }
+.skip-dialog h2 { margin: 0 0 6px; }
+.skip-dialog p { margin: 0 0 14px; color: var(--muted); }
+#skipMap { display: block; width: 100%; max-height: 46dvh; }
+#skipMap .plate { fill: var(--bg); stroke: var(--border); stroke-width: 1.5; }
+#skipMap polygon { fill: color-mix(in srgb, var(--accent) 45%, var(--bg)); stroke: var(--accent); stroke-width: 1.5; cursor: pointer; }
+#skipMap polygon:is(:hover, .pointed) { fill: color-mix(in srgb, var(--accent) 75%, var(--bg)); }
+#skipMap polygon.chosen { fill: var(--bad); stroke: var(--bad); }
+#skipMap polygon.skipped { fill: none; stroke: var(--muted); stroke-dasharray: 5 4; cursor: default; }
+.skip-list { display: grid; max-height: 26dvh; margin: 12px 0; overflow: auto; }
+.skip-list label { display: flex; align-items: center; gap: 10px; min-height: 40px; cursor: pointer; }
+.skip-list span { overflow-wrap: anywhere; }
+.skip-list small { margin-left: auto; color: var(--muted); }
+.skip-dialog .dialog-buttons { margin-top: 12px; }

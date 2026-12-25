@@ -366,3 +366,5 @@ details.slicer[open] > summary { margin-bottom: 10px; }
 .storage [data-tone="free"] { background: color-mix(in srgb, var(--text) 14%, var(--bg)); }
 .storage.low [data-tone="free"] { background: var(--bad); }
 .usage button { flex: none; white-space: nowrap; }
+
+.edge-warning { color: var(--warn); }

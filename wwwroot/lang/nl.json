@@ -1149,5 +1149,21 @@
  "Set side fan speed": "Snelheid zijventilator instellen",
  "Set chamber fan speed": "Snelheid kamerventilator instellen",
  "Go on with a matching spool when one runs out": "Doorgaan op een passende rol als er een leeg is",
- "Choose a fan speed from 0 to 100%.": "Kies een ventilatorsnelheid van 0 tot 100%."
+ "Choose a fan speed from 0 to 100%.": "Kies een ventilatorsnelheid van 0 tot 100%.",
+ "Skip objects": "Objecten overslaan",
+ "Choose what the printer should leave out, for example a part that came loose. The rest goes on.": "Kies wat de printer moet weglaten, bijvoorbeeld een deel dat is losgeraakt. De rest gaat door.",
+ "skipped": "overgeslagen",
+ "Skip {0} object{1}? The printer leaves {2} unfinished. This cannot be undone.": "Objecten overslaan ({0})? De printer maakt ze niet af. Dit kan niet ongedaan worden gemaakt.",
+ "Skipped. The rest of the print goes on.": "Overgeslagen. De rest van de print gaat door.",
+ "Could not read the objects of this print.": "Kon de objecten van deze print niet lezen.",
+ "The objects of this print are not known.": "De objecten van deze print zijn niet bekend.",
+ "Choose at least one object.": "Kies minstens één object.",
+ "Another print is running now. Open this again.": "Er loopt nu een andere print. Open dit opnieuw.",
+ "This object is not in the running print.": "Dit object zit niet in de lopende print.",
+ "The printer does not tell which objects it skips. Nothing was changed.": "De printer vertelt niet welke objecten hij overslaat. Er is niets gewijzigd.",
+ "That is everything that is left. Stop the print instead.": "Dat is alles wat over is. Stop dan de print.",
+ "The printer refused to skip this object.": "De printer weigerde dit object over te slaan.",
+ "Sent, but the printer did not confirm that it skips the object. Watch the print.": "Verstuurd, maar de printer bevestigde het overslaan niet. Houd de print in de gaten.",
+ "Outside the bed": "Buiten het bed",
+ "At the edge of the bed": "Aan de rand van het bed"
 }

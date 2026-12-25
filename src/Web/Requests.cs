@@ -22,6 +22,7 @@ record LightRequest(bool On, int? Brightness, int? LightType);
 record DryingRequest(bool On, int? TargetTemp, int? DurationMinutes, int? BoxId);
 record PrintSettingsRequest(int? TargetNozzleTemp, int? TargetHotbedTemp, int? FanSpeedPct, int? PrintSpeedMode,
     int? AuxFanSpeedPct = null, int? BoxFanSpeedPct = null);
+record SkipObjectsRequest(string? Print, string[]? Names);
 record AutoFeedRequest(bool On, int BoxId);
 
 internal record SlotMappingRequest(List<SlotAssignment>? Assignments);

@@ -49,6 +49,7 @@
       </div>
       <div class="print-actions" id="printActions" hidden>
         <button type="button" class="toggle-btn" id="pauseBtn" onclick="togglePause()">Pause</button>
+        <button type="button" class="toggle-btn" id="skipBtn" hidden>Skip objects</button>
         <button type="button" class="stop-btn" id="stopBtn" onclick="stopPrint()">Stop</button>
         <span class="control-status" id="pauseStatus" role="status"></span>
       </div>
@@ -236,6 +237,18 @@
     <div class="control-status deck-status" id="controlStatus" role="status"></div>
   </section>
 </main>
+
+  <dialog class="spool-dialog skip-dialog" id="skipDialog" aria-labelledby="skipTitle">
+    <h2 id="skipTitle">Skip objects</h2>
+    <p>Choose what the printer should leave out, for example a part that came loose. The rest goes on.</p>
+    <svg id="skipMap" aria-hidden="true"></svg>
+    <div class="skip-list" id="skipList"></div>
+    <div class="control-status" id="skipStatus" role="status"></div>
+    <div class="dialog-buttons">
+      <button type="button" class="btn" id="skipClose">Close</button>
+      <button type="button" class="stop-btn" id="skipSend" disabled>Skip</button>
+    </div>
+  </dialog>
 
   <dialog class="spool-dialog" id="spoolDialog" aria-labelledby="spoolTitle">
     <form method="dialog" id="spoolForm" novalidate>
@@ -506,6 +519,7 @@
         updatePrintThumb(s.filename);
 
         renderPrint(s);
+        window.skipObjects?.follow(s);
         foldMotion(['printing', 'step'].includes(s.stateTone), motionAvailable && s.connectionStatus === 'connected');
         document.getElementById('lastUpdate').textContent = s.lastUpdated
           ? new Date(s.lastUpdated).toLocaleTimeString()
@@ -1550,6 +1564,7 @@
     // the page itself from scrolling while the cursor is over the camera feed.
     document.querySelector('.camera-frame').addEventListener('wheel', handleCameraWheelZoom, { passive: false });
   </script>
+<script src="/skip-objects.js"></script>
 <script src="/auth.js"></script>
 </body>
 </html>
