@@ -1143,5 +1143,11 @@
  "Sent, but the printer did not confirm the change.": "Envoyé, mais l’imprimante n’a pas confirmé la modification.",
  "Start printing": "Lancer l’impression",
  "Print now": "Imprimer maintenant",
- "Used when an option is left on “Printer default”. With “Not sent”, the printer decides.": "S’applique quand une option reste sur « Par défaut ». Avec « Non envoyé », l’imprimante décide."
+ "Used when an option is left on “Printer default”. With “Not sent”, the printer decides.": "S’applique quand une option reste sur « Par défaut ». Avec « Non envoyé », l’imprimante décide.",
+ "Side fan": "Ventilateur latéral",
+ "Chamber fan": "Ventilateur du caisson",
+ "Set side fan speed": "Régler la vitesse du ventilateur latéral",
+ "Set chamber fan speed": "Régler la vitesse du ventilateur du caisson",
+ "Go on with a matching spool when one runs out": "Continuer avec une bobine identique quand une est vide",
+ "Choose a fan speed from 0 to 100%.": "Choisissez une vitesse de ventilateur de 0 à 100 %."
 }

@@ -1,14 +1,24 @@
 namespace Kobracharmer;
 
-/// <summary>New target temperatures (°C), fan speed (%) and print speed (1 silent, 2 standard, 3 sport); null leaves one as it is.</summary>
-internal record PrintSettings(int? Nozzle = null, int? Bed = null, int? Fan = null, int? SpeedMode = null)
+/// <summary>New target temperatures (°C), fan speeds (%) and print speed (1 silent, 2 standard, 3 sport); null leaves one as it is.</summary>
+internal record PrintSettings(int? Nozzle = null, int? Bed = null, int? Fan = null, int? SpeedMode = null,
+    int? AuxFan = null, int? BoxFan = null)
 {
     public bool IsEmpty => this == new PrintSettings();
+
+    /// <summary>The fans to change, as the printer names and counts them.</summary>
+    public IEnumerable<(string Name, int Value)> Fans(PrinterState state)
+    {
+        if (Fan is { } fan) yield return ("fan_speed_pct", fan);
+        if (AuxFan is { } aux) yield return ("aux_fan_speed_pct", aux);
+        if (BoxFan is { } box) yield return ("box_fan_level", state.BoxFanValue(box));
+    }
 
     /// <summary>Whether the printer reports these values.</summary>
     public bool MatchedBy(PrinterState state) =>
         (Nozzle == null || Nozzle == state.NozzleTargetTemp) && (Bed == null || Bed == state.BedTargetTemp) &&
-        (Fan == null || Fan == state.FanSpeedPct) && (SpeedMode == null || SpeedMode == state.PrintSpeedMode);
+        (Fan == null || Fan == state.FanSpeedPct) &&
+        (AuxFan == null || AuxFan == state.AuxFanSpeedPct) && (BoxFan == null || state.BoxFanValue(BoxFan.Value) == state.BoxFanLevel) && (SpeedMode == null || SpeedMode == state.PrintSpeedMode);
 }
 
 internal enum PrintSettingsOutcome { Confirmed, Refused, Unconfirmed, NoPrint, NotConnected }

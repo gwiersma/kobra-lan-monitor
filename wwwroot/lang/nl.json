@@ -1143,5 +1143,11 @@
  "Sent, but the printer did not confirm the change.": "Verstuurd, maar de printer bevestigde de wijziging niet.",
  "Start printing": "Printen starten",
  "Print now": "Nu printen",
- "Used when an option is left on “Printer default”. With “Not sent”, the printer decides.": "Geldt als een optie op “Standaard” blijft staan. Bij “Niet meesturen” beslist de printer zelf."
+ "Used when an option is left on “Printer default”. With “Not sent”, the printer decides.": "Geldt als een optie op “Standaard” blijft staan. Bij “Niet meesturen” beslist de printer zelf.",
+ "Side fan": "Zijventilator",
+ "Chamber fan": "Kamerventilator",
+ "Set side fan speed": "Snelheid zijventilator instellen",
+ "Set chamber fan speed": "Snelheid kamerventilator instellen",
+ "Go on with a matching spool when one runs out": "Doorgaan op een passende rol als er een leeg is",
+ "Choose a fan speed from 0 to 100%.": "Kies een ventilatorsnelheid van 0 tot 100%."
 }

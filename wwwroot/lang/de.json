@@ -1143,5 +1143,11 @@
  "Sent, but the printer did not confirm the change.": "Gesendet, aber der Drucker hat die Änderung nicht bestätigt.",
  "Start printing": "Druck starten",
  "Print now": "Jetzt drucken",
- "Used when an option is left on “Printer default”. With “Not sent”, the printer decides.": "Gilt, wenn eine Option auf „Druckerstandard“ bleibt. Bei „Nicht senden“ entscheidet der Drucker."
+ "Used when an option is left on “Printer default”. With “Not sent”, the printer decides.": "Gilt, wenn eine Option auf „Druckerstandard“ bleibt. Bei „Nicht senden“ entscheidet der Drucker.",
+ "Side fan": "Seitenlüfter",
+ "Chamber fan": "Kammerlüfter",
+ "Set side fan speed": "Geschwindigkeit des Seitenlüfters einstellen",
+ "Set chamber fan speed": "Geschwindigkeit des Kammerlüfters einstellen",
+ "Go on with a matching spool when one runs out": "Mit einer passenden Spule weiterdrucken, wenn eine leer ist",
+ "Choose a fan speed from 0 to 100%.": "Wähle eine Lüftergeschwindigkeit von 0 bis 100 %."
 }

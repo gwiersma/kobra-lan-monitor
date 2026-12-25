@@ -324,3 +324,7 @@ main {
   .dpad { grid-template: repeat(3, 52px) / repeat(3, 52px); }
   .motion-controls :is(.dpad, .zpad) button { width: 52px; height: 52px; }
 }
+
+.ace-refill { display: flex; align-items: center; gap: 8px; min-height: 32px; margin-top: 8px; font-size: 0.875rem; cursor: pointer; }
+.ace-refill[hidden] { display: none; }
+@media (max-width: 860px) { .ace-refill { min-height: 44px; } }

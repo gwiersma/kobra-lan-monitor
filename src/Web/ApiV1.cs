@@ -138,8 +138,8 @@ public static class ApiV1
         // Same command as the dashboard's EMERGENCY STOP: the printer needs a reset afterwards.
         api.MapPost("/print/stop", (MqttMonitorService mqtt, CancellationToken ct) => Send(mqtt.SendPrintCommandAsync("stop", ct)));
 
-        api.MapPost("/light", (LightRequest req, MqttMonitorService mqtt, PrinterState state, CancellationToken ct) =>
-            Send(mqtt.SendLightControlAsync(state.LightType ?? 1, req.On, 100, ct)));
+        api.MapPost("/light", async (LightRequest req, MqttMonitorService mqtt, PrinterState state, CancellationToken ct) =>
+            (await mqtt.SetLightAsync(state.LightType ?? 1, req.On, 100, ct)).ToResult());
 
         api.MapPost("/temperature", async (TemperatureRequest req, MqttMonitorService mqtt, CancellationToken ct) =>
         {

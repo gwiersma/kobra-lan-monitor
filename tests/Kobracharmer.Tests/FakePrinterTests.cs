@@ -404,6 +404,37 @@ public class FakePrinterTests
         Assert.Equal(PrintSettingsOutcome.NoPrint, await run.Mqtt.SendPrintSettingsAsync(new PrintSettings(SpeedMode: 3), run.Timeout));
     }
 
+    [Theory]
+    [InlineData(30, 75, 75)]    // an S1 Max counts the chamber fan in percent
+    [InlineData(1, 75, 3)]      // others have levels 0 to 3
+    public async Task Every_fan_can_be_set(int reportedLevel, int percent, int sent)
+    {
+        await using var run = await Run.StartAsync(Ace);
+        run.Printer.BoxFanLevel = reportedLevel;
+        while (run.State.BoxFanLevel != reportedLevel) await Task.Delay(50, run.Timeout);
+
+        Assert.Equal(PrintSettingsOutcome.Confirmed, await run.Mqtt.SendPrintSettingsAsync(new PrintSettings(Fan: 20, AuxFan: 40, BoxFan: percent), run.Timeout));
+        Assert.Equal((20, 40, sent), (run.Printer.FanSpeed, run.Printer.AuxFanSpeed, run.Printer.BoxFanLevel));
+        Assert.All(run.Printer.Commands.Where(c => c.Topic.EndsWith("/fan") && c.Payload.GetProperty("action").GetString() == "setSpeed"),
+            command => Assert.Single(command.Payload.GetProperty("data").EnumerateObject()));
+    }
+
+    [Fact]
+    public async Task Light_and_run_out_refill_are_only_done_when_the_printer_says_so()
+    {
+        await using var run = await Run.StartAsync(Ace);
+        Assert.Equal(PrintSettingsOutcome.Confirmed, await run.Mqtt.SetLightAsync(2, true, 100, run.Timeout));
+        Assert.Equal(PrintSettingsOutcome.Confirmed, await run.Mqtt.SetAutoFeedAsync(1, true, run.Timeout));
+        Assert.True(run.State.AceBoxes[1].AutoFeed);
+        Assert.Null(run.State.AceBoxes[0].AutoFeed);
+        Assert.Equal("PETG", run.State.AceBoxes[1].Slots![0].Type);
+
+        run.Printer.Deaf = true;
+        run.Mqtt.SettingsTimeout = TimeSpan.FromSeconds(1);
+        Assert.Equal(PrintSettingsOutcome.Unconfirmed, await run.Mqtt.SetLightAsync(2, false, 100, run.Timeout));
+        Assert.Equal(PrintSettingsOutcome.Unconfirmed, await run.Mqtt.SetAutoFeedAsync(1, false, run.Timeout));
+    }
+
     [Fact]
     public async Task A_change_the_printer_ignores_is_not_reported_as_done()
     {

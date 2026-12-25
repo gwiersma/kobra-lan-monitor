@@ -112,10 +112,7 @@ internal static class PrinterControlEndpoints
         app.MapPost("/api/light", async (LightRequest req, MqttMonitorService mqtt, PrinterState state, CancellationToken ct) =>
         {
             var lightType = req.LightType ?? state.LightType ?? 1;
-            var sent = await mqtt.SendLightControlAsync(lightType, req.On, req.Brightness ?? 100, ct);
-            return sent
-                ? Results.Ok(new { ok = true })
-                : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            return (await mqtt.SetLightAsync(lightType, req.On, req.Brightness ?? 100, ct)).ToResult();
         });
 
         app.MapGet("/api/drying/presets", () => Results.Ok(DryingPresets.All.Select(p =>
@@ -134,11 +131,13 @@ internal static class PrinterControlEndpoints
             if (req.On && !DryingPresets.IsValidCycle(targetTemp, durationMinutes, maxTemp))
                 return Results.BadRequest(new { error = $"Choose {DryingPresets.MinTemp}–{maxTemp} °C and a drying time from 1 to 24 hours." });
 
-            var sent = await mqtt.SendDryingControlAsync(box?.Id ?? 0, req.On, targetTemp, durationMinutes, ct);
-            return sent
-                ? Results.Ok(new { ok = true })
-                : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            return (await mqtt.SetDryingAsync(box?.Id ?? 0, req.On, targetTemp, durationMinutes, ct)).ToResult();
         });
+
+        app.MapPost("/api/ace/auto-feed", async (AutoFeedRequest req, MqttMonitorService mqtt, PrinterState state, CancellationToken ct) =>
+            state.AceBoxes.Any(box => box.Id == req.BoxId)
+                ? (await mqtt.SetAutoFeedAsync(req.BoxId, req.On, ct)).ToResult()
+                : Results.BadRequest(new { error = "The selected ACE was not detected." }));
 
         app.MapGet("/api/advanced/position", async (MqttMonitorService mqtt, CancellationToken ct) =>
         {
@@ -150,7 +149,10 @@ internal static class PrinterControlEndpoints
 
         app.MapPost("/api/print/settings", async (PrintSettingsRequest req, MqttMonitorService mqtt, CancellationToken ct) =>
         {
-            var settings = new PrintSettings(req.TargetNozzleTemp, req.TargetHotbedTemp, req.FanSpeedPct, req.PrintSpeedMode);
+            var settings = new PrintSettings(req.TargetNozzleTemp, req.TargetHotbedTemp, req.FanSpeedPct, req.PrintSpeedMode,
+                req.AuxFanSpeedPct, req.BoxFanSpeedPct);
+            if (new[] { req.FanSpeedPct, req.AuxFanSpeedPct, req.BoxFanSpeedPct }.Any(speed => speed is < 0 or > 100))
+                return Results.BadRequest(new { error = "Choose a fan speed from 0 to 100%." });
             if (settings.IsEmpty) return Results.BadRequest(new { error = "at least one setting is required" });
             return (await mqtt.SendPrintSettingsAsync(settings, ct)).ToResult();
         });

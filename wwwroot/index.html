@@ -115,6 +115,9 @@
           </div>
           <a class="btn climate-link" href="/climate.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M7 15l4-5 3 3 5-7"/></svg>Climate history</a>
           <div class="spool-grid" data-ace-slots></div>
+          <label class="ace-refill" hidden><input type="checkbox" data-ace-refill>
+            <span>Go on with a matching spool when one runs out</span></label>
+          <div class="control-status" data-refill-status role="status"></div>
           <form class="drying-form" novalidate>
             <details>
               <summary>Dry the filament</summary>
@@ -169,6 +172,22 @@
         <div class="setter">
           <input type="range" id="fanSetSlider" min="0" max="100" value="0">
           <button class="apply-btn" onclick="applyFan()" aria-label="Set fan speed">Set</button>
+        </div>
+      </div>
+      <div class="tile" id="auxFanTile" hidden>
+        <label class="tile-name" for="auxFanSlider">Side fan</label>
+        <div class="reading"><span id="auxFanSpeed">--</span> <small id="auxFanVal"></small></div>
+        <div class="setter">
+          <input type="range" id="auxFanSlider" min="0" max="100" value="0">
+          <button class="apply-btn" onclick="applyFan('aux')" aria-label="Set side fan speed">Set</button>
+        </div>
+      </div>
+      <div class="tile" id="boxFanTile" hidden>
+        <label class="tile-name" for="boxFanSlider">Chamber fan</label>
+        <div class="reading"><span id="boxFanSpeed">--</span> <small id="boxFanVal"></small></div>
+        <div class="setter">
+          <input type="range" id="boxFanSlider" min="0" max="100" value="0">
+          <button class="apply-btn" onclick="applyFan('box')" aria-label="Set chamber fan speed">Set</button>
         </div>
       </div>
       <div class="tile">
@@ -346,14 +365,15 @@
     const targetFields = {
       nozzle: { input: document.getElementById('nozzleSetInput'), edited: false, holdUntil: 0 },
       bed: { input: document.getElementById('bedSetInput'), edited: false, holdUntil: 0 },
-      fan: { input: document.getElementById('fanSetSlider'), edited: false, holdUntil: 0 },
+      fan: { input: document.getElementById('fanSetSlider'), val: document.getElementById('fanSetVal'), body: 'fanSpeedPct', edited: false, holdUntil: 0 },
+      aux: { input: document.getElementById('auxFanSlider'), val: document.getElementById('auxFanVal'), body: 'auxFanSpeedPct', edited: false, holdUntil: 0 },
+      box: { input: document.getElementById('boxFanSlider'), val: document.getElementById('boxFanVal'), body: 'boxFanSpeedPct', edited: false, holdUntil: 0 },
     };
 
     function markEdited(field, edited) {
       field.edited = edited;
       field.input.closest('.setter').classList.toggle('edited', edited);
-      if (field === targetFields.fan)
-        document.getElementById('fanSetVal').textContent = edited ? `to ${field.input.value}%` : '';
+      if (field.val) field.val.textContent = edited ? `to ${field.input.value}%` : '';
     }
 
     function followTarget(field, value) {
@@ -495,6 +515,13 @@
         followTarget(targetFields.nozzle, s.nozzleTargetTemp > 0 ? s.nozzleTargetTemp : '');
         followTarget(targetFields.bed, s.bedTargetTemp > 0 ? s.bedTargetTemp : '');
         if (s.fanSpeedPct != null) followTarget(targetFields.fan, s.fanSpeedPct);
+        for (const key of ['aux', 'box']) {
+          const speed = s[targetFields[key].body];
+          document.getElementById(`${key}FanTile`).hidden = speed == null;
+          if (speed == null) continue;
+          document.getElementById(`${key}FanSpeed`).textContent = `${speed}%`;
+          followTarget(targetFields[key], speed);
+        }
         for (const button of document.querySelectorAll('.speed-btn'))
           button.setAttribute('aria-pressed', Number(button.dataset.speed) === s.printSpeedMode);
         document.getElementById('fanSpeed').textContent =
@@ -854,6 +881,7 @@
           const element = document.getElementById('aceUnitTemplate').content.firstElementChild.cloneNode(true);
           unit = { element, form: element.querySelector('form'), pending: false };
           unit.form.addEventListener('submit', event => toggleDrying(event, box.id, unit));
+          element.querySelector('[data-ace-refill]').addEventListener('change', event => toggleRefill(event.target, box.id, unit));
           setupDryingPresets(unit);
           aceUnits.set(box.id, unit);
         }
@@ -865,6 +893,10 @@
         unit.box = box;
         unit.element.querySelector('[data-ace-name]').textContent = `ACE ${box.id + 1}`;
         renderAceClimate(unit.element, box, connected);
+        const refill = unit.element.querySelector('[data-ace-refill]');
+        refill.closest('label').hidden = box.autoFeed == null;
+        if (!refill.dataset.sending) refill.checked = Boolean(box.autoFeed);
+        refill.disabled = !connected || Boolean(refill.dataset.sending);
         const grid = unit.element.querySelector('[data-ace-slots]');
         // Only redraw on a change: the spools are buttons, and a redraw takes the focus away.
         const drawn = JSON.stringify([box.slots, box.loadedSlot]);
@@ -1024,6 +1056,15 @@
       if (dryingPresets.length) renderDryingPreset(aceUnits.get(box.id));
     }
 
+    async function toggleRefill(box, boxId, unit) {
+      box.dataset.sending = '1';
+      box.disabled = true;
+      const ok = await sendControl('/api/ace/auto-feed', { on: box.checked, boxId }, unit.element.querySelector('[data-refill-status]'));
+      delete box.dataset.sending;
+      if (!ok) box.checked = !box.checked;
+      await poll();
+    }
+
     async function toggleDrying(event, boxId, unit) {
       event.preventDefault();
       const { form, box } = unit;
@@ -1057,9 +1098,9 @@
       await sendTarget(targetFields[which], body);
     }
 
-    async function applyFan() {
-      const value = parseInt(document.getElementById('fanSetSlider').value, 10);
-      await sendTarget(targetFields.fan, { fanSpeedPct: value });
+    async function applyFan(key = 'fan') {
+      const field = targetFields[key];
+      await sendTarget(field, { [field.body]: parseInt(field.input.value, 10) });
     }
 
     async function sendTarget(field, body) {
@@ -1085,7 +1126,6 @@
         });
         ok = res.ok;
         if (ok) {
-          // Only temperatures, fan and speed are confirmed by the printer.
           statusEl.textContent = (await res.json().catch(() => null))?.confirmed ? 'Set.' : 'Sent.';
         } else {
           const errBody = await res.json().catch(() => null);
