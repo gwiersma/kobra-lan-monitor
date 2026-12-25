@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from flatten_slicer_profiles import SETTINGS_ID, flatten, flatten_for_cli, load_all
+from flatten_slicer_profiles import SETTINGS_ID, fix_for_cli, flatten, flatten_for_cli, load_all
 from orca_updates import check_updates
 
 MAX_MODEL = 100 * 1024 * 1024
@@ -95,11 +95,20 @@ IMPORT_METADATA = {"name", "inherits", "from", "version", "type", "instantiation
                    "compatible_prints", "compatible_prints_condition"}
 
 
+# Printer settings that aren't about slicing: where to send the G-code, files on someone's computer, and what the
+# base profile decides. The app removes the address and key before it stores a profile (SliceImports.WithoutHost).
+MACHINE_IGNORED = {"printer_agent", "bed_custom_texture", "bed_custom_model", "printer_model", "printer_variant"}
+
+
+def _is_host_setting(key):
+    return key.startswith(("print_host", "printhost_")) or key in MACHINE_IGNORED
+
+
 def resolve_import(raw, state):
-    """Checks an exported OrcaSlicer process or filament preset (#27) against the system profiles.
+    """Checks an exported OrcaSlicer printer, process or filament preset (#27) against the system profiles.
 
     Returns the catalog entry plus the settings it changes. A preset must be based on (inherit from) a
-    selectable Anycubic process or filament profile of this bundle.
+    selectable Anycubic profile of this bundle.
     """
     if not isinstance(raw, dict):
         raise SliceError("A profile must be a JSON object.")
@@ -111,12 +120,10 @@ def resolve_import(raw, state):
     if not isinstance(base, str) or not base:
         raise SliceError(f"{name}: only profiles based on an Anycubic profile in OrcaSlicer can be imported "
                          "(its inherits setting is empty).")
-    kind = next((kind for kind in ("process", "filament")
+    kind = next((kind for kind in KINDS
                  if any(item["name"] == base for item in state.catalog[PLURAL[kind]])), None)
     if kind is None:
-        if state.all.get(base, {}).get("type") == "machine":
-            raise SliceError(f"{name}: printer profiles can't be imported, only process and filament profiles.")
-        raise SliceError(f"{name}: it is based on \"{base[:120]}\", which is not a process or filament profile "
+        raise SliceError(f"{name}: it is based on \"{base[:120]}\", which is not a selectable profile "
                          f"in Anycubic profile bundle {state.catalog['version']}.")
     if any(item["name"] == name for items in PLURAL.values() for item in state.catalog[items]):
         raise SliceError(f"{name}: a built-in profile already has this name. Rename it in OrcaSlicer first.")
@@ -126,14 +133,16 @@ def resolve_import(raw, state):
         raise SliceError(f"{name}: {error}") from None
 
     flat = flatten(base, state.all)
+    # A setting the base leaves at its default is still a setting when another profile of this kind has it.
+    known = {key: value for data in state.all.values() if data.get("type") == kind for key, value in data.items()} | flat
     settings, ignored = {}, []
     for key, value in raw.items():
-        if key in IMPORT_METADATA:
+        if key in IMPORT_METADATA or kind == "machine" and _is_host_setting(key):
             continue
-        if key not in flat:
+        if key not in known:
             ignored.append(key)
             continue
-        expected = flat[key]
+        expected = known[key]
         valid = (isinstance(value, str) if isinstance(expected, str)
                  else isinstance(value, list) and all(isinstance(item, str) for item in value))
         if not valid:
@@ -141,6 +150,10 @@ def resolve_import(raw, state):
         settings[key] = value
 
     entry = next(item for item in state.catalog[PLURAL[kind]] if item["name"] == base)
+    if kind == "machine":
+        nozzle = settings.get("nozzle_diameter", flat.get("nozzle_diameter"))
+        return {"kind": kind, "name": name, "base": base, "compatible": [], "settings": settings, "ignored": sorted(ignored),
+                "model": entry["model"], "nozzle": _first(nozzle)}
     compatible = raw.get("compatible_printers")
     if compatible in (None, "", []):
         compatible = entry["compatible"]
@@ -169,6 +182,8 @@ def import_for_cli(resolved, state):
     profile.update(resolved["settings"])
     profile["name"] = resolved["name"]
     profile[SETTINGS_ID[kind]] = resolved["name"]
+    if kind == "machine":
+        return fix_for_cli(kind, profile)
     profile["compatible_printers"] = resolved["compatible"]
     return profile
 
@@ -176,12 +191,12 @@ def import_for_cli(resolved, state):
 def write_selection(selection, work, state):
     """Flattens a chosen machine/process/filament set (names from the catalog) into work/.
 
-    "imports" may carry the exported preset for a process or filament that was imported (#27).
+    "imports" may carry the exported presets for the profiles that were imported (#27).
     """
     if not isinstance(selection, dict) or not set(KINDS) <= set(selection) <= {*KINDS, "imports"}:
         raise SliceError("A profile selection must name a machine, process and filament profile.")
     imports = selection.get("imports") or {}
-    if not isinstance(imports, dict) or set(imports) - {"process", "filament"}:
+    if not isinstance(imports, dict) or set(imports) - set(KINDS):
         raise SliceError("Invalid imported profiles.")
     entries, profiles = {}, {}
     for kind in KINDS:
@@ -198,9 +213,13 @@ def write_selection(selection, work, state):
             raise SliceError(f"Unknown {kind} profile: {str(name)[:120]}")
         profiles[kind] = flatten_for_cli(kind, name, state.all)
     machine = selection["machine"]
+    # What suits a printer profile also suits the imported ones based on it.
+    base = entries["machine"].get("base", machine)
     for kind in ("process", "filament"):
-        if machine not in entries[kind]["compatible"]:
+        if base not in entries[kind]["compatible"]:
             raise SliceError(f"The {kind} profile is not compatible with {machine}.")
+        if base != machine:
+            profiles[kind]["compatible_printers"] = [*entries[kind]["compatible"], machine]
     for kind in KINDS:
         (work / f"{kind}.json").write_text(json.dumps(profiles[kind]))
     return work
@@ -268,7 +287,7 @@ def unpack_request(path, work, defaults, state=None):
         if "profile.json" not in names:
             if "selection.json" in names and state is not None:
                 info = request.getinfo("selection.json")
-                if info.file_size > 2 * MAX_PROFILE + 4096:
+                if info.file_size > 3 * MAX_PROFILE + 4096:
                     raise SliceError("The profile selection is too large.")
                 return path, write_selection(json.loads(request.read(info)), work, state), plate
             return path, None if path.suffix == ".3mf" else PROFILES, plate
@@ -524,7 +543,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length", "0"))
             timeout = int(self.headers.get("X-Slice-Timeout", "120"))
-            if not 0 < length <= MAX_MODEL + 3 * MAX_PROFILE + 16384 or not 1 <= timeout <= 3600:
+            if not 0 < length <= MAX_MODEL + 4 * MAX_PROFILE + 16384 or not 1 <= timeout <= 3600:
                 raise ValueError()
         except ValueError:
             self.send_json(400, {"error": "Invalid slice request size or timeout."})

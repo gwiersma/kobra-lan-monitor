@@ -36,6 +36,39 @@ public class SliceImportTests
     }
 
     [Fact]
+    public void An_imported_printer_offers_what_suits_its_base()
+    {
+        var merged = Catalog.WithImports([
+            Import("machine", "My K3M", "K3M 0.4") with { Nozzle = "0.4" },
+            Import("machine", "Orphan", "Removed 0.4"),
+            Import("process", "My fine", "0.20 @K3M 0.4", "K3M 0.4"),
+        ]);
+        var own = Assert.Single(merged.Machines, machine => machine.Imported);
+        Assert.Equal(("My K3M", "Kobra 3 Max", "0.4"), (own.Name, own.Model, own.Nozzle));
+        Assert.Null(merged.Validate(new SliceProfileSelection(["My K3M"], ["0.20 @K3M 0.4", "My fine"], ["PLA @K3M 0.4"])));
+        Assert.NotNull(merged.Validate(new SliceProfileSelection(["K3M 0.6"], ["My fine"], ["PLA @K3M 0.4"])));
+    }
+
+    [Fact]
+    public void The_address_and_key_of_the_printer_are_not_kept()
+    {
+        var directory = Directory.CreateTempSubdirectory("kobra-imports-test-");
+        try
+        {
+            var store = new SliceImports(directory.FullName);
+            var printer = store.Prepare(JsonDocument.Parse("""{"name":"Mine","inherits":"K3M 0.4","print_host":"192.0.2.1","print_host_webui":"x","printhost_apikey":"secret","printhost_password":"secret","machine_start_gcode":"G28"}""").RootElement);
+            Assert.Equal(["name", "inherits", "machine_start_gcode"], printer.EnumerateObject().Select(item => item.Name));
+            store.Save(new ImportCheck("machine", "Mine", "K3M 0.4", [], [], Model: "Kobra 3 Max", Nozzle: "0.4"), printer);
+            Assert.Equal("0.4", store.Find("machine", "Mine")!.Nozzle);
+
+            // A process made for that printer: the slicer only knows its base.
+            var process = store.Prepare(JsonDocument.Parse("""{"name":"P","compatible_printers":["Mine"]}""").RootElement);
+            Assert.Equal(["Mine", "K3M 0.4"], process.GetProperty("compatible_printers").EnumerateArray().Select(item => item.GetString()));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
     public void Imports_are_kept_on_disk_and_replaced_by_name()
     {
         var directory = Directory.CreateTempSubdirectory("kobra-imports-test-");

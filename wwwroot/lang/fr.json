@@ -658,11 +658,9 @@
  "Choose which Anycubic profiles (from OrcaSlicer) you can slice with on": "Choisissez les profils Anycubic (d'OrcaSlicer) utilisables sur",
  "You can change this later with": "Vous pourrez changer cela plus tard avec",
  "Printer model": "Modèle d'imprimante",
- "Nozzles": "Buses",
  "Process profiles": "Profils de processus",
  "Filament profiles": "Profils de filament",
  "Imported profiles": "Profils importés",
- "Process or filament profiles exported from OrcaSlicer (a": "Profils de processus ou de filament exportés d'OrcaSlicer (un fichier",
  "file, or a": "ou un lot",
  "preset bundle). They must be based on an Anycubic profile. Imported profiles show up in the lists above, marked": "). Ils doivent être basés sur un profil Anycubic. Les profils importés apparaissent dans les listes ci-dessus, avec la mention",
  "imported": "importé",
@@ -1215,5 +1213,7 @@
  "Filament from": "Filament depuis",
  "What is loaded now": "Ce qui est chargé",
  "The app does not know this file, so it cannot say which filaments it uses. Choosing a slot is for prints in one colour.": "L’application ne connaît pas ce fichier et ignore donc quels filaments il utilise. Le choix d’un slot vaut pour les impressions unicolores.",
- "Choose one slot for this file.": "Choisissez un seul slot pour ce fichier."
+ "Choose one slot for this file.": "Choisissez un seul slot pour ce fichier.",
+ "Printer, process or filament profiles exported from OrcaSlicer (a": "Profils d'imprimante, de processus ou de filament exportés d'OrcaSlicer (un fichier",
+ "Nozzles and own printer profiles": "Buses et profils d'imprimante personnels"
 }

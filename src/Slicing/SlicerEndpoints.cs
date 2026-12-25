@@ -93,7 +93,7 @@ internal static class SlicerEndpoints
                 if (printer.SliceProfiles is not { } selection || !SlicerCatalog.IsEnabled(selection, choice))
                     return Results.BadRequest(new { error = "Choose a printer, process and filament profile enabled for this printer." });
                 RememberChoice(settings, printer.Id, choice);
-                foreach (var (kind, name) in new[] { ("process", choice.Process), ("filament", choice.Filament) })
+                foreach (var (kind, name) in new[] { ("machine", choice.Machine), ("process", choice.Process), ("filament", choice.Filament) })
                     if (sliceImports.Find(kind, name) is { } imported)
                         (importedProfiles ??= new())[kind] = imported.Profile;
             }
@@ -199,8 +199,11 @@ internal static class SlicerEndpoints
             catch (InvalidDataException ex) { return Results.BadRequest(new { error = ex.Message }); }
 
             var results = new List<object>();
-            foreach (var (name, profile, readError) in entries)
+            // Printers first: process and filament profiles in the same bundle can be made for them.
+            foreach (var (name, read, readError) in entries.OrderBy(entry =>
+                entry.Profile is { ValueKind: JsonValueKind.Object } json && json.TryGetProperty("printer_settings_id", out _) ? 0 : 1))
             {
+                var profile = read is { } raw ? imports.Prepare(raw) : (JsonElement?)null;
                 var (check, error) = profile is { } json ? await slicer.CheckImportAsync(json, ct) : (null, readError);
                 var saved = check != null ? imports.Save(check, profile!.Value) : null;
                 if (check != null && saved == null) error = $"You can import up to {SliceImports.MaxImports} profiles.";
@@ -217,9 +220,13 @@ internal static class SlicerEndpoints
                 for (var index = 0; index < settings.Printers.Count; index++)
                 {
                     if (settings.Printers[index].SliceProfiles is not { } selection) continue;
-                    var updated = removed.Kind == "process"
-                        ? selection with { Processes = selection.Processes.Where(name => name != removed.Name).ToArray() }
-                        : selection with { Filaments = selection.Filaments.Where(name => name != removed.Name).ToArray() };
+                    string[] Without(string[] names) => names.Where(name => name != removed.Name).ToArray();
+                    var updated = removed.Kind switch
+                    {
+                        "machine" => selection with { Machines = Without(selection.Machines) },
+                        "process" => selection with { Processes = Without(selection.Processes) },
+                        _ => selection with { Filaments = Without(selection.Filaments) },
+                    };
                     settings.Printers[index] = settings.Printers[index] with { SliceProfiles = SlicerCatalog.Normalize(updated, selection.Last) };
                 }
                 settings.Save();

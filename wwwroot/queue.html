@@ -130,6 +130,7 @@
           <input type="file" id="sliceFile" accept=".stl,.3mf,.step,.stp" hidden>
           <div class="slice-profile-actions">
             <button class="quiet" type="button" id="chooseSliceProfiles">Choose profiles</button>
+            <button class="quiet" type="button" id="importOwnProfiles">Import profiles</button>
             <button class="quiet" type="button" id="editSliceProfile">Edit profile</button>
           </div>
         </div>
@@ -243,7 +244,7 @@
       You can change this later with <em>Choose profiles</em>.</p>
     <form id="sliceSelectionForm">
       <label for="selectionModel">Printer model <select id="selectionModel"></select></label>
-      <fieldset><legend>Nozzles</legend><div class="checks" id="selectionMachines"></div></fieldset>
+      <fieldset><legend>Nozzles and own printer profiles</legend><div class="checks" id="selectionMachines"></div></fieldset>
       <fieldset><legend>Process profiles</legend><div class="checks" id="selectionProcesses"></div></fieldset>
       <fieldset>
         <legend>Filament profiles</legend>
@@ -252,7 +253,7 @@
       </fieldset>
       <fieldset>
         <legend>Imported profiles</legend>
-        <p class="hint">Process or filament profiles exported from OrcaSlicer (a <code>.json</code> file, or a
+        <p class="hint">Printer, process or filament profiles exported from OrcaSlicer (a <code>.json</code> file, or a
           <code>.zip</code> preset bundle). They must be based on an Anycubic profile. Imported profiles show up in the
           lists above, marked <em>imported</em>.</p>
         <ul class="imports" id="selectionImports"></ul>
