@@ -60,7 +60,9 @@ The check analyses a 640 × 480 greyscale image to retain detail from thin objec
 
 **Calibrate camera…** takes a picture of the empty plate at every millimetre of its travel, so every check finds a picture at its height (at most 0.5 mm away). The printer moves the plate up to 2 mm below the nozzle, then down to its lowest point and back to where it was. **Before you start, make sure the plate is empty and nothing is above or under it**: anything in the way can damage the build plate or the printer. The dialog asks you to confirm that.
 
-- It takes about half an hour. The Print page shows **Printer busy: calibrating the build plate detection** with the progress and a stop button. The queue starts no print and manual moves are refused meanwhile. **Stop calibration** stops it at any time; the plate then stays where it is.
+- **Printer sizes:** the calibration has no fixed height. It runs until the printer can go no further, up to 600 pictures (600 mm). It takes about half an hour on a Kobra S1 Max (350 mm); a smaller printer is done sooner, a taller one later.
+- **Printer types:** it is made for printers whose plate moves up and down (Kobra S1 and S1 Max) and only tested on the S1 Max. On printers whose plate moves back and forth (Kobra 3 series, Kobra X) it is not tested. There the print head moves up instead, and the plate may stand somewhere else after a print than during the calibration, so the check can be unreliable. Leave **continue automatically** off on those.
+- The Print page shows **Printer busy: calibrating the build plate detection** with the progress and a stop button. The queue starts no print and manual moves are refused meanwhile. **Stop calibration** stops it at any time; the plate then stays where it is.
 - Every move is checked against the height the printer reports. Anything unexpected (no answer, a move of the wrong size) stops the calibration. The pictures from an earlier calibration are kept until a new one finishes.
 - A finished calibration removes the detection area, because the camera may have moved. Draw it again on one of the new pictures.
 - Calibrate again after moving the camera.
