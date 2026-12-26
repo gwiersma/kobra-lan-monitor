@@ -63,6 +63,52 @@ public sealed class SpoolBookTests : IDisposable
         Assert.Equal(0, Seen(ByHand()).RemainingGrams);
     }
 
+    private static readonly FilamentSlot Gone = new(0, "", "#000000", 0) { EditStatus = 2 };
+
+    private FilamentSlot[] SeenAll(params FilamentSlot[] slots) => SeenAll(_book, slots);
+    private static FilamentSlot[] SeenAll(SpoolBook book, params FilamentSlot[] slots) =>
+        [.. book.Apply("p", [new AceBox(0, null, null, [.. slots.Select((slot, i) => slot with { Index = i })], null, null, null, null)])[0].Slots!];
+
+    [Fact]
+    public void What_the_printer_reported_is_kept_when_it_forgets()   // #186
+    {
+        Seen(Tagged(88));
+        Assert.Equal(880, Seen(Tagged(null)).RemainingGrams);
+        Assert.Equal(880, Seen(Tagged(null), new SpoolBook(_directory)).RemainingGrams);
+        _book.Use("p", [(0, 1, 100)]);
+        Assert.Equal(780, Seen(Tagged(null)).RemainingGrams);
+        var again = Seen(Tagged(77));   // the printer knows it again
+        Assert.Equal((770, null), (again.RemainingGrams, again.LeftGrams));
+        Assert.Null(Seen(Tagged(null, "PLA")).RemainingGrams);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_ace_restart_keeps_the_spools(bool appRestartsToo)   // #186
+    {
+        var book = _book;
+        SeenAll(Tagged(88), ByHand(), ByHand("PLA"));
+        book.Set("p", 0, ByHand() with { Index = 1 }, 500, 200);
+        if (appRestartsToo) book = new SpoolBook(_directory);
+        Assert.All(SeenAll(book, Gone, Gone, Gone), slot => Assert.Null(slot.RemainingGrams));
+        SeenAll(book, Tagged(null), Gone, Gone);   // the spools come back one by one
+        var back = SeenAll(book, Tagged(null), ByHand(), ByHand("PLA"));
+        Assert.Equal([880, 200, null], back.Select(slot => slot.RemainingGrams));
+        Assert.Equal(500, back[1].SpoolGrams);
+    }
+
+    [Fact]
+    public void A_spool_swapped_while_the_ace_was_off_or_taken_out_is_forgotten()
+    {
+        SeenAll(Tagged(88), ByHand(), Tagged(60));
+        _book.Set("p", 0, ByHand() with { Index = 1 }, 500, 200);
+        SeenAll(Gone, Gone, Gone);
+        Assert.Equal([null, null, 600], SeenAll(Tagged(null, "PLA"), ByHand(colour: "#FF0000"), Tagged(null)).Select(slot => slot.RemainingGrams));
+        SeenAll(Tagged(null, "PLA"), ByHand(colour: "#FF0000"), Gone);   // one spool: taken out by someone
+        Assert.Null(SeenAll(Tagged(null, "PLA"), ByHand(colour: "#FF0000"), Tagged(null))[2].RemainingGrams);
+    }
+
     [Theory]
     [InlineData(null, null, 250, 100.0, true)]
     [InlineData("PETG", "#0B359A", null, null, true)]

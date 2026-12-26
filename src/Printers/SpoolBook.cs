@@ -3,15 +3,16 @@ using System.Text.Json.Serialization;
 
 namespace Kobracharmer;
 
-/// <summary>What the user told about the spool in one slot, and how that spool looked at the time.</summary>
+/// <summary>What is known about the spool in one slot, from the user or the printer, and how that spool looked at the time.</summary>
 /// <param name="FullGrams">Filament on this spool when it is full.</param>
-/// <param name="LeftGrams">What is left, for a spool the printer has no amount for. Prints are taken off.</param>
+/// <param name="LeftGrams">What is left, for a spool the printer has no amount for (any more). Prints are taken off.</param>
 /// <param name="FromTag">The printer read this spool from its tag.</param>
 /// <param name="Percent">The last percentage the printer reported.</param>
-public record SpoolNote(int FullGrams, double? LeftGrams, bool FromTag, string Type, string ColorHex, int? Percent);
+/// <param name="Away">The ACE restarted and hasn't shown this spool again yet.</param>
+public record SpoolNote(int FullGrams, double? LeftGrams, bool FromTag, string Type, string ColorHex, int? Percent, bool Away = false);
 
 /// <summary>
-/// The weight per spool. A spool counts as 1 kg until the user says otherwise, and the note goes when
+/// The weight and what is left per spool. A spool counts as 1 kg until the user says otherwise, and the note goes when
 /// another spool comes in: the slot was empty, another tag was read, or there is suddenly more on it.
 /// Kept in spools.json.
 /// </summary>
@@ -26,42 +27,80 @@ public class SpoolBook(string dataDirectory)
     private Dictionary<string, SpoolNote> Notes => _notes ??= Load();
     private static string Key(string printerId, int box, int slot) => $"{printerId}/{box}/{slot}";
 
+    // The slots of each ACE that held a spool in the last report.
+    private readonly Dictionary<string, HashSet<int>> _loaded = [];
+
     /// <summary>The ACE units with the weights filled in. Drops the note of every spool that was changed.</summary>
     public IReadOnlyList<AceBox> Apply(string printerId, IReadOnlyList<AceBox> boxes)
     {
         lock (_lock)
         {
-            if (Notes.Count == 0) return boxes;
             var changed = false;
-            var result = boxes.Select(box => box.Slots == null ? box : box with
+            var result = boxes.Select(box =>
             {
-                Slots = box.Slots.Select(slot =>
-                {
-                    var key = Key(printerId, box.Id, slot.Index);
-                    var plain = slot with { SpoolGrams = AceMapping.SpoolGrams, LeftGrams = null };
-                    if (!Notes.TryGetValue(key, out var note)) return plain;
-                    if (IsOtherSpool(note, slot))
-                    {
-                        Notes.Remove(key);
-                        changed = true;
-                        return plain;
-                    }
-                    var seen = note with { Type = slot.Type, ColorHex = slot.ColorHex, FromTag = slot.FromTag, Percent = slot.RemainingPercent ?? note.Percent };
-                    if (seen != note)
-                    {
-                        Notes[key] = seen;
-                        changed = true;
-                    }
-                    return slot with { SpoolGrams = note.FullGrams, LeftGrams = slot.RemainingPercent == null ? note.LeftGrams : null };
-                }).ToList(),
+                if (box.Slots == null) return box;
+                var restarting = IsRestarting(printerId, box);
+                return box with { Slots = box.Slots.Select(slot => Apply(Key(printerId, box.Id, slot.Index), slot, restarting, ref changed)).ToList() };
             }).ToArray();
             if (changed) Save();
             return result;
         }
     }
 
+    // Nobody takes two spools out between two reports: then the ACE itself went away for a moment (#186).
+    private bool IsRestarting(string printerId, AceBox box)
+    {
+        var id = $"{printerId}/{box.Id}";
+        var before = _loaded.GetValueOrDefault(id);
+        _loaded[id] = box.Slots!.Where(slot => !slot.IsEmpty).Select(slot => slot.Index).ToHashSet();
+        return box.Slots!.Count(slot => slot.IsEmpty && (before?.Contains(slot.Index)
+            ?? Notes.TryGetValue(Key(printerId, box.Id, slot.Index), out var note) && !note.Away)) >= 2;
+    }
+
+    private FilamentSlot Apply(string key, FilamentSlot slot, bool restarting, ref bool changed)
+    {
+        var plain = slot with { SpoolGrams = AceMapping.SpoolGrams, LeftGrams = null };
+        var note = Notes.GetValueOrDefault(key);
+        if (note != null && slot.IsEmpty && (restarting || note.Away))
+        {
+            if (!note.Away)
+            {
+                Notes[key] = note with { Away = true };
+                changed = true;
+            }
+            return plain;
+        }
+        if (note != null && IsOtherSpool(note, slot))
+        {
+            Notes.Remove(key);
+            changed = true;
+            note = null;
+        }
+        if (note == null)
+        {
+            // Remembered from here on, because the ACE forgets the amount when it restarts (#186).
+            if (slot.IsEmpty || slot.RemainingPercent == null) return plain;
+            note = new(AceMapping.SpoolGrams, null, slot.FromTag, slot.Type, slot.ColorHex, null);
+        }
+        var seen = note with
+        {
+            Type = slot.Type, ColorHex = slot.ColorHex, FromTag = slot.FromTag, Away = false,
+            Percent = slot.RemainingPercent ?? note.Percent,
+            // The printer's own amount wins. When it no longer has one, go on from the last it gave.
+            LeftGrams = slot.RemainingPercent != null ? null : note.LeftGrams ?? note.Percent * note.FullGrams / 100.0,
+        };
+        if (!Notes.TryGetValue(key, out var stored) || seen != stored)
+        {
+            Notes[key] = seen;
+            changed = true;
+        }
+        return slot with { SpoolGrams = seen.FullGrams, LeftGrams = seen.LeftGrams };
+    }
+
     internal static bool IsOtherSpool(SpoolNote note, FilamentSlot slot) =>
         slot.IsEmpty
+        // Back after a restart: anything that looks different was swapped meanwhile.
+        || note.Away && (note.FromTag != slot.FromTag || note.Type != slot.Type || note.ColorHex != slot.ColorHex)
         // A tag that is read where there was none, or that says something else. A change by hand is the same spool.
         || slot.FromTag && (!note.FromTag || note.Type != slot.Type || note.ColorHex != slot.ColorHex)
         // Filament never comes back; a few percent is the printer's own rounding.
