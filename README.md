@@ -96,6 +96,10 @@ Kobracharmer controls a machine with hot parts, moving parts and heaters, over a
 - One printer is connected at a time.
 - ACE slot mapping at print start follows community captures and is being verified on a printer.
 
+## Languages
+
+English, Dutch, German, French and Spanish. Choose one on the first start or under **Settings → Language**. Names in Home Assistant and the API stay in English.
+
 ## Contributing
 
 Bug reports, ideas and reports on other Kobra models are welcome: [open an issue](https://github.com/gwiersma/kobracharmer/issues/new/choose). Want to change the code? Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
