@@ -9,6 +9,7 @@ public class SliceOptionsTests
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 
     [Fact]
+    // autoArrange: a preset from before #179, when it could still be turned off.
     public void Browser_json_maps_to_sidecar_settings()
     {
         var options = JsonSerializer.Deserialize<SliceOptions>(
@@ -17,7 +18,7 @@ public class SliceOptionsTests
         Assert.Null(options.Validate());
         var json = JsonSerializer.Serialize(options.ToSidecar());
         Assert.Equal(
-            """{"settings":{"layer_height":0.28,"wall_loops":3,"sparse_infill_density":20,"sparse_infill_pattern":"gyroid","enable_support":true,"support_type":"tree(auto)","brim_type":"no_brim"},"arrange":false,"orient":true}""",
+            """{"settings":{"layer_height":0.28,"wall_loops":3,"sparse_infill_density":20,"sparse_infill_pattern":"gyroid","enable_support":true,"support_type":"tree(auto)","brim_type":"no_brim"},"arrange":true,"orient":true}""",
             json);
     }
 
