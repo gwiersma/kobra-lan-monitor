@@ -5,7 +5,6 @@
   const panel = field('sliceOptions');
   if (!panel) return;
   const inputs = [...panel.querySelectorAll('[data-option]')];
-  const arrange = field('sliceAutoArrange');
   const orient = field('sliceAutoOrient');
   const presetSelect = field('sliceOptionPreset');
   const storageKey = 'kobra-slice-options';
@@ -35,7 +34,6 @@
       options[input.dataset.option] = kind === 'bool' ? input.value === 'true'
         : kind === 'enum' ? input.value : Number(input.value);
     }
-    if (!arrange.checked) options.autoArrange = false;
     if (orient.checked) options.autoOrient = true;
     return options;
   }
@@ -45,7 +43,6 @@
       const value = options[input.dataset.option];
       input.value = value === undefined || value === null ? '' : String(value);
     }
-    arrange.checked = options.autoArrange !== false;
     orient.checked = options.autoOrient === true;
     changed();
   }
@@ -56,7 +53,6 @@
       input.classList.toggle('changed', input.value !== '');
       if (input.value !== '') count++;
     }
-    if (!arrange.checked) count++;
     if (orient.checked) count++;
     field('sliceOptionsSummary').textContent = count ? `(${count} changed)` : '(profile settings)';
     localStorage.setItem(storageKey, JSON.stringify(read()));
@@ -155,7 +151,7 @@
     message('');
   });
 
-  for (const input of [...inputs, arrange, orient]) input.addEventListener('change', changed);
+  for (const input of [...inputs, orient]) input.addEventListener('change', changed);
   for (const id of ['sliceProcess', 'sliceProfile', 'sliceMachine']) field(id)?.addEventListener('change', refresh);
 
   try { write(JSON.parse(localStorage.getItem(storageKey) || '{}')); } catch { write({}); }

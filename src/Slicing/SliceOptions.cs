@@ -16,7 +16,6 @@ public record SliceOptions(
     bool? SupportsOnBuildPlateOnly = null,
     string? BrimType = null,
     double? BrimWidth = null,
-    bool? AutoArrange = null,
     bool? AutoOrient = null)
 {
     internal static readonly string[] InfillPatterns =
@@ -31,8 +30,8 @@ public record SliceOptions(
     /// <summary>True when no option changes anything.</summary>
     public bool IsEmpty => this == new SliceOptions();
 
-    /// <summary>True when an option changes the profile settings (not just arrange/orient).</summary>
-    public bool ChangesSettings => this with { AutoArrange = null, AutoOrient = null } != new SliceOptions();
+    /// <summary>True when an option changes the profile settings (not just orient).</summary>
+    public bool ChangesSettings => this with { AutoOrient = null } != new SliceOptions();
 
     public string? Validate()
     {
@@ -64,7 +63,8 @@ public record SliceOptions(
         Add("support_on_build_plate_only", SupportsOnBuildPlateOnly);
         Add("brim_type", BrimType);
         Add("brim_width", BrimWidth is double brim ? Math.Round(brim, 2) : null);
-        return new { settings, arrange = AutoArrange ?? true, orient = AutoOrient ?? false };
+        // Always arranged: without it the model stays at its own coordinates, mostly the corner of the bed (#179).
+        return new { settings, arrange = true, orient = AutoOrient ?? false };
     }
 }
 
