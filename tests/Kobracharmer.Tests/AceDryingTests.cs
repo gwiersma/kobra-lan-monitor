@@ -170,4 +170,19 @@ public class AceDryingTests
         Assert.Equal(accepts65, DryingPresets.IsValidCycle(65, 480, box.MaxDryingTemp));
         Assert.False(DryingPresets.IsValidCycle(66, 480, box.MaxDryingTemp));
     }
+
+    // Reported by an S1 Max that unloads slot 2 (live 26/12/2026).
+    [Fact]
+    public void Unloading_keeps_its_slot_when_the_printer_stops_naming_it()
+    {
+        var state = new PrinterState();
+        foreach (var slot in new[] { 1, -1 })
+        {
+            using var report = JsonDocument.Parse($$$"""
+                {"type":"multiColorBox","action":"getInfo","data":{"multi_color_box":[{"id":0,"loaded_slot":1,"feed_status":{"code":200,"type":2,"current_status":1,"slot_index":{{{slot}}}}}]}}
+                """);
+            state.ApplyMessage("multiColorBox", report.RootElement);
+        }
+        Assert.Equal((1, "heating"), (state.Feed?.Slot, state.Feed?.Step));
+    }
 }

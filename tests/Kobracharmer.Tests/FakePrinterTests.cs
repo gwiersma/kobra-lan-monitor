@@ -490,16 +490,13 @@ public class FakePrinterTests
         await using var run = await Run.StartAsync(Ace);
         var chores = await IdleAsync(run);
         Assert.Equal(400, (await chores.FeedAsync(0, 9, "load", run.Timeout)).Status);
-        Assert.Equal(409, (await chores.FeedAsync(0, 0, "cancel", run.Timeout)).Status);
+        Assert.Equal(400, (await chores.FeedAsync(0, 0, "cancel", run.Timeout)).Status);
 
         Assert.Null((await chores.FeedAsync(0, 0, "load", run.Timeout)).Error);
         Assert.Equal((0, 1), run.Printer.Feeding);
         Assert.True(run.Mqtt.Moving);
         Assert.Equal("heating", run.State.Feed?.Step);
         Assert.Equal(409, (await chores.CalibrateAsync(["auto_leveling"], run.Timeout)).Status);
-
-        Assert.Null((await chores.FeedAsync(0, 0, "cancel", run.Timeout)).Error);
-        Assert.False(run.Mqtt.Moving);
     }
 
     [Fact]
@@ -526,6 +523,18 @@ public class FakePrinterTests
         run.Printer.Calibration = new { status = "completed", results = new[] { new { item = "auto_leveling", state = "completed", error_msg = "" } } };
         while (run.State.Calibration?.Status != "completed") await Task.Delay(50, run.Timeout);
         Assert.False(run.Mqtt.Moving);
+    }
+
+    // As an S1 Max does (live 26/12/2026): its features lack calibration_support and it never answers.
+    [Fact]
+    public async Task A_printer_that_cannot_be_calibrated_is_not_asked_to()
+    {
+        await using var run = await Run.StartAsync(Ace);
+        run.Printer.CanCalibrate = false;
+        var chores = await IdleAsync(run);
+        while (run.State.CanCalibrate != false) await Task.Delay(50, run.Timeout);
+        Assert.Contains("own screen", (await chores.CalibrateAsync(["auto_leveling"], run.Timeout)).Error);
+        Assert.DoesNotContain(run.Printer.Commands, c => c.Topic.EndsWith("/calibration") && c.Payload.GetProperty("action").GetString() == "start");
     }
 
     [Fact]

@@ -35,18 +35,12 @@ internal sealed class PrinterChores(MqttMonitorService mqtt, PrinterState state,
 
     public async Task<PrinterMoves.Outcome> FeedAsync(int boxId, int slotIndex, string? action, CancellationToken ct)
     {
-        var type = action switch { "load" => 1, "unload" => 2, "cancel" => 3, _ => 0 };
-        if (type == 0) return new(StatusCodes.Status400BadRequest, "Choose load, unload or cancel.");
+        var type = action switch { "load" => 1, "unload" => 2, _ => 0 };
+        if (type == 0) return new(StatusCodes.Status400BadRequest, "Choose load or unload.");
         var box = state.AceBoxes.FirstOrDefault(item => item.Id == boxId);
         if (box?.Slots?.FirstOrDefault(item => item.Index == slotIndex) is not { } slot)
             return new(StatusCodes.Status400BadRequest, "The printer does not report this slot.");
 
-        if (type == 3)
-        {
-            if (state.Feed?.IsActive(DateTimeOffset.UtcNow) != true)
-                return new(StatusCodes.Status409Conflict, "No filament is being loaded or unloaded.");
-            return Answer(await mqtt.FeedFilamentAsync(boxId, slotIndex, type, printer => printer.Feed?.IsActive(DateTimeOffset.UtcNow) != true, ct));
-        }
         if (type == 1 && (!slot.Usable || slot.Type == "")) return new(StatusCodes.Status400BadRequest, "This slot is empty.");
         if (type == 2 && box.ModelId == AcePro) return new(StatusCodes.Status400BadRequest, "This ACE cannot unload on command. Use the printer's screen.");
         if (type == 2 && box.LoadedSlot != slotIndex) return new(StatusCodes.Status400BadRequest, "The filament of this slot is not loaded.");
@@ -63,6 +57,8 @@ internal sealed class PrinterChores(MqttMonitorService mqtt, PrinterState state,
     {
         if (items is not { Count: > 0 } || items.Except(Calibrations).Any())
             return new(StatusCodes.Status400BadRequest, "Choose at least one calibration.");
+        if (state.CanCalibrate == false)
+            return new(StatusCodes.Status409Conflict, "This printer can only be calibrated on its own screen.");
         // Always in the same order, whatever order they were chosen in.
         var chosen = Calibrations.Where(items.Contains).ToArray();
         return await WhenIdleAsync(() =>

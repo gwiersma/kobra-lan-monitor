@@ -199,6 +199,7 @@ public class PrinterState
             _stopRequestedAt = null;
             Feed = null;
             Calibration = null;
+            CanCalibrate = null;
             Error = null;
             State = null;
             Progress = null;
@@ -259,6 +260,8 @@ public class PrinterState
                         PrinterVersion = pv.GetString();
                     if (ReadString(data, "model")?.Contains("S1 Max", StringComparison.OrdinalIgnoreCase) == true)
                         _boxFanInPercent = true;
+                    if (data.TryGetProperty("features", out var features) && features.ValueKind == JsonValueKind.Object)
+                        CanCalibrate = features.TryGetProperty("calibration_support", out var calibrates) && calibrates.ValueKind == JsonValueKind.True;
 
                     var printerStatus = ReadString(data, "state");
                     data.TryGetProperty("project", out var project);
@@ -387,6 +390,11 @@ public class PrinterState
     [JsonIgnore]
     public CalibrationProgress? Calibration { get; private set; }
 
+    /// <summary>Whether the printer says it can be calibrated over the network; null until it told. An S1 Max
+    /// (firmware 2.7.2.6) doesn't list it, and silently ignores the command.</summary>
+    [JsonIgnore]
+    public bool? CanCalibrate { get; private set; }
+
     private static bool IsRunning(FilamentFeed? feed, CalibrationProgress? calibration) =>
         feed?.IsActive(DateTimeOffset.UtcNow) == true || calibration?.IsActive(DateTimeOffset.UtcNow) == true;
 
@@ -396,7 +404,10 @@ public class PrinterState
     private void ReadFeed(int box, JsonElement feed)
     {
         if (ReadInt(feed, "type") is not (int type and >= 1 and <= 4) || ReadInt(feed, "current_status") is not int status) return;
-        var read = new FilamentFeed(box, ReadInt(feed, "slot_index") ?? -1, type, status, ReadInt(feed, "code"), Clock.GetUtcNow());
+        // While it unloads, an S1 Max soon reports slot -1 instead of the slot it is busy with.
+        var slot = ReadInt(feed, "slot_index") ?? -1;
+        if (slot < 0 && Feed is { } busy && (busy.Box, busy.Type) == (box, type)) slot = busy.Slot;
+        var read = new FilamentFeed(box, slot, type, status, ReadInt(feed, "code"), Clock.GetUtcNow());
         // The same status again keeps its time, so a leftover is recognised by its age.
         if (Feed is not { } known || read with { Since = known.Since } != known) Feed = read;
     }
@@ -545,7 +556,7 @@ public class PrinterState
                 LastUpdated, RawByTopic.ToDictionary(kv => kv.Key, kv => kv.Value), _aceBoxes)
                 { CanMove = CanMove, AuxFanSpeedPct = AuxFanSpeedPct, BoxFanSpeedPct = BoxFanSpeedPct, StopStatus = StopStatusAt(DateTimeOffset.UtcNow),
                     Feed = Feed is { } feed && (feed.IsActive(DateTimeOffset.UtcNow) || DateTimeOffset.UtcNow - feed.Since < TimeSpan.FromMinutes(1)) ? feed : null,
-                    Calibration = Calibration };
+                    Calibration = Calibration, CanCalibrate = CanCalibrate };
         }
     }
 }
@@ -589,6 +600,7 @@ public record PrinterStateSnapshot(
     /// <summary>Filament being loaded or unloaded, and for a minute how that ended.</summary>
     public FilamentFeed? Feed { get; init; }
     public CalibrationProgress? Calibration { get; init; }
+    public bool? CanCalibrate { get; init; }
 
     /// <summary>After a stop from this app: "waiting", or "unconfirmed" when that takes too long.</summary>
     public string? StopStatus { get; init; }

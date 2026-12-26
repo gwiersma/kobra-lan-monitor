@@ -120,6 +120,7 @@ public sealed class FakePrinter : IAsyncDisposable
                 data = new
                 {
                     state = PrinterStatus,
+                    features = new { auto_leveling_support = true, calibration_support = CanCalibrate },
                     urls = new { fileUploadurl = $"http://127.0.0.1:{HttpPort}/upload" },
                     project = new { state = State, progress = 0, task_id = TaskId, print_speed_mode = SpeedMode, filename = Filename },
                 },
@@ -186,8 +187,11 @@ public sealed class FakePrinter : IAsyncDisposable
     /// <summary>As the printer reports it; null for one that never answers.</summary>
     public object? Calibration { get; set; }
 
+    public bool CanCalibrate { get; set; } = true;
+
     private object? Calibrate(JsonElement payload)
     {
+        if (!CanCalibrate) return null;
         if (Is(payload, "start") && !Deaf)
             Calibration = new { status = "running", current_item = payload.GetProperty("data").GetProperty("target_items")[0].GetString(), remain_time_s = 300 };
         return Calibration == null ? null : new { type = "calibration", action = "getInfo", code = 200, data = Calibration };

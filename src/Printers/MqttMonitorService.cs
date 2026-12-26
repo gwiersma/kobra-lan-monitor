@@ -388,7 +388,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
             new { multi_color_box = new[] { new { id = boxId, auto_feed = on ? 1 : 0 } } }, ct),
             printer => printer.AceBoxes.FirstOrDefault(box => box.Id == boxId)?.AutoFeed == on, ct);
 
-    /// <summary>type: 1 loads, 2 unloads, 3 cancels.</summary>
+    /// <summary>type: 1 loads, 2 unloads.</summary>
     internal async Task<PrintSettingsOutcome> FeedFilamentAsync(int boxId, int slot, int type, Func<PrinterState, bool> done, CancellationToken ct)
     {
         _choreRefused = false;
@@ -807,7 +807,7 @@ public class MqttMonitorService(PrinterState state, AppSettings appSettings, ICo
             {
                 await PublishQueryAsync(client, queryTopicBase, queryType, ct);
             }
-            if (state.Calibration?.Status is null or "running") await PublishQueryAsync(client, queryTopicBase, "calibration", ct);
+            if (state.CanCalibrate == true && state.Calibration?.Status is null or "running") await PublishQueryAsync(client, queryTopicBase, "calibration", ct);
 
             try
             {

@@ -116,7 +116,7 @@
           </div>
           <a class="btn climate-link" href="/climate.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M7 15l4-5 3 3 5-7"/></svg>Climate history</a>
           <div class="spool-grid" data-ace-slots></div>
-          <div class="ace-feed" data-ace-feed role="status" hidden><span></span><button type="button" class="btn">Cancel</button></div>
+          <div class="ace-feed" data-ace-feed role="status" hidden></div>
           <label class="ace-refill" hidden><input type="checkbox" data-ace-refill>
             <span>Go on with a matching spool when one runs out</span></label>
           <div class="control-status" data-refill-status role="status"></div>
@@ -1081,16 +1081,8 @@
       if (line.hidden) return;
       const words = { heating: 'heating the nozzle', unloading: 'unloading', loading: 'loading', finishing: 'almost done', cancelled: 'cancelled',
         done: feed.loading ? 'loaded' : 'unloaded', failed: 'this did not work. Look at the printer’s screen.' }[feed.step];
-      line.querySelector('span').textContent = `Slot ${feed.slot + 1}: ${words}`;
+      line.textContent = feed.slot < 0 ? words : `Slot ${feed.slot + 1}: ${words}`;
       line.classList.toggle('err', feed.failed);
-      const cancel = line.querySelector('button');
-      cancel.hidden = ['done', 'cancelled', 'failed'].includes(feed.step);
-      cancel.onclick = async () => {
-        cancel.disabled = true;
-        const error = await feedFilament(box.id, feed.slot, 'cancel');
-        cancel.disabled = false;
-        if (error) alert(error);
-      };
     }
 
     async function feedFilament(boxId, slot, action) {

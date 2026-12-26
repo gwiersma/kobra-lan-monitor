@@ -8,5 +8,6 @@ The **Upkeep** page shows lifetime statistics per printer, kept in `statistics.j
 - **Nozzle:** filament through the current nozzle, and the abrasive part of it (types with CF or GF, such as PLA-CF, PAHT-CF or PC-GF). Press **Nozzle replaced** (here or in Home Assistant) after a swap to reset both.
 - **ACE spools:** remaining filament per slot, for spools the printer reports an amount for, with an estimate in grams for a 1 kg spool.
 - **Starting values:** carry over earlier totals, for example the last Anycubic cloud values from Home Assistant's history.
+- **Calibrate the printer:** bed leveling, resonance compensation, heater control and motor noise. Shows only when the printer says it can do this over the network. A Kobra S1 Max (firmware 2.7.2.6) can't: use its own screen.
 
 API: `GET`/`PUT /api/statistics` (starting values), `POST /api/statistics/nozzle-replaced`, `GET`/`PUT /api/settings/filament-prices`. Add `?printerId=` for a printer other than the active one.

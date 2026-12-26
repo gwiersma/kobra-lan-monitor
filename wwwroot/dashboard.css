@@ -346,8 +346,7 @@ main {
 .skip-dialog .dialog-buttons { margin-top: 12px; }
 
 /* Loading and unloading */
-.ace-feed { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 40px; margin-top: 8px; font-size: 0.875rem; }
-.ace-feed[hidden] { display: none; }
+.ace-feed { margin-top: 8px; font-size: 0.875rem; }
 .ace-feed.err { color: var(--bad); }
 .spool-feed { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .spool-feed .btn { min-height: 44px; }

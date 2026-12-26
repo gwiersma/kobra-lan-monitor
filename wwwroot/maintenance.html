@@ -40,7 +40,7 @@
     <p class="msg" id="nozzleStatus" role="status"></p>
   </section>
 
-  <section class="panel calibrate" aria-labelledby="calibrateTitle">
+  <section class="panel calibrate" id="calibrate" aria-labelledby="calibrateTitle" hidden>
     <h2 id="calibrateTitle">Calibrate the printer</h2>
     <p class="hint">For an idle printer with an empty plate. Once it runs, it can only be stopped on the printer’s own screen.</p>
     <form id="calibrateForm">
@@ -198,6 +198,8 @@ let calibrating = false;
 let calibrationSent = false;
 
 function renderCalibration(status) {
+  // Only some printers can be calibrated over the network; the others ignore it.
+  $('calibrate').hidden = !status?.canCalibrate;
   const known = status?.calibration;
   calibrating = known?.status === 'running';
   const boxes = [...$('calibrateForm').querySelectorAll('input')];
