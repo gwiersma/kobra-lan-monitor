@@ -17,7 +17,9 @@ Click a spool on the Print page:
 - **Filament on a full spool:** 1000 g unless you change it, for example 250 g for a sample spool. The grams left are the reported percentage of this weight.
 - **Left on it now:** for a spool the printer has no amount for. The app takes off every print from the queue: a finished one in full, a stopped one by its progress. Prints started outside the queue aren't taken off.
 
-The weight belongs to the spool, not to the slot. It goes back to 1000 g when another spool comes in: the slot was empty, another tag was read, or there is suddenly more filament on it. If you swap a spool while the app is off, and it has no tag, check the weight yourself.
+The weight belongs to the spool, not to the slot. It goes back to 1000 g when another spool comes in: the slot was empty, another tag was read, or there is suddenly more filament on it. If you swap a spool while the app or the ACE is off, for one that looks the same, check the weight yourself.
+
+**After a restart of the ACE** the printer can forget how much is left on a spool. The app remembers the last percentage the printer gave and goes on from there: it takes off the prints from the queue, until the printer reports an amount again. When two or more slots become empty at the same moment, the app takes that for a restart and keeps what it knew about those spools. With only one spool loaded it can't tell a restart from taking the spool out, and forgets it.
 
 ## Drying
 
