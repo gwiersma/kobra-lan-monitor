@@ -66,6 +66,9 @@
       <div class="group" id="calibration">
         <h3>1. Calibration</h3>
         <p class="hint">Needed once: a picture of the empty plate at every millimetre of its height.</p>
+        <p class="hint">Works for every printer size, because it runs until the plate can go no further. Made for a plate
+          that moves up and down (Kobra S1, S1 Max), and only tested on the S1 Max. On a printer whose plate moves back
+          and forth (Kobra 3, Kobra X) the check can be unreliable: the plate may stand somewhere else after a print.</p>
         <div class="panel">
           <div class="setting compact">
             <p class="hint" id="plateCalibrationText" aria-live="polite">Loading…</p>
@@ -117,8 +120,8 @@
         <li>Nothing is above the plate that it could hit. The nozzle is clean, with no blob of filament hanging from it.</li>
         <li>Nothing is under the plate or on the bottom of the printer: cables, scraps or tools there get crushed.</li>
       </ul>
-      <p class="hint">It takes about half an hour: a picture every millimetre. The queue starts no print meanwhile, and
-        you can stop at any time. Do not touch the printer while it runs.</p>
+      <p class="hint">A picture every millimetre: about half an hour on a Kobra S1 Max, shorter or longer on a
+        smaller or taller printer. The queue starts no print meanwhile, and you can stop at any time. Do not touch the printer while it runs.</p>
       <label class="check"><input type="checkbox" id="plateCalibrateConfirm"> I checked: the plate and everything on,
         above and under it is clear</label>
       <div class="dialog-actions">

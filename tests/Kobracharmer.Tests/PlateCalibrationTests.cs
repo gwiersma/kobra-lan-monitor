@@ -64,6 +64,18 @@ public class PlateCalibrationTests
         Assert.All(rig.Moves, move => Assert.Contains(move.Distance, new[] { 1, 5, 10 }));
     }
 
+    [Theory]   // Kobra S1, X, S1 Max, 3 Max (#187)
+    [InlineData(250)]
+    [InlineData(260)]
+    [InlineData(350)]
+    [InlineData(500)]
+    public async Task Covers_the_whole_height_of_every_printer_size(int height)
+    {
+        var rig = new FakeRig(z: height / 2, maxZ: height);
+        var result = await Calibration(rig).RunAsync(CancellationToken.None);
+        Assert.Equal((2, height, height - 1, true), (result.MinZ, result.MaxZ, result.Count, result.Returned));
+    }
+
     [Fact]
     public async Task Learns_which_move_type_lowers_the_plate()
     {
